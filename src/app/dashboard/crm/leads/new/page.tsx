@@ -1761,7 +1761,7 @@ export default function NewLeadPage() {
             lead becomes a deal, so the picker no longer renders here. */}
 
         {!skipLocation && (
-          <Section title="Pin location" hint={b2bAccounts ? 'The lead is pinned where its address is — search and pick the address above. Without one, your current location is used.' : 'The lead is geo-tagged with your current location — captured automatically and required to add a lead.'}>
+          <Section title="Pin location" flatRow={orderOf('location')} hint={b2bAccounts ? 'The lead is pinned where its address is — search and pick the address above. Without one, your current location is used.' : 'The lead is geo-tagged with your current location — captured automatically and required to add a lead.'}>
             <div id="lead-field-location">
               {form.latitude && form.longitude ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', background: T.okWash, border: `1px solid ${T.ok}`, borderRadius: 8 }}>
