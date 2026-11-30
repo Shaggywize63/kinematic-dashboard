@@ -286,6 +286,21 @@ export interface ClientAdmin {
   in_client_org: boolean;
 }
 
+/** One chosen recipient of a client's welcome email. `name` greets them by name. */
+export interface WelcomeRecipient { email: string; name?: string | null }
+
+/** What POST /clients/:id/send-welcome reports back, one row per recipient. */
+export interface WelcomeSendResponse {
+  /** Every recipient, comma-joined — handy for a one-line confirmation. */
+  to: string;
+  recipients: Array<{ to: string; status: 'sent' | 'failed'; error?: string | null }>;
+  /** The standing team copy the server added (empty when it was already a recipient). */
+  cc: string[];
+  failed: string[];
+  sent: boolean;
+  live: boolean;
+}
+
 export interface ClientAdminsResponse {
   admins: ClientAdmin[];
   /** The project that holds the client's users. */
@@ -539,15 +554,30 @@ export interface OrderPreview {
   credit: OrderCredit;
 }
 export interface OrderCartLineInput { sku_id: string; qty: number; uom?: string }
+// Ad-hoc custom line: a typed product name + manual price + qty + GST%, not from
+// the catalogue. Custom-order-enabled clients only (Vanrakshak). The backend
+// applies GST and stores these as order_items with sku_id=null, is_custom=true.
+export interface OrderCustomLineInput {
+  product_name: string;
+  qty: number;
+  unit_price: number;
+  gst_rate: number;
+}
 export interface OrderCartInput {
-  // Either an outlet (beat model) or a distributor (dealer-direct model). The
-  // backend refines that at least one is present.
+  // Either an outlet (beat model) or a distributor (dealer-direct model), OR a
+  // typed dealer name (custom-order clients). The backend refines that at least
+  // one is present.
   outlet_id?: string;
   distributor_id?: string;
+  // Dealer typed by name instead of picking a distributor (custom-order clients
+  // only); the backend reuses/creates a distributor of that name.
+  dealer_name?: string;
   // Admin/dashboard only: assign the order to a field user. Ignored by the
   // backend for a field_executive (who always books in their own name).
   salesman_id?: string;
   items: OrderCartLineInput[];
+  // Ad-hoc custom lines (custom-order clients only), merged with `items`.
+  custom_items?: OrderCustomLineInput[];
   notes?: string;
   client_total?: number;
 }
@@ -681,6 +711,17 @@ class ApiClient {
       project: r && typeof r.project === 'string' ? r.project : '',
       seats: { allocated: typeof seats?.allocated === 'number' ? seats.allocated : null, active: typeof seats?.active === 'number' ? seats.active : 0 },
     };
+  }
+
+  /**
+   * Send the client's welcome email to the people chosen in the panel — any of
+   * the client's admins, plus addresses typed in by hand. Each recipient gets
+   * their own copy greeted by their own name, and the server CCs the Kinematic
+   * team mailbox on every welcome. Posting an empty list keeps the original
+   * behaviour and sends to the client's contact email.
+   */
+  async sendClientWelcome(clientId: string, recipients: WelcomeRecipient[] = []): Promise<WelcomeSendResponse> {
+    return unwrapData<WelcomeSendResponse>(await this.post(`/api/v1/clients/${clientId}/send-welcome`, { recipients }));
   }
 
   /** Add an admin to a client. Created in the client's own org (never the caller's), with the client's modules. */

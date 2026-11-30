@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import api from '../../lib/api';
+import api, { type ClientAdmin, type WelcomeRecipient } from '../../lib/api';
 import { financeApi, type DocRow } from '../../lib/financeApi';
 
 /**
@@ -45,6 +45,15 @@ function fmtDate(iso?: string | null): string {
 const box: React.CSSProperties = { background: 'var(--s3)', borderRadius: 16, padding: 16, border: '1px solid var(--border)' };
 const ACCENT = '#3E9EFF';
 
+/**
+ * Shown as a hint before sending. The server owns the real value (its
+ * WELCOME_CC_EMAIL), and the confirmation after a send reports whatever it
+ * actually CC'd — so an overridden address shows up there rather than here.
+ */
+const WELCOME_CC_HINT = 's@kaiyotechnologylabs.com';
+const emailKey = (e: string) => e.trim().toLowerCase();
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
+
 export default function ClientAccountPanel({ clientId }: { clientId: string }) {
   const [acct, setAcct] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,6 +72,37 @@ export default function ClientAccountPanel({ clientId }: { clientId: string }) {
   const [chargesTotal, setChargesTotal] = useState(0);
   const [invoiceOptions, setInvoiceOptions] = useState<DocRow[]>([]);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
+
+  // Welcome-email recipient picker: the client's admins, plus any address typed
+  // in. Chosen per send (nothing is stored), so a different person can be picked
+  // next time. `chosen` holds lowercased emails; `extras` holds typed addresses.
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [admins, setAdmins] = useState<ClientAdmin[] | null>(null);
+  const [adminsErr, setAdminsErr] = useState('');
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [extras, setExtras] = useState<WelcomeRecipient[]>([]);
+  const [extraDraft, setExtraDraft] = useState('');
+
+  /**
+   * Everyone this welcome could go to: the client's contact, its admins, and
+   * anything typed in — de-duplicated by address, so an admin who is also the
+   * contact is offered once rather than mailed twice. Cheap to rebuild (a
+   * handful of rows), so no memo.
+   */
+  type Candidate = WelcomeRecipient & { label: string; inactive?: boolean };
+  const candidates: Candidate[] = [];
+  {
+    const seen = new Set<string>();
+    const add = (email: string | null | undefined, name: string | null | undefined, label: string, inactive?: boolean) => {
+      const e = (email || '').trim();
+      if (!e || seen.has(emailKey(e))) return;
+      seen.add(emailKey(e));
+      candidates.push({ email: e, name: (name || '').trim() || null, label, inactive });
+    };
+    add(acct?.contact_email, acct?.contact_person, 'Client contact');
+    for (const a of admins || []) add(a.email, a.name, a.is_primary ? 'Primary admin' : 'Admin', !a.is_active);
+    for (const x of extras) add(x.email, x.name, 'Added by you');
+  }
 
   const loadCharges = useCallback(() => {
     api.get(`/api/v1/clients/${clientId}/seat-charges`, { noCache: true } as RequestInit)
@@ -156,6 +196,65 @@ export default function ClientAccountPanel({ clientId }: { clientId: string }) {
       }
       loadCharges();
     } catch (e: any) { setErr(e?.response?.data?.error || e?.message || 'Could not bill the current seats'); }
+    finally { setBusy(''); }
+  };
+
+  /** Open the picker and pull this client's admins (once per open). */
+  const openPicker = async () => {
+    setErr(''); setNote(''); setAdminsErr('');
+    setPickerOpen(true);
+    // Start from today's behaviour: the contact email is pre-ticked, so a send
+    // with no other choice goes exactly where it used to.
+    const contact = acct?.contact_email?.trim();
+    setChosen(new Set(contact ? [emailKey(contact)] : []));
+    setExtras([]); setExtraDraft('');
+    if (admins) return;
+    try {
+      const r = await api.listClientAdmins(clientId);
+      setAdmins(r.admins);
+    } catch (e: any) {
+      setAdmins([]);
+      setAdminsErr(e?.response?.data?.error || e?.message || 'Could not load this client’s admins — you can still type an address.');
+    }
+  };
+
+  const toggle = (email: string) => {
+    const key = emailKey(email);
+    setChosen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const addExtra = () => {
+    const email = extraDraft.trim();
+    if (!email) return;
+    if (!EMAIL_RE.test(email)) { setErr(`“${email}” is not a valid email address.`); return; }
+    setErr('');
+    // Already on the list (an admin or a previous extra)? Just tick it.
+    const key = emailKey(email);
+    const known = candidates.some((c) => emailKey(c.email) === key);
+    if (!known) setExtras((prev) => [...prev, { email, name: null }]);
+    setChosen((prev) => new Set(prev).add(key));
+    setExtraDraft('');
+  };
+
+  const sendWelcome = async () => {
+    const picked = candidates.filter((c) => chosen.has(emailKey(c.email)));
+    if (!picked.length) { setErr('Pick at least one recipient.'); return; }
+    setBusy('welcome'); setErr(''); setNote('');
+    try {
+      const d = await api.sendClientWelcome(clientId, picked.map(({ email, name }) => ({ email, name })));
+      const n = d.recipients?.length ?? picked.length;
+      const ccNote = d.cc?.length ? ` Copy sent to ${d.cc.join(', ')}.` : '';
+      if (d.failed?.length) {
+        setErr(`Welcome email could not be delivered to ${d.failed.join(', ')}.`);
+      } else {
+        setNote(`Welcome email ${d.live ? 'sent to' : 'queued (email provider is in test mode) for'} ${n} recipient${n === 1 ? '' : 's'}: ${d.to}.${ccNote}`);
+      }
+      setPickerOpen(false);
+    } catch (e: any) { setErr(e?.response?.data?.error || e?.message || 'Could not send the welcome email'); }
     finally { setBusy(''); }
   };
 
@@ -361,12 +460,74 @@ export default function ClientAccountPanel({ clientId }: { clientId: string }) {
 
       {/* Emailers */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-        {btn('Send welcome email', () => sendEmail('welcome'), { disabled: noEmail, title: noEmail ? 'Add a contact email first' : undefined })}
+        {btn(pickerOpen ? 'Choose recipients…' : 'Send welcome email', openPicker, { disabled: pickerOpen })}
         {btn('Send payment reminder', () => sendEmail('payment-reminder'), { disabled: noEmail || !np, title: noEmail ? 'Add a contact email first' : (!np ? 'No unpaid invoice to remind about' : undefined) })}
         <span style={{ fontSize: 11, color: 'var(--textTert)' }}>
-          {acct.contact_email ? <>To: {acct.contact_email}</> : 'No contact email on this client'}
+          {acct.contact_email ? <>Payment reminder goes to {acct.contact_email}</> : 'No contact email on this client'}
         </span>
       </div>
+
+      {/* Welcome-email recipients — picked per send, nothing is stored. */}
+      {pickerOpen && (
+        <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14, background: 'var(--s2)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--textTert)', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+            Who gets the welcome email
+          </div>
+
+          {admins === null ? (
+            <div style={{ fontSize: 12, color: 'var(--textTert)' }}>Loading this client’s admins…</div>
+          ) : (
+            <>
+              {candidates.length === 0 && (
+                <div style={{ fontSize: 12, color: 'var(--textTert)' }}>
+                  No contact email and no admins on this client yet — type an address below.
+                </div>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {candidates.map((c) => {
+                  const key = emailKey(c.email);
+                  return (
+                    <label
+                      key={key}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 8px', borderRadius: 8, cursor: 'pointer', fontSize: 12.5 }}
+                    >
+                      <input type="checkbox" checked={chosen.has(key)} onChange={() => toggle(c.email)} style={{ accentColor: ACCENT, width: 15, height: 15 }} />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ fontWeight: 600, color: 'var(--text)' }}>{c.name || c.email}</span>
+                        {c.name && <span style={{ color: 'var(--textTert)' }}> · {c.email}</span>}
+                      </span>
+                      <span style={{ fontSize: 10.5, color: 'var(--textTert)', whiteSpace: 'nowrap' }}>
+                        {c.label}{c.inactive ? ' · inactive' : ''}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {adminsErr && <div style={{ fontSize: 11.5, color: '#E8A33D' }}>{adminsErr}</div>}
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="email" value={extraDraft} placeholder="Add another email…"
+              onChange={(e) => setExtraDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addExtra(); } }}
+              style={{ flex: '1 1 220px', padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--s3)', color: 'var(--text)', fontSize: 12.5 }}
+            />
+            {btn('Add', addExtra, { disabled: !extraDraft.trim() })}
+          </div>
+
+          <div style={{ fontSize: 11, color: 'var(--textTert)' }}>
+            Always copied to {WELCOME_CC_HINT}. Each person gets their own copy, greeted by name.
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {btn(`Send to ${chosen.size || 'no one'}`, sendWelcome, { primary: true, disabled: chosen.size === 0 })}
+            {btn('Cancel', () => { setPickerOpen(false); setErr(''); })}
+          </div>
+        </div>
+      )}
 
       {(note || err) && (
         <div role={err ? 'alert' : 'status'} style={{ fontSize: 11.5, fontWeight: 600, color: err ? '#E01E2C' : '#00A862' }}>{err || note}</div>

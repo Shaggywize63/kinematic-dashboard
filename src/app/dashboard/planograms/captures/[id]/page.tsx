@@ -12,6 +12,8 @@ import {
   Shuffle, Tag, Tags, Target, User, X, XCircle, type LucideIcon,
 } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
+import TileGrid from '../../../../../components/ui/TileGrid';
+import { AuroraDonut, NewDesignSwap } from '../../../../../components/charts/AuroraDonut';
 import type {
   Capture,
   Compliance,
@@ -590,7 +592,10 @@ export default function CaptureDetailPage() {
 
       {/* ── 2. KPI strip ───────────────────────────────────────────────────── */}
       {compliance && (
-        <div
+        <TileGrid
+          id="planograms-capture-kpis"
+          perRow={4}
+          h={3}
           style={{
             display: 'grid',
             gridTemplateColumns: isCompact ? 'repeat(2, 1fr)' : 'repeat(7, minmax(0, 1fr))',
@@ -638,7 +643,7 @@ export default function CaptureDetailPage() {
                 : 'none expected'
             }
           />
-        </div>
+        </TileGrid>
       )}
 
       {/* ── 3. Hero ────────────────────────────────────────────────────────── */}
@@ -2222,6 +2227,7 @@ function ScoreRing({ score, color }: { score: number; color: string }) {
   const clamped = Math.max(0, Math.min(100, score));
   const off = circ * (1 - clamped / 100);
   return (
+    <NewDesignSwap classic={
     <div style={{ position: 'relative', width: 64, height: 64, flex: 'none' }}>
       <svg width={64} height={64} style={{ transform: 'rotate(-90deg)' }}>
         <circle cx={32} cy={32} r={r} fill="none" stroke="var(--s3)" strokeWidth={7} />
@@ -2252,6 +2258,10 @@ function ScoreRing({ score, color }: { score: number; color: string }) {
         {Math.round(score)}
       </div>
     </div>
+    }>
+      <AuroraDonut inline size={64} max={100} ariaLabel="Compliance score" data={[{ label: 'Compliance', value: clamped, color }]}
+        centre={{ value: Math.round(score), label: undefined }} />
+    </NewDesignSwap>
   );
 }
 

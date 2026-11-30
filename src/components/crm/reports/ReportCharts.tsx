@@ -6,6 +6,8 @@ import {
 import {
   CHART, CHART_PALETTE, seriesColor, ChartCard, ChartTooltip,
 } from '../../../lib/chartTheme';
+import TileGrid from '../../ui/TileGrid';
+import { AuroraDonut, NewDesignSwap } from '../../charts/AuroraDonut';
 
 // Gradient id unique to THIS component's area chart. The shared chartTheme
 // grad() ids are reused by every chart, and when several charts render on one
@@ -48,7 +50,7 @@ function num(v: Cellv): number {
 }
 const isTotalRow = (r: Cellv[]) => String(r[0] ?? '').toLowerCase() === 'grand total';
 
-export default function ReportCharts({ data }: { data: Data }) {
+export default function ReportCharts({ data, id }: { data: Data; id: string }) {
   const cols = data.columns;
   const rows = data.rows.filter((r) => !isTotalRow(r));
   if (rows.length === 0 || cols.length === 0) return null;
@@ -104,29 +106,33 @@ export default function ReportCharts({ data }: { data: Data }) {
   const areaColor = CHART_PALETTE[0];
 
   return (
-    <div style={{
+    <TileGrid id={id} perRow={3} h={7} style={{
       display: 'grid', gap: 12, marginBottom: 16,
       gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
     }}>
       {donut && (
         <ChartCard title={donut.title} subtitle="Share of records">
-          <ResponsiveContainer width="100%" height={240}>
-            <PieChart>
-              <Pie
-                data={donut.slices} dataKey="value" nameKey="name"
-                innerRadius={52} outerRadius={82} paddingAngle={2}
-                stroke="var(--s2)" strokeWidth={2}
-                isAnimationActive animationDuration={700}
-              >
-                {donut.slices.map((_, i) => <Cell key={i} fill={seriesColor(i)} />)}
-              </Pie>
-              <Tooltip content={<ChartTooltip />} />
-              <Legend
-                verticalAlign="bottom" height={30} iconType="circle" iconSize={9}
-                formatter={(v) => <span style={{ color: 'var(--text-dim)', fontSize: 11 }}>{v}</span>}
-              />
-            </PieChart>
-          </ResponsiveContainer>
+          <NewDesignSwap classic={
+            <ResponsiveContainer width="100%" height={240}>
+              <PieChart>
+                <Pie
+                  data={donut.slices} dataKey="value" nameKey="name"
+                  innerRadius={52} outerRadius={82} paddingAngle={2}
+                  stroke="var(--s2)" strokeWidth={2}
+                  isAnimationActive animationDuration={700}
+                >
+                  {donut.slices.map((_, i) => <Cell key={i} fill={seriesColor(i)} />)}
+                </Pie>
+                <Tooltip content={<ChartTooltip />} />
+                <Legend
+                  verticalAlign="bottom" height={30} iconType="circle" iconSize={9}
+                  formatter={(v) => <span style={{ color: 'var(--text-dim)', fontSize: 11 }}>{v}</span>}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+          }>
+            <AuroraDonut ariaLabel={donut.title} minHeight={240} data={donut.slices.map((s, i) => ({ label: s.name, value: s.value, color: seriesColor(i) }))} />
+          </NewDesignSwap>
         </ChartCard>
       )}
 
@@ -166,6 +172,6 @@ export default function ReportCharts({ data }: { data: Data }) {
           </ResponsiveContainer>
         </ChartCard>
       )}
-    </div>
+    </TileGrid>
   );
 }

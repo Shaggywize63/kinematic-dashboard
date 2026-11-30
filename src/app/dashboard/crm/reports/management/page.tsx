@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Download, Gauge, LayoutDashboard, LineChart, Sparkles } from 'lucide-react';
+import { Download, Gauge, LayoutDashboard, LineChart, Sparkles, type LucideIcon } from 'lucide-react';
 import {
   crmReports,
   type BusinessReportPayload,
@@ -24,8 +24,11 @@ import {
 import { fmtInr, fmtInt, fmtPct, DASH } from '../../../../../lib/crm/plusFormat';
 import { toCsv, downloadCsv, type CsvColumn } from '../../../../../components/ffm/reports/reportUtils';
 import { Button, EmptyState, T, useIsCompact } from '../../../../../components/ui';
+import TileGrid from '../../../../../components/ui/TileGrid';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
+import { CardHead } from '../../../../../components/charts/AuroraCharts';
+import { useNewDesign } from '../../../../../lib/useNewDesign';
 import { metricIconFor } from '../../../../../lib/labelIcons';
 
 /** First day of the current month → today, ISO YYYY-MM-DD. Matches the backend's
@@ -169,7 +172,7 @@ export default function ManagementDashboardPage() {
   const headerActions = (
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
       <ReportRangePicker range={range} onChange={setRange} />
-      <Button variant="secondary" icon={<Download size={15} />} onClick={exportCsv} disabled={csvRows.length === 0}>
+      <Button variant="secondary" className="km-btn km-rbtn" icon={<Download size={15} />} onClick={exportCsv} disabled={csvRows.length === 0}>
         Export CSV
       </Button>
     </div>
@@ -205,26 +208,26 @@ export default function ManagementDashboardPage() {
           <div data-testid="management-unavailable" style={{ display: 'none' }} />
         </div>
       ) : loading ? (
-        <div style={card}><div style={{ color: T.dim, fontSize: 13, padding: 12 }}>Loading…</div></div>
+        <div style={card}><div className="km-empty" data-state="loading" style={{ color: T.dim, fontSize: 13, padding: 12 }}>Loading…</div></div>
       ) : (
         <>
           {/* KPI strip */}
           {kpi && !kpi.ok ? (
             <div style={card}><ErrorNote message={kpi.message} /></div>
           ) : (
-            <div data-testid="management-kpis" style={kpiGrid}>
+            <TileGrid id="crm-reports-management-kpis" data-testid="management-kpis" perRow={6} h={3} style={kpiGrid}>
               <Kpi testid="kpi-orders" label="Orders won" value={fmtInt(totals?.orders_won)} />
               <Kpi testid="kpi-order-value" label="Order value" value={fmtInr(totals?.order_value)} strong />
               <Kpi testid="kpi-quoted" label="Quoted value" value={fmtInr(totals?.quoted_value)} />
               <Kpi testid="kpi-leads" label="Leads" value={fmtInt(totals?.leads_count)} />
               {costOn && <Kpi testid="kpi-cost" label="Cost" value={fmtInr(totals?.cost)} />}
               {costOn && <Kpi testid="kpi-cost-pct" label="Cost % of order value" value={costPct === null ? DASH : fmtPct(costPct)} />}
-            </div>
+            </TileGrid>
           )}
 
           {/* Saved questions */}
           <div style={card}>
-            <SectionTitle icon={<Sparkles size={15} />} title="Saved questions" hint="Open the Business Report, preset and ready." />
+            <SectionTitle icon={Sparkles} tint="#A855F7" title="Saved questions" hint="Open the Business Report, preset and ready." />
             <div data-testid="management-saved-questions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
               {SAVED_QUESTIONS.map((q) => (
                 <Link
@@ -243,7 +246,7 @@ export default function ManagementDashboardPage() {
           {/* Top engineers */}
           <div style={card}>
             <SectionTitle
-              icon={<Gauge size={15} />}
+              icon={Gauge} tint="#3E9EFF"
               title="Top engineers"
               hint="By order value in this window."
               action={<Link href="/dashboard/crm/reports/engineer-scorecard" style={linkStyle}>View full scorecard →</Link>}
@@ -254,7 +257,7 @@ export default function ManagementDashboardPage() {
               <MiniEmpty label="No engineer activity in this range." />
             ) : (
               <div style={{ overflowX: 'auto', marginTop: 12 }}>
-                <table style={tableStyle(narrow, 520)} data-testid="management-top-engineers">
+                <table className="km-rt" style={tableStyle(narrow, 520)} data-testid="management-top-engineers">
                   <thead>
                     <tr>
                       <th style={th}>Engineer</th>
@@ -279,7 +282,7 @@ export default function ManagementDashboardPage() {
           </div>
 
           {/* Top by brand + Top by account */}
-          <div style={twoCol(narrow)}>
+          <TileGrid id="crm-reports-management-top" perRow={2} h={8} style={twoCol(narrow)}>
             <TopCard
               testid="management-top-brands"
               rowTestid="management-brand-row"
@@ -298,7 +301,7 @@ export default function ManagementDashboardPage() {
               rows={topAccounts}
               href={businessHref({ group_by: 'account' })}
             />
-          </div>
+          </TileGrid>
         </>
       )}
     </div>
@@ -318,7 +321,7 @@ function TopCard({ testid, rowTestid, title, heading, res, rows, href }: {
   return (
     <div style={card}>
       <SectionTitle
-        icon={<LineChart size={15} />}
+        icon={LineChart} tint="#10B981"
         title={title}
         hint="By order value in this window."
         action={<Link href={href} style={linkStyle}>View report →</Link>}
@@ -329,7 +332,7 @@ function TopCard({ testid, rowTestid, title, heading, res, rows, href }: {
         <MiniEmpty label="No activity in this range." />
       ) : (
         <div style={{ overflowX: 'auto', marginTop: 12 }}>
-          <table style={tableStyle(false, 360)} data-testid={testid}>
+          <table className="km-rt" style={tableStyle(false, 360)} data-testid={testid}>
             <thead>
               <tr>
                 <th style={th}>{heading}</th>
@@ -355,14 +358,18 @@ function TopCard({ testid, rowTestid, title, heading, res, rows, href }: {
 
 function Kpi({ label, value, strong, testid }: { label: string; value: string; strong?: boolean; testid?: string }) {
   return (
-    <div data-testid={testid} style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+    <div data-testid={testid} className="km-kpi" style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, ['--tint' as string]: strong ? '#10B981' : '#3E9EFF' } as React.CSSProperties}>
       <span style={{ fontSize: 11, color: T.dim, textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5, display: 'flex', alignItems: 'center', gap: 6 }}>{(() => { const I = metricIconFor(label); return I ? <InlineIcon icon={I} size={14} /> : null; })()}{label}</span>
       <span style={{ fontSize: strong ? 24 : 20, fontWeight: 800, color: T.text, fontFamily: T.mono, lineHeight: 1.1 }}>{value}</span>
     </div>
   );
 }
 
-function SectionTitle({ icon, title, hint, action }: { icon: React.ReactNode; title: string; hint?: string; action?: React.ReactNode }) {
+function SectionTitle({ icon: Ico, tint, title, hint, action }: { icon: LucideIcon; tint: string; title: string; hint?: string; action?: React.ReactNode }) {
+  const { enabled } = useNewDesign();
+  // New design: the Aurora card heading (tinted glass icon chip, title, caption, action). Classic keeps the plain title.
+  if (enabled) return <CardHead tint={tint} icon={Ico} title={title} sub={hint} right={action} />;
+  const icon = <Ico size={15} />;
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -383,7 +390,7 @@ function ErrorNote({ message }: { message: string }) {
 }
 
 function MiniEmpty({ label }: { label: string }) {
-  return <div style={{ marginTop: 12, color: T.dim, fontSize: 13, padding: '10px 2px' }}>{label}</div>;
+  return <div className="km-empty" style={{ marginTop: 12, color: T.dim, fontSize: 13, padding: '10px 2px' }}>{label}</div>;
 }
 
 // ── CSV ──────────────────────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import { InlineIcon } from '../../../../../components/ui/PageIcon';
 import { metricIconFor } from '../../../../../lib/labelIcons';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
+import TileGrid from '../../../../../components/ui/TileGrid';
 
 const kpiIcon = (label: string) => { const I = metricIconFor(label); return I ? <InlineIcon icon={I} size={13} /> : null; };
 
@@ -174,11 +175,11 @@ export default function RepLeaderboardPage() {
           <option value="win_rate">Win Rate</option>
           <option value="avg_deal">Avg Deal Size</option>
         </select>
-        <button onClick={() => downloadCsv('rep-leaderboard', sorted as any)} disabled={loading || sorted.length === 0} style={csvBtn}><InlineIcon icon={Download} size={14} />CSV</button>
+        <button onClick={() => downloadCsv('rep-leaderboard', sorted as any)} disabled={loading || sorted.length === 0} className="km-rbtn" style={csvBtn}><InlineIcon icon={Download} size={14} />CSV</button>
       </CrmToolbarRight>
 
       {/* Headline KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 14 }}>
+      <TileGrid id="crm-reports-rep-leaderboard-kpis" perRow={6} h={3} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 14 }}>
         <Kpi label="Reps Active" value={rows.filter((r) => r.total > 0).length} />
         <Kpi label="Total Deals Won" value={totals.won} />
         <Kpi label="Total Revenue" value={inr(totals.revenue)} />
@@ -186,18 +187,18 @@ export default function RepLeaderboardPage() {
         <Kpi label="Open Pipeline Value" value={inr(totals.openValue)} />
         <Kpi label="Lost Value" value={inr(totals.lostValue)} />
         <Kpi label="Win Rate by Value" value={totals.revenue + totals.lostValue > 0 ? `${((totals.revenue / (totals.revenue + totals.lostValue)) * 100).toFixed(1)}%` : '—'} />
-      </div>
+      </TileGrid>
       {truncated && (
-        <div role="status" style={{ fontSize: 12, color: '#b45309', background: 'rgba(245,158,11,0.12)', borderRadius: 8, padding: '8px 12px', marginBottom: 12 }}>
+        <div role="status" className="km-warn" style={{ fontSize: 12, color: '#b45309', background: 'rgba(245,158,11,0.12)', borderRadius: 8, padding: '8px 12px', marginBottom: 12 }}>
           Showing the first 1,000 deals only, so these numbers may be partial. Narrow the city filter for a complete view.
         </div>
       )}
 
-      {loading ? <div style={{ color: 'var(--text-dim)', fontSize: 13 }}>Loading…</div> : sorted.length === 0 ? (
-        <div style={{ color: 'var(--text-dim)', fontSize: 13, padding: 12 }}>No deals to aggregate yet.</div>
+      {loading ? <div className="km-empty" data-state="loading" style={{ color: 'var(--text-dim)', fontSize: 13 }}>Loading…</div> : sorted.length === 0 ? (
+        <div className="km-empty" style={{ color: 'var(--text-dim)', fontSize: 13, padding: 12 }}>No deals to aggregate yet.</div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <table className="km-rt" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr>
                 <th style={th}>#</th>
@@ -251,7 +252,7 @@ export default function RepLeaderboardPage() {
 
 function Kpi({ label, value }: { label: string; value: string | number }) {
   return (
-    <div style={{ background: 'var(--s3)', border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}>
+    <div className="km-kpi" style={{ background: 'var(--s3)', border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}>
       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: 0.6, display: 'flex', alignItems: 'center', gap: 5 }}>{kpiIcon(label)}{label}</div>
       <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--text)', marginTop: 4 }}>{value}</div>
     </div>

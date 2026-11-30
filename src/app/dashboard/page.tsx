@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, type CSSProperties } from 'react';
+import { useState, useEffect, useCallback, Fragment, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import { RefreshCw, ClipboardCheck, Clock, CalendarDays, CalendarOff, UserCheck, BarChart3, Building2, Landmark, MapPin, Users, type LucideIcon } from 'lucide-react';
 import api from '../../lib/api';
@@ -11,6 +11,11 @@ import { usePageTitle } from '../../lib/pageTitle';
 import { Button, Card, Eyebrow, Input, PageHeader, Segmented, T, useIsCompact } from '../../components/ui';
 import KiniMascot from '../../components/crm/KiniMascot';
 import { IconTile, InlineIcon } from '../../components/ui/PageIcon';
+import TileBoard from '../../components/ui/TileBoard';
+import { useNewDesign } from '../../lib/useNewDesign';
+import { AttendanceAurora, AuroraArea, AuroraSpark, CardHead } from '../../components/charts/AuroraCharts';
+import { useTileSize } from '../../lib/useTileSize';
+import { atLeast } from '../../lib/tileSize';
 import { metricIconFor } from '../../lib/labelIcons';
 
 /* ── types ─────────────────────────────────────────────────── */
@@ -23,6 +28,12 @@ interface AttSummary {
   regularised:number;
   total_days_worked?:number;
   total_leaves?:number;
+  /** Approved leave today. */
+  on_leave?:number;
+  /** ISO timestamp of today's first check-in. */
+  first_check_in?:string|null;
+  /** Check-ins after the shift-start cut-off. */
+  late_checkins?:number;
 }
 
 interface WeekDay {
@@ -74,15 +85,24 @@ const TILE_TONES: Record<TileTone, { fg:string; wash:string }> = {
   red:     { fg:T.red,  wash:T.redWash  },
   neutral: { fg:T.dim,  wash:T.raised   },
 };
-const StatTile = ({ label, value, sub, loading, icon, tone = 'neutral' }:{
+const StatTile = ({ label, value, sub, loading, icon, tone = 'neutral', series, facts }:{
   label:string;
   value:string|number;
   sub?:string;
   loading?:boolean;
   icon?:React.ReactNode;
   tone?:TileTone;
+  /** A short history of the number (oldest first): drawn as a trend once the tile is made taller. */
+  series?:number[];
+  /** The facts behind the number: listed once the tile is made taller. */
+  facts?:{ l:string; v:string }[];
 }) => {
   const t = TILE_TONES[tone];
+  // In a movable tile (New design) the content grows with the tile: a bigger number, then a trend, then the facts.
+  const size = useTileSize();
+  const roomy = !!size && atLeast(size.tier, 'roomy');
+  const spacious = !!size && atLeast(size.tier, 'spacious');
+  const numeral = spacious ? 44 : roomy ? 34 : 26;
   return (
     <Card padding={16} className="km-tile" style={{ position:'relative', overflow:'hidden' }}>
       {/* corner glow — the tile's one decorative element */}
@@ -90,7 +110,7 @@ const StatTile = ({ label, value, sub, loading, icon, tone = 'neutral' }:{
       <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:8 }}>
         <Eyebrow style={{ paddingTop:2 }}>{label}</Eyebrow>
         {icon && (
-          <div aria-hidden style={{ width:30, height:30, borderRadius:9, background:t.wash, color:t.fg, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
+          <div aria-hidden className="km-lz" style={{ width:30, height:30, borderRadius:9, background:t.wash, color:t.fg, ['--tint' as string]:t.fg, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
             {icon}
           </div>
         )}
@@ -98,11 +118,24 @@ const StatTile = ({ label, value, sub, loading, icon, tone = 'neutral' }:{
       {loading ? (
         <Shimmer h={26} br={5} w="55%" style={{ marginTop:8 }}/>
       ) : (
-        <div style={{ fontFamily:T.heading, fontSize:26, fontWeight:700, letterSpacing:'-0.01em', color:T.text, lineHeight:1.1, marginTop:6, fontVariantNumeric:'tabular-nums' }}>{value}</div>
+        <div style={{ fontFamily:T.heading, fontSize:numeral, fontWeight:700, letterSpacing:'-0.01em', color:T.text, lineHeight:1.1, marginTop:6, fontVariantNumeric:'tabular-nums' }}>{value}</div>
       )}
       {sub && <div style={{ fontSize:12, color:T.dim, marginTop:4 }}>{sub}</div>}
-      {/* baseline accent tick — echoes the tone without colouring the number */}
-      <div aria-hidden style={{ width:26, height:3, borderRadius:2, background:t.fg, opacity:.55, marginTop:10 }}/>
+      {roomy && (series?.length ?? 0) > 1 && (
+        <div style={{ marginTop:12 }}><AuroraSpark values={series!} color={t.fg} height={spacious ? 76 : 48} label={`${label}, recent trend`} /></div>
+      )}
+      {roomy && !!facts?.length && (
+        <div style={{ display:'grid', gridTemplateColumns:spacious ? '1fr 1fr' : '1fr', gap:'6px 18px', marginTop:12, paddingTop:12, borderTop:`1px solid ${T.border}` }}>
+          {facts.map(f => (
+            <div key={f.l} style={{ display:'flex', justifyContent:'space-between', alignItems:'baseline', gap:8, fontSize:12 }}>
+              <span style={{ color:T.dim }}>{f.l}</span>
+              <b style={{ fontFamily:T.heading, fontVariantNumeric:'tabular-nums', color:T.text }}>{f.v}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {/* baseline accent tick — echoes the tone without colouring the number (the room it takes goes to the trend once the tile is taller) */}
+      {!roomy && <div aria-hidden style={{ width:26, height:3, borderRadius:2, background:t.fg, opacity:.55, marginTop:10 }}/>}
     </Card>
   );
 };
@@ -340,7 +373,27 @@ const DateRangePicker = ({ from, to, onChange }:{
 /* ══════════════════════════════════════════════════════════
    MAIN ANALYTICS DASHBOARD (NO HR TOGGLE)
 ══════════════════════════════════════════════════════════ */
+/** The facts behind the five home KPIs — listed in a tile once it is made taller. Only figures the API actually sent. */
+function homeKpiFacts(k: { total_tff?:number; total_hours_worked?:number; total_days_worked?:number; total_leaves?:number; avg_attendance?:number } | undefined, days: WeekDay[], att: AttSummary | null | undefined) {
+  const keep = (rows: ({ l:string; v:string } | null)[]) => rows.filter((r): r is { l:string; v:string } => !!r);
+  const peak = days.reduce<WeekDay | undefined>((b, d) => (!b || d.tff > b.tff ? d : b), undefined);
+  const avgTff = days.length ? Math.round(days.reduce((sum, d) => sum + d.tff, 0) / days.length) : null;
+  const hrs = k?.total_hours_worked, dw = k?.total_days_worked, lv = k?.total_leaves;
+  // Hours per day worked is only a meaningful fact when it is a plausible working day (a quirky total never shows as a figure).
+  const perDayNum = hrs != null && dw ? hrs / dw : null;
+  const perDay = perDayNum != null && perDayNum > 0 && perDayNum <= 24 ? `${perDayNum.toFixed(1)} h` : null;
+  const checkedIn = att ? att.present + att.on_break + att.checked_out : null;
+  return {
+    forms: keep([peak && peak.tff > 0 ? { l:'Peak day', v:`${peak.short_label} · ${peak.tff}` } : null, avgTff != null ? { l:'Daily average', v:String(avgTff) } : null, days.length ? { l:'Days in range', v:String(days.length) } : null]),
+    hours: keep([perDay ? { l:'Per day worked', v:perDay } : null, dw != null ? { l:'Days worked', v:String(dw) } : null]),
+    days:  keep([lv != null ? { l:'Leaves', v:String(lv) } : null, perDay ? { l:'Hours per day', v:perDay } : null]),
+    leaves: keep([dw != null ? { l:'Days worked', v:String(dw) } : null, lv != null && dw != null && dw + lv > 0 ? { l:'Leave share', v:`${Math.round((lv / (dw + lv)) * 100)}%` } : null]),
+    attendance: keep([att && checkedIn != null ? { l:'Checked in now', v:`${checkedIn} of ${att.total}` } : null, att ? { l:'On break', v:String(att.on_break) } : null, att ? { l:'Absent', v:String(att.absent) } : null, att && att.on_leave != null ? { l:'On leave', v:String(att.on_leave) } : null]),
+  };
+}
+
 export default function DashboardPage() {
+  const { enabled: aurora } = useNewDesign();
   const router = useRouter();
   usePageTitle('Dashboard');
   const narrow = useIsCompact(900);
@@ -505,6 +558,8 @@ export default function DashboardPage() {
   };
 
   const att       = attData?.summary;
+  const kpiFacts  = homeKpiFacts(summData?.kpis, weekData?.days || [], att);
+  const weekSeries = (weekData?.days || []).map(d => d.tff);
 
   return (
     <>
@@ -541,13 +596,21 @@ export default function DashboardPage() {
         />
 
         {/* KPI Row - Phase 2 */}
-        <div style={{ display:'grid', gridTemplateColumns:narrow ? 'repeat(2, minmax(0, 1fr))' : 'repeat(5, minmax(0, 1fr))', gap:12 }}>
-          <StatTile label="Total forms filled" tone="ok" icon={<ClipboardCheck size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_tff ?? '—'} loading={loadingSumm} />
-          <StatTile label="Total hours" tone="info" icon={<Clock size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_hours_worked != null ? `${Math.floor(summData.kpis.total_hours_worked)}h ${Math.round((summData.kpis.total_hours_worked % 1) * 60)}m` : '—'} loading={loadingSumm} />
-          <StatTile label="Days worked" tone="neutral" icon={<CalendarDays size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_days_worked ?? '—'} loading={loadingSumm} />
-          <StatTile label="Total leaves" tone="warn" icon={<CalendarOff size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_leaves ?? '—'} loading={loadingSumm} />
-          <StatTile label="Avg attendance" tone="red" icon={<UserCheck size={15} strokeWidth={1.8}/>} value={summData?.kpis?.avg_attendance != null ? `${Math.round(summData.kpis.avg_attendance)}%` : '—'} loading={loadingSumm} />
-        </div>
+        <TileBoard
+          id="home-kpis"
+          tiles={[
+            { key:'forms', label:'Total forms filled', w:4, h:3, minW:3, minH:3, node: (<StatTile label="Total forms filled" tone="ok" icon={<ClipboardCheck size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_tff ?? '—'} loading={loadingSumm} series={weekSeries} facts={kpiFacts.forms} />) },
+            { key:'hours', label:'Total hours', w:4, h:3, minW:3, minH:3, node: (<StatTile label="Total hours" tone="info" icon={<Clock size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_hours_worked != null ? `${Math.floor(summData.kpis.total_hours_worked)}h ${Math.round((summData.kpis.total_hours_worked % 1) * 60)}m` : '—'} loading={loadingSumm} facts={kpiFacts.hours} />) },
+            { key:'days', label:'Days worked', w:4, h:3, minW:3, minH:3, node: (<StatTile label="Days worked" tone="neutral" icon={<CalendarDays size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_days_worked ?? '—'} loading={loadingSumm} facts={kpiFacts.days} />) },
+            { key:'leaves', label:'Total leaves', w:4, h:3, minW:3, minH:3, node: (<StatTile label="Total leaves" tone="warn" icon={<CalendarOff size={15} strokeWidth={1.8}/>} value={summData?.kpis?.total_leaves ?? '—'} loading={loadingSumm} facts={kpiFacts.leaves} />) },
+            { key:'avgAttendance', label:'Avg attendance', w:4, h:3, minW:3, minH:3, node: (<StatTile label="Avg attendance" tone="red" icon={<UserCheck size={15} strokeWidth={1.8}/>} value={summData?.kpis?.avg_attendance != null ? `${Math.round(summData.kpis.avg_attendance)}%` : '—'} loading={loadingSumm} facts={kpiFacts.attendance} />) },
+          ]}
+          classic={(t) => (
+            <div style={{ display:'grid', gridTemplateColumns:narrow ? 'repeat(2, minmax(0, 1fr))' : 'repeat(5, minmax(0, 1fr))', gap:12 }}>
+              {t.map((x) => <Fragment key={x.key}>{x.node}</Fragment>)}
+            </div>
+          )}
+        />
 
         {/* Field Visits (Rajkamal) — shown prominently near the top since ad-hoc
             Marketing Visits are this tenant's primary field activity. Replaces the
@@ -633,62 +696,87 @@ export default function DashboardPage() {
         )}
 
         {/* Row 2: Attendance + Weekly Activity */}
-        <div style={{ display:'grid', gridTemplateColumns:narrow ? '1fr' : 'minmax(0, 1fr) minmax(0, 1.5fr)', gap:16 }}>
-          <Card>
-            <CardTitle title="Attendance today" icon={UserCheck} sub="Active · On break · Checked out · Absent" />
-            {loadingAtt ? (
-              <div style={{ display:'flex', gap:16, alignItems:'center' }}>
-                <Shimmer w={140} h={140} br={70}/>
-                <div style={{ flex:1, display:'flex', flexDirection:'column', gap:8 }}>
-                  {[...Array(4)].map((_,i) => (
-                    <Shimmer key={i} h={14} br={4}/>
+        <TileBoard
+          id="home-panels"
+          tiles={[
+            { key:'attendance', label:'Attendance today', w:10, h:8, minW:6, minH:6, node: (
+            <Card>
+              {!aurora && <CardTitle title="Attendance today" icon={UserCheck} sub="Active · On break · Checked out · Absent" />}
+              {loadingAtt ? (
+                <div style={{ display:'flex', gap:16, alignItems:'center' }}>
+                  <Shimmer w={140} h={140} br={70}/>
+                  <div style={{ flex:1, display:'flex', flexDirection:'column', gap:8 }}>
+                    {[...Array(4)].map((_,i) => (
+                      <Shimmer key={i} h={14} br={4}/>
+                    ))}
+                  </div>
+                </div>
+              ) : att && aurora ? (
+                <AttendanceAurora present={att.present} on_break={att.on_break} checked_out={att.checked_out} absent={att.absent}
+                  on_leave={att.on_leave} first_check_in={att.first_check_in} late_checkins={att.late_checkins} />
+              ) : att ? (
+                <PieChart
+                  present={att.present}
+                  on_break={att.on_break}
+                  checked_out={att.checked_out}
+                  absent={att.absent}
+                  total={att.total}
+                />
+              ) : (
+                <Empty icon={UserCheck}>No attendance data</Empty>
+              )}
+            </Card>
+            ) },
+            { key:'weekly', label:'Weekly activity', w:10, h:8, minW:6, minH:6, node: (
+            <Card>
+              {aurora ? (
+                <div style={{ marginBottom:14 }}>
+                  <CardHead tint="var(--t-blue, #2F6BFF)" icon={BarChart3} title="Forms filled" sub="Per day · hover or use arrow keys" />
+                </div>
+              ) : (
+                <CardTitle
+                  title="Weekly activity"
+                  icon={BarChart3}
+                  sub="Total forms filled (TFF) per day"
+                />
+              )}
+              {aurora && !loadingWeek && (weekData?.days?.length ?? 0) > 0 ? (
+                <AuroraArea ariaLabel="Forms filled per day" color="var(--au-good, #0AAC23)" fill reserve={210}
+                  data={(weekData?.days || []).map(d => ({ label:d.label, short:d.short_label, value:d.tff }))} />
+              ) : (
+                <WeeklyBar days={weekData?.days || []} loading={loadingWeek}/>
+              )}
+              {!loadingWeek && weekData && (
+                <div
+                  style={{
+                    display:'flex',
+                    gap:16,
+                    marginTop:14,
+                    paddingTop:14,
+                    borderTop:`1px solid ${T.border}`,
+                  }}
+                >
+                  {[
+                    { l:'Total forms filled (TFF)', v:weekData.total_tff },
+                  ].map(s => (
+                    <div key={s.l}>
+                      <div style={{ fontFamily:T.heading, fontSize:22, fontWeight:700, letterSpacing:'-0.01em', color:T.text, lineHeight:1.1, fontVariantNumeric:'tabular-nums' }}>
+                        {s.v}
+                      </div>
+                      <div style={{ fontSize:12, color:T.dim, marginTop:4, display:'flex', alignItems:'center', gap:6 }}><InlineIcon icon={ClipboardCheck} size={14} />{s.l}</div>
+                    </div>
                   ))}
                 </div>
-              </div>
-            ) : att ? (
-              <PieChart
-                present={att.present}
-                on_break={att.on_break}
-                checked_out={att.checked_out}
-                absent={att.absent}
-                total={att.total}
-              />
-            ) : (
-              <Empty icon={UserCheck}>No attendance data</Empty>
-            )}
-          </Card>
-
-          <Card>
-            <CardTitle
-              title="Weekly activity"
-              icon={BarChart3}
-              sub="Total forms filled (TFF) per day"
-            />
-            <WeeklyBar days={weekData?.days || []} loading={loadingWeek}/>
-            {!loadingWeek && weekData && (
-              <div
-                style={{
-                  display:'flex',
-                  gap:16,
-                  marginTop:14,
-                  paddingTop:14,
-                  borderTop:`1px solid ${T.border}`,
-                }}
-              >
-                {[
-                  { l:'Total forms filled (TFF)', v:weekData.total_tff },
-                ].map(s => (
-                  <div key={s.l}>
-                    <div style={{ fontFamily:T.heading, fontSize:22, fontWeight:700, letterSpacing:'-0.01em', color:T.text, lineHeight:1.1, fontVariantNumeric:'tabular-nums' }}>
-                      {s.v}
-                    </div>
-                    <div style={{ fontSize:12, color:T.dim, marginTop:4, display:'flex', alignItems:'center', gap:6 }}><InlineIcon icon={ClipboardCheck} size={14} />{s.l}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        </div>
+              )}
+            </Card>
+            ) },
+          ]}
+          classic={(t) => (
+            <div style={{ display:'grid', gridTemplateColumns:narrow ? '1fr' : 'minmax(0, 1fr) minmax(0, 1.5fr)', gap:16 }}>
+              {t.map((x) => <Fragment key={x.key}>{x.node}</Fragment>)}
+            </div>
+          )}
+        />
 
         {isByteBack && (
         <Card padding={0}>
