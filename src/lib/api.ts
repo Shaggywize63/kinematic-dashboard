@@ -539,15 +539,30 @@ export interface OrderPreview {
   credit: OrderCredit;
 }
 export interface OrderCartLineInput { sku_id: string; qty: number; uom?: string }
+// Ad-hoc custom line: a typed product name + manual price + qty + GST%, not from
+// the catalogue. Custom-order-enabled clients only (Vanrakshak). The backend
+// applies GST and stores these as order_items with sku_id=null, is_custom=true.
+export interface OrderCustomLineInput {
+  product_name: string;
+  qty: number;
+  unit_price: number;
+  gst_rate: number;
+}
 export interface OrderCartInput {
-  // Either an outlet (beat model) or a distributor (dealer-direct model). The
-  // backend refines that at least one is present.
+  // Either an outlet (beat model) or a distributor (dealer-direct model), OR a
+  // typed dealer name (custom-order clients). The backend refines that at least
+  // one is present.
   outlet_id?: string;
   distributor_id?: string;
+  // Dealer typed by name instead of picking a distributor (custom-order clients
+  // only); the backend reuses/creates a distributor of that name.
+  dealer_name?: string;
   // Admin/dashboard only: assign the order to a field user. Ignored by the
   // backend for a field_executive (who always books in their own name).
   salesman_id?: string;
   items: OrderCartLineInput[];
+  // Ad-hoc custom lines (custom-order clients only), merged with `items`.
+  custom_items?: OrderCustomLineInput[];
   notes?: string;
   client_total?: number;
 }
