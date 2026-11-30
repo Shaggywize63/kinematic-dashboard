@@ -10,16 +10,28 @@ import {
   AREA_LABEL, AREAS, ATTACH_ACCEPT, ATTACH_MAX, ATTACH_MAX_BYTES, ATTACH_TYPES,
   CATEGORIES, CATEGORY_LABEL, DESCRIPTION_MAX, DESCRIPTION_MIN, PLATFORM_LABEL, PLATFORMS,
   PRIORITIES, PRIORITY_LABEL, SUBJECT_MAX, SUBJECT_MIN, fileSize,
-  supportApi, supportError, type SupportAttachment, type Ticket, type TicketArea, type TicketCategory,
+  supportApi, supportError, type SupportAttachment, type SupportClient, type Ticket, type TicketArea, type TicketCategory,
   type TicketPlatform, type TicketPriority,
 } from '../../lib/supportApi';
 
 /** The categories that are about the product itself, so the form asks where they hit it. */
 const ASKS_PLATFORM: readonly TicketCategory[] = ['issue', 'bug', 'change_request', 'new_module', 'data_correction'];
 
-export default function RaiseTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Ticket) => void }) {
+/**
+ * `isOperator` turns on the client picker: someone on the Kinematic team usually raises a ticket because a
+ * CLIENT told them about something, so the form asks which client it is for. That client then owns the
+ * ticket — it appears in their own Help & Support and every email goes to their contact. A customer never
+ * sees the picker: they have exactly one account.
+ */
+export default function RaiseTicketModal(
+  { onClose, onCreated, isOperator = false }:
+  { onClose: () => void; onCreated: (t: Ticket) => void; isOperator?: boolean },
+) {
   const narrow = useIsCompact(640);
   const [subject, setSubject] = useState('');
+  const [clients, setClients] = useState<SupportClient[]>([]);
+  const [clientsState, setClientsState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [clientId, setClientId] = useState('');
   const [category, setCategory] = useState<TicketCategory>('issue');
   const [platforms, setPlatforms] = useState<TicketPlatform[]>(['web']);
   const [area, setArea] = useState<TicketArea | ''>('');
@@ -35,6 +47,16 @@ export default function RaiseTicketModal({ onClose, onCreated }: { onClose: () =
   const [previews, setPreviews] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!isOperator) return;
+    let alive = true;
+    setClientsState('loading');
+    supportApi.clients()
+      .then((list) => { if (alive) { setClients(list); setClientsState('ready'); } })
+      .catch(() => { if (alive) setClientsState('failed'); });
+    return () => { alive = false; };
+  }, [isOperator]);
 
   // Object URLs for the thumbnails, revoked whenever the list changes so nothing leaks.
   useEffect(() => {
@@ -92,10 +114,19 @@ export default function RaiseTicketModal({ onClose, onCreated }: { onClose: () =
     ? `Describe the problem (at least ${DESCRIPTION_MIN} characters).`
     : d.length > DESCRIPTION_MAX ? `Keep the description to ${DESCRIPTION_MAX} characters.` : '';
 
+  const picked = clients.find((c) => c.id === clientId);
+  // An operator must say who it is for: a ticket filed against Kinematic's own org would never reach the
+  // client who reported it, and nobody would notice until they asked for an update.
+  const clientError = !isOperator
+    ? ''
+    : !clientId ? 'Choose the client this is for.'
+      : picked && !picked.contactable ? `${picked.name} has no contact email on file, so they would never hear about this ticket.`
+        : '';
+
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     setTouched(true);
-    if (subjectError || descriptionError || saving || uploading) return;
+    if (subjectError || descriptionError || clientError || saving || uploading) return;
     setSaving(true);
     setServerError('');
     try {
@@ -115,6 +146,7 @@ export default function RaiseTicketModal({ onClose, onCreated }: { onClose: () =
         platforms: asksPlatform ? platforms : [],
         area: area || null,
         attachments,
+        ...(isOperator && clientId ? { client_id: clientId } : {}),
       });
       onCreated(t);
     } catch (err) {
@@ -140,6 +172,26 @@ export default function RaiseTicketModal({ onClose, onCreated }: { onClose: () =
         </>
       )}>
       <form onSubmit={submit} onPaste={onPaste} style={{ display: 'flex', flexDirection: 'column', gap: 16 }} noValidate>
+        {isOperator && (
+          <Field label="Who is this for?" required htmlFor="support-client"
+            error={touched && clientError ? clientError : undefined}
+            hint={clientsState === 'failed'
+              ? 'The client list could not be loaded.'
+              : picked?.contact_email
+                ? `Confirmation and every status update go to ${picked.contact_email}.`
+                : 'The client gets the confirmation and every status update by email.'}>
+            <Select id="support-client" value={clientId} disabled={clientsState === 'loading'}
+              invalid={touched && !!clientError}
+              onChange={(e) => setClientId(e.target.value)}>
+              <option value="">{clientsState === 'loading' ? 'Loading clients…' : 'Select a client'}</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.contactable ? c.name : `${c.name} — no email on file`}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field label="Subject" required htmlFor="support-subject"
           error={touched && subjectError ? subjectError : undefined}
           hint={`${s.length}/${SUBJECT_MAX}`}>
