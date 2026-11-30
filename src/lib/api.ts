@@ -286,6 +286,21 @@ export interface ClientAdmin {
   in_client_org: boolean;
 }
 
+/** One chosen recipient of a client's welcome email. `name` greets them by name. */
+export interface WelcomeRecipient { email: string; name?: string | null }
+
+/** What POST /clients/:id/send-welcome reports back, one row per recipient. */
+export interface WelcomeSendResponse {
+  /** Every recipient, comma-joined — handy for a one-line confirmation. */
+  to: string;
+  recipients: Array<{ to: string; status: 'sent' | 'failed'; error?: string | null }>;
+  /** The standing team copy the server added (empty when it was already a recipient). */
+  cc: string[];
+  failed: string[];
+  sent: boolean;
+  live: boolean;
+}
+
 export interface ClientAdminsResponse {
   admins: ClientAdmin[];
   /** The project that holds the client's users. */
@@ -696,6 +711,17 @@ class ApiClient {
       project: r && typeof r.project === 'string' ? r.project : '',
       seats: { allocated: typeof seats?.allocated === 'number' ? seats.allocated : null, active: typeof seats?.active === 'number' ? seats.active : 0 },
     };
+  }
+
+  /**
+   * Send the client's welcome email to the people chosen in the panel — any of
+   * the client's admins, plus addresses typed in by hand. Each recipient gets
+   * their own copy greeted by their own name, and the server CCs the Kinematic
+   * team mailbox on every welcome. Posting an empty list keeps the original
+   * behaviour and sends to the client's contact email.
+   */
+  async sendClientWelcome(clientId: string, recipients: WelcomeRecipient[] = []): Promise<WelcomeSendResponse> {
+    return unwrapData<WelcomeSendResponse>(await this.post(`/api/v1/clients/${clientId}/send-welcome`, { recipients }));
   }
 
   /** Add an admin to a client. Created in the client's own org (never the caller's), with the client's modules. */
