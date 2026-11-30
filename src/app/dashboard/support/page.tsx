@@ -241,7 +241,7 @@ export default function SupportPage() {
         )}
       </Card>
 
-      {raising && <RaiseTicketModal onClose={() => setRaising(false)} onCreated={onCreated} />}
+      {raising && <RaiseTicketModal onClose={() => setRaising(false)} onCreated={onCreated} isOperator={isOperator} />}
       {openId && (
         <TicketDrawer ticketId={openId} initial={openInitial} isOperator={isOperator}
           onClose={closeTicket} onChanged={onTicketChanged} />

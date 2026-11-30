@@ -119,6 +119,19 @@ export interface TicketThread {
   customer_notified?: CustomerNotified;
 }
 
+/** A client the Kinematic team can raise a ticket for, with the contact that would be emailed. */
+export interface SupportClient {
+  id: string;
+  name: string;
+  org_id: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  /** False when nothing on file can be emailed — the picker says so instead of failing on submit. */
+  contactable: boolean;
+  contact_source: 'client_record' | 'client_admin' | 'none';
+}
+
 export interface NewTicket {
   subject: string;
   description: string;
@@ -128,6 +141,11 @@ export interface NewTicket {
   area?: TicketArea | null;
   /** Descriptors returned by `uploadAttachments`, not the files themselves. */
   attachments?: SupportAttachment[];
+  /**
+   * Operators only: raise this FOR that client. The ticket is then theirs — it shows in their own Help &
+   * Support and every email goes to their contact, not to us. The server ignores it for everyone else.
+   */
+  client_id?: string;
 }
 
 export interface TicketPatch {
@@ -277,6 +295,11 @@ export const supportApi = {
     for (const f of files) fd.append('photos', f);
     const d = unwrap<{ attachments?: SupportAttachment[] }>(await api.postForm(`${BASE}/attachments`, fd)) || {};
     return Array.isArray(d.attachments) ? d.attachments : [];
+  },
+  /** The clients an operator may raise a ticket for. 403s for a customer, who has only their own account. */
+  async clients(): Promise<SupportClient[]> {
+    const d = unwrap<{ clients?: SupportClient[] }>(await api.get('/api/v1/support/clients', FRESH)) || {};
+    return Array.isArray(d.clients) ? d.clients : [];
   },
   async create(body: NewTicket): Promise<Ticket> {
     return unwrap<Ticket>(await api.post(BASE, body));

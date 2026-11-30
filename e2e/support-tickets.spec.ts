@@ -26,6 +26,12 @@ const created = (t: Ticket): Ev => ({ id: `${t.id}-e0`, ticket_id: t.id, kind: '
 
 const CUSTOMER = { ...SEED_USER, id: 'u1', role: 'sub_admin', client_id: 'cl-1', name: 'Ravi K', permissions: ['crm_leads'] };
 
+/** What GET /support/clients serves an operator: one client with a contact, one with nobody to email. */
+const CLIENTS = [
+  { id: 'cl-1', name: 'Acme Foods', org_id: 'org-a', contact_name: 'Ravi K', contact_email: 'ravi@acme.in', contact_phone: '+919800000001', contactable: true, contact_source: 'client_record' },
+  { id: 'cl-2', name: 'Ghost Industries', org_id: 'org-g', contact_name: null, contact_email: null, contact_phone: null, contactable: false, contact_source: 'none' },
+];
+
 async function open(page: Page, opts: { operator: boolean; tickets: Ticket[]; createStatus?: number; notified?: Record<string, unknown> }) {
   let tickets = [...opts.tickets];
   const events = new Map<string, Ev[]>(tickets.map((t) => [t.id, [created(t)]]));
@@ -64,6 +70,10 @@ async function open(page: Page, opts: { operator: boolean; tickets: Ticket[]; cr
         const rows = narrowed.filter((t) => (status === 'all' ? true : status === 'active' ? ACTIVE.includes(t.status) : t.status === status))
           .filter((t) => !q || `${t.ref} ${t.subject} ${t.org_name}`.toLowerCase().includes(q));
         await route.fulfill({ json: { success: true, data: { tickets: rows, is_operator: opts.operator, counts } } });
+        return true;
+      }
+      if (method === 'GET' && u.pathname === '/api/v1/support/clients') {
+        await route.fulfill({ json: { success: true, data: { clients: CLIENTS } } });
         return true;
       }
       if (method === 'POST' && u.pathname === '/api/v1/support/tickets/attachments') {
@@ -429,5 +439,48 @@ test.describe('Support inbox (operator)', () => {
     await expect(drawer.getByText('Customer emailed')).toBeVisible();
     await expect(drawer.getByText('Looking into it now.')).toBeVisible();
     expect(calls.find((c) => c.path.endsWith('/comments'))!.body).toEqual({ body: 'Looking into it now.' });
+  });
+
+  test('an operator must say which client a ticket is for, and the form says who gets the email', async ({ page }) => {
+    const { calls } = await open(page, { operator: true, tickets: [] });
+    await page.getByRole('button', { name: 'Raise a ticket' }).first().click({ timeout: 45_000 });
+    const dialog = page.getByRole('dialog', { name: 'Raise a ticket' });
+    const picker = dialog.getByLabel('Who is this for?');
+    await expect(picker).toBeVisible();
+
+    // Filling everything else in is not enough: without a client the ticket would sit on Kinematic's own
+    // org and the client who reported it would never hear another word.
+    await dialog.getByLabel('Subject').fill('Attendance not syncing');
+    await dialog.getByLabel('Description').fill('Pune team shows no check-ins since this morning.');
+    await dialog.getByRole('button', { name: 'Raise ticket' }).click();
+    await expect(dialog.getByText('Choose the client this is for.')).toBeVisible();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+    // A client with nobody to email is offered, but refused with the reason — better than a silent send.
+    await picker.selectOption('cl-2');
+    await expect(dialog.getByText(/Ghost Industries has no contact email on file/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Raise ticket' }).click();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+    // Picking a real client names the address the confirmation and every status update will go to.
+    await picker.selectOption('cl-1');
+    await expect(dialog.getByText(/every status update go to ravi@acme.in/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Raise ticket' }).click();
+    const post = calls.find((c) => c.method === 'POST' && c.path.endsWith('/tickets'))!;
+    expect(post.body).toMatchObject({ client_id: 'cl-1', subject: 'Attendance not syncing' });
+  });
+
+  test('a customer is never asked which client — they have one account', async ({ page }) => {
+    const { calls } = await open(page, { operator: false, tickets: [] });
+    await page.getByRole('button', { name: 'Raise a ticket' }).first().click({ timeout: 45_000 });
+    const dialog = page.getByRole('dialog', { name: 'Raise a ticket' });
+    await expect(dialog.getByLabel('Who is this for?')).toHaveCount(0);
+    await dialog.getByLabel('Subject').fill('Sync broken');
+    await dialog.getByLabel('Description').fill('Nothing has synced since this morning.');
+    await dialog.getByRole('button', { name: 'Raise ticket' }).click();
+    const post = calls.find((c) => c.method === 'POST' && c.path.endsWith('/tickets'))!;
+    expect(post.body).not.toHaveProperty('client_id');
+    // And the page never asks for the client list it could not read anyway.
+    expect(calls.some((c) => c.path.endsWith('/support/clients'))).toBe(false);
   });
 });
