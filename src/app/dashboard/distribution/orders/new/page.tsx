@@ -1,12 +1,14 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import api, { OrderCatalogue, OrderCatalogueItem, OrderPreview, OrderCredit } from '../../../../../lib/api';
+import api, { OrderCatalogue, OrderCatalogueItem, OrderPreview, OrderCredit, OrderCustomLineInput } from '../../../../../lib/api';
 import { Card, PageHeader, Pill, Btn, Th, Td, inr } from '../../../../../components/distribution/Atoms';
 import StoreSelect from '../../../../../components/StoreSelect';
 import { useDistributionNames } from '../../../../../lib/useDistributionNames';
-import { AlertTriangle, Calculator, CheckCircle2, Package, ShoppingCart, Store, Truck } from 'lucide-react';
+import { AlertTriangle, Calculator, CheckCircle2, Package, Plus, ShoppingCart, Store, Trash2, Truck } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
+import { getStoredUser } from '../../../../../lib/auth';
+import { isVanrakshakActive } from '../../../../../lib/clientFeatures';
 
 // Order-booking cart (dashboard order entry). Picks an outlet, loads its priced
 // catalogue, builds a cart with MOQ-enforced steppers, previews server-side
@@ -34,8 +36,36 @@ function clampQty(item: OrderCatalogueItem, requested: number): number {
 type OrderMode = 'outlet' | 'dealer';
 type Dealer = { id: string; name: string; code?: string | null };
 
+// An ad-hoc custom line the operator types in (Vanrakshak). `id` is a local key.
+type CustomLine = { id: string; product_name: string; qty: string; unit_price: string; gst_rate: string };
+const newCustomLine = (): CustomLine =>
+  ({ id: Math.random().toString(36).slice(2), product_name: '', qty: '1', unit_price: '', gst_rate: '0' });
+// A custom line's GST-inclusive total (price × qty × (1 + gst/100)), matching the
+// server's per-line GST on the manual price.
+function customLineTotal(l: CustomLine): number {
+  const qty = Math.max(0, Math.floor(Number(l.qty) || 0));
+  const price = Math.max(0, Number(l.unit_price) || 0);
+  const gst = Math.max(0, Number(l.gst_rate) || 0);
+  return Math.round(price * qty * (1 + gst / 100) * 100) / 100;
+}
+const isCustomLineValid = (l: CustomLine): boolean =>
+  l.product_name.trim().length > 0 && (Math.floor(Number(l.qty) || 0) > 0) && (Number(l.unit_price) || 0) >= 0 && l.unit_price.trim() !== '';
+
 export default function NewOrderPage() {
   const router = useRouter();
+
+  // Vanrakshak-only: custom/ad-hoc lines + typed dealers. Resolved after mount
+  // (getStoredUser reads localStorage) to avoid an SSR hydration mismatch.
+  const [isVan, setIsVan] = useState(false);
+  useEffect(() => { setIsVan(isVanrakshakActive(getStoredUser())); }, []);
+
+  // Typed dealer (custom): the operator types a dealer name instead of picking a
+  // distributor. Sent as `dealer_name`; the backend reuses/creates the dealer.
+  const [useTypedDealer, setUseTypedDealer] = useState(false);
+  const [dealerName, setDealerName] = useState('');
+
+  // Ad-hoc custom lines (typed product + manual price + qty + GST%).
+  const [customLines, setCustomLines] = useState<CustomLine[]>([]);
 
   // Order target: an outlet (beat/retail model) or a dealer/distributor
   // (dealer-direct model, e.g. Solar Seeds — the dealer IS the customer).
@@ -146,6 +176,7 @@ export default function NewOrderPage() {
     setMode(m);
     // Clear the other target + cart so we never place against a stale id.
     setOutletId(''); setOutletLabel(''); setDistributorId('');
+    setUseTypedDealer(false); setDealerName('');
     setCatalogue(null); setCart({}); setWarns({});
     setPreview(null); setPreviewErr(null); setPlaceErr(null); setCatErr(null);
   };
@@ -192,21 +223,45 @@ export default function NewOrderPage() {
     return s + (it ? it.base_price * q : 0);
   }, 0);
 
+  // Custom lines: the valid ones + their GST-inclusive total.
+  const validCustom = useMemo(() => customLines.filter(isCustomLineValid), [customLines]);
+  const customTotal = useMemo(() => validCustom.reduce((s, l) => s + customLineTotal(l), 0), [validCustom]);
+  const customPayload: OrderCustomLineInput[] = validCustom.map((l) => ({
+    product_name: l.product_name.trim(),
+    qty: Math.floor(Number(l.qty) || 0),
+    unit_price: Number(l.unit_price) || 0,
+    gst_rate: Number(l.gst_rate) || 0,
+  }));
+
+  // A dealer was typed (custom): no distributor id, send dealer_name instead.
+  const typedDealerActive = isVan && mode === 'dealer' && useTypedDealer && dealerName.trim().length > 0;
+  // Is a dealer/outlet chosen at all (picked id OR a typed dealer name)?
+  const hasTarget = Boolean(targetId) || typedDealerActive;
+
   const cartBody = () => ({
-    ...(mode === 'dealer' ? { distributor_id: distributorId } : { outlet_id: outletId }),
+    ...(typedDealerActive
+      ? { dealer_name: dealerName.trim() }
+      : mode === 'dealer' ? { distributor_id: distributorId } : { outlet_id: outletId }),
     salesman_id: salesmanId || undefined,
     items: Object.entries(cart).map(([sku_id, qty]) => {
       const it = itemMap.get(sku_id);
       return { sku_id, qty, uom: it?.uom };
     }),
+    ...(customPayload.length ? { custom_items: customPayload } : {}),
     notes: notes.trim() || undefined,
   });
 
   const doPreview = async () => {
+    // Preview prices CATALOGUE items only; custom lines are priced client-side.
     if (!targetId || !cartCount) return;
     setPreviewing(true); setPreviewErr(null); setPlaceErr(null);
     try {
-      const r = await api.previewDistOrder(cartBody());
+      // Send only the catalogue cart to preview (no custom_items / dealer_name).
+      const r = await api.previewDistOrder({
+        ...(mode === 'dealer' ? { distributor_id: distributorId } : { outlet_id: outletId }),
+        salesman_id: salesmanId || undefined,
+        items: Object.entries(cart).map(([sku_id, qty]) => ({ sku_id, qty, uom: itemMap.get(sku_id)?.uom })),
+      });
       setPreview(r?.data ?? (r as unknown as OrderPreview));
     } catch (e: any) {
       setPreviewErr(e?.message || 'Preview failed');
@@ -215,10 +270,16 @@ export default function NewOrderPage() {
   };
 
   const doPlace = async () => {
-    if (!targetId || !cartCount || !preview) return;
+    // Need a dealer/outlet and at least one line. If there are catalogue items,
+    // a server preview must have run (its grand_total is the anti-tamper figure).
+    if (!hasTarget) return;
+    if (!cartCount && !customPayload.length) return;
+    if (cartCount && !preview) return;
     setPlacing(true); setPlaceErr(null);
     try {
-      const r = await api.createDistOrder({ ...cartBody(), client_total: preview.totals.grand_total });
+      const catalogueTotal = cartCount ? (preview?.totals.grand_total ?? 0) : 0;
+      const client_total = Math.round((catalogueTotal + customTotal) * 100) / 100;
+      const r = await api.createDistOrder({ ...cartBody(), client_total });
       const order = (r?.data ?? r) as any;
       if (order?.id) router.push(`/dashboard/distribution/orders/${order.id}`);
       else router.push('/dashboard/distribution/orders');
@@ -227,6 +288,13 @@ export default function NewOrderPage() {
       setPlacing(false);
     }
   };
+
+  const updateCustom = (id: string, patch: Partial<CustomLine>) => {
+    setCustomLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+    setPlaceErr(null);
+  };
+  const addCustom = () => setCustomLines((ls) => [...ls, newCustomLine()]);
+  const removeCustom = (id: string) => setCustomLines((ls) => ls.filter((l) => l.id !== id));
 
   // Group the (searched) catalogue by category for the browse list.
   const grouped = useMemo(() => {
@@ -280,20 +348,46 @@ export default function NewOrderPage() {
           </>
         ) : (
           <>
-            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>Dealer</div>
-            <select
-              value={distributorId}
-              onChange={(e) => setDistributorId(e.target.value)}
-              style={fieldStyle}
-              disabled={dealersLoading}
-            >
-              <option value="">{dealersLoading ? 'Loading dealers…' : 'Select a dealer to load its catalogue…'}</option>
-              {dealers.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}{d.code ? ` · ${d.code}` : ''}</option>
-              ))}
-            </select>
-            {!dealersLoading && !dealers.length && (
-              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>No active dealers found.</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Dealer</div>
+              {isVan && (
+                <button
+                  onClick={() => { setUseTypedDealer((v) => !v); setDistributorId(''); setCart({}); setWarns({}); setCatalogue(null); setPreview(null); setPreviewErr(null); setCatErr(null); setPlaceErr(null); }}
+                  style={{ border: 'none', background: 'transparent', color: 'var(--primary)', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}
+                >
+                  {useTypedDealer ? 'Pick existing dealer' : '+ Type a new dealer'}
+                </button>
+              )}
+            </div>
+            {isVan && useTypedDealer ? (
+              <>
+                <input
+                  value={dealerName}
+                  onChange={(e) => { setDealerName(e.target.value); setPlaceErr(null); }}
+                  placeholder="Type the dealer's name…"
+                  style={fieldStyle}
+                />
+                <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+                  A new dealer of this name is created (or an existing one reused). Add custom items below — the catalogue needs a saved dealer.
+                </div>
+              </>
+            ) : (
+              <>
+                <select
+                  value={distributorId}
+                  onChange={(e) => setDistributorId(e.target.value)}
+                  style={fieldStyle}
+                  disabled={dealersLoading}
+                >
+                  <option value="">{dealersLoading ? 'Loading dealers…' : 'Select a dealer to load its catalogue…'}</option>
+                  {dealers.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}{d.code ? ` · ${d.code}` : ''}</option>
+                  ))}
+                </select>
+                {!dealersLoading && !dealers.length && (
+                  <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>No active dealers found.</div>
+                )}
+              </>
             )}
           </>
         )}
@@ -320,11 +414,12 @@ export default function NewOrderPage() {
 
       {credit && <CreditBanner credit={credit} />}
 
-      {!targetId ? (
-        <Card><div style={{ color: 'var(--text-dim)', textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}><IconTile icon={mode === 'dealer' ? Truck : Store} size={40} iconSize={20} />Select {mode === 'dealer' ? 'a dealer' : 'an outlet'} to begin.</div></Card>
+      {!hasTarget ? (
+        <Card><div style={{ color: 'var(--text-dim)', textAlign: 'center', padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}><IconTile icon={mode === 'dealer' ? Truck : Store} size={40} iconSize={20} />{mode === 'dealer' ? 'Select or type a dealer to begin.' : 'Select an outlet to begin.'}</div></Card>
       ) : (
         <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          {/* Catalogue */}
+          {/* Catalogue (only for a saved dealer/outlet; a typed dealer has none) */}
+          {targetId && (
           <div style={{ flex: '2 1 460px', minWidth: 0 }}>
             <Card>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
@@ -388,9 +483,11 @@ export default function NewOrderPage() {
               )}
             </Card>
           </div>
+          )}
 
-          {/* Cart + preview */}
+          {/* Cart + custom items + preview */}
           <div style={{ flex: '1 1 340px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {targetId && (
             <Card>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}><InlineIcon icon={ShoppingCart} size={16} style={{ color: 'var(--dim)' }} />Cart</div>
@@ -426,20 +523,83 @@ export default function NewOrderPage() {
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>Preview for discounts, schemes &amp; tax.</div>
 
-                  <div style={{ marginTop: 12 }}>
-                    <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>Notes</div>
-                    <input value={notes} onChange={(e) => { setNotes(e.target.value); }} placeholder="Optional order notes" style={fieldStyle} />
+                  <div style={{ marginTop: 14 }}>
+                    <Btn variant="ghost" onClick={doPreview} disabled={previewing || !cartCount}>{previewing ? 'Pricing…' : (preview ? 'Re-price' : 'Preview pricing')}</Btn>
                   </div>
-
-                  <div style={{ marginTop: 14, display: 'flex', gap: 8 }}>
-                    <Btn variant="ghost" onClick={doPreview} disabled={previewing || !cartCount}>{previewing ? 'Pricing…' : 'Preview'}</Btn>
-                    <Btn onClick={doPlace} disabled={placing || !preview || !cartCount} icon={<InlineIcon icon={ShoppingCart} />}>{placing ? 'Placing…' : 'Place order'}</Btn>
-                  </div>
-                  {!preview && !previewErr && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>Preview to enable placing.</div>}
                   {previewErr && <div style={{ color: 'var(--primary)', fontSize: 12, marginTop: 8 }}>{previewErr}</div>}
-                  {placeErr && <div style={{ color: 'var(--primary)', fontSize: 12, marginTop: 8 }}>{placeErr}</div>}
                 </>
               )}
+            </Card>
+            )}
+
+            {/* Custom / ad-hoc lines — typed product + manual price + GST (Vanrakshak). */}
+            {isVan && (
+              <Card>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}><InlineIcon icon={Package} size={16} style={{ color: 'var(--dim)' }} />Custom items</div>
+                  <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{validCustom.length} line{validCustom.length === 1 ? '' : 's'}</span>
+                </div>
+                {customLines.length === 0 ? (
+                  <div style={{ color: 'var(--text-dim)', fontSize: 13, padding: '2px 0 10px' }}>Add a product that isn&apos;t in the catalogue — type its name, quantity, price &amp; GST%.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {customLines.map((l) => (
+                      <div key={l.id} style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                          <input value={l.product_name} onChange={(e) => updateCustom(l.id, { product_name: e.target.value })} placeholder="Product name" style={{ ...fieldStyle, flex: 1 }} />
+                          <button onClick={() => removeCustom(l.id)} aria-label="remove" style={{ border: '1px solid var(--border)', background: 'var(--s2)', color: 'var(--primary)', borderRadius: 8, width: 32, height: 32, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><InlineIcon icon={Trash2} size={14} /></button>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <label style={{ flex: 1, fontSize: 10, color: 'var(--text-dim)' }}>Qty
+                            <input value={l.qty} onChange={(e) => updateCustom(l.id, { qty: e.target.value.replace(/[^0-9]/g, '') })} inputMode="numeric" style={{ ...fieldStyle, marginTop: 2 }} />
+                          </label>
+                          <label style={{ flex: 1, fontSize: 10, color: 'var(--text-dim)' }}>Unit price ₹
+                            <input value={l.unit_price} onChange={(e) => updateCustom(l.id, { unit_price: e.target.value.replace(/[^0-9.]/g, '') })} inputMode="decimal" style={{ ...fieldStyle, marginTop: 2 }} />
+                          </label>
+                          <label style={{ flex: 1, fontSize: 10, color: 'var(--text-dim)' }}>GST %
+                            <input value={l.gst_rate} onChange={(e) => updateCustom(l.id, { gst_rate: e.target.value.replace(/[^0-9.]/g, '') })} inputMode="decimal" style={{ ...fieldStyle, marginTop: 2 }} />
+                          </label>
+                        </div>
+                        <div style={{ textAlign: 'right', marginTop: 6, fontSize: 12, color: 'var(--text-dim)' }}>
+                          Line total <b style={{ color: 'var(--text)', fontFamily: 'JetBrains Mono, monospace' }}>{inr(customLineTotal(l))}</b>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div style={{ marginTop: 10 }}>
+                  <Btn variant="ghost" onClick={addCustom} icon={<InlineIcon icon={Plus} />}>Add custom item</Btn>
+                </div>
+                {!!validCustom.length && (
+                  <div style={{ borderTop: '1px solid var(--border)', marginTop: 10, paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--text-dim)' }}>
+                    <span>Custom items total (incl. GST)</span>
+                    <span style={{ color: 'var(--text)', fontFamily: 'JetBrains Mono, monospace' }}>{inr(customTotal)}</span>
+                  </div>
+                )}
+              </Card>
+            )}
+
+            {/* Order summary + Place — handles catalogue, custom, or both. */}
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}><InlineIcon icon={ShoppingCart} size={16} style={{ color: 'var(--dim)' }} />Place order</div>
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>Notes</div>
+                <input value={notes} onChange={(e) => { setNotes(e.target.value); }} placeholder="Optional order notes" style={fieldStyle} />
+              </div>
+              {cartCount > 0 && <TotalRow k="Catalogue (previewed)" v={preview ? inr(preview.totals.grand_total) : '— preview —'} />}
+              {validCustom.length > 0 && <TotalRow k="Custom items (incl. GST)" v={inr(customTotal)} />}
+              <div style={{ borderTop: '1px solid var(--border)', marginTop: 8, paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 16 }}>
+                <span>Grand total</span><span>{inr((cartCount ? (preview?.totals.grand_total ?? 0) : 0) + customTotal)}</span>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <Btn
+                  onClick={doPlace}
+                  disabled={placing || !hasTarget || (!cartCount && !validCustom.length) || (cartCount > 0 && !preview)}
+                  icon={<InlineIcon icon={ShoppingCart} />}
+                >{placing ? 'Placing…' : 'Place order'}</Btn>
+              </div>
+              {cartCount > 0 && !preview && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>Preview the catalogue cart to enable placing.</div>}
+              {placeErr && <div style={{ color: 'var(--primary)', fontSize: 12, marginTop: 8 }}>{placeErr}</div>}
             </Card>
 
             {preview && (
