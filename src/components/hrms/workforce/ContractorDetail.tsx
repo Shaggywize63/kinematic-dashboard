@@ -9,7 +9,7 @@ import { fmtDate, fmtMonth, inr } from '../../../lib/hrms/format';
 import { PROOF_SPECS, SKILL_LABEL, WORKING_DAYS, type ContractorMonth, type WorkerResult } from '../../../lib/hrms/workforce/contractEngine';
 import { rejectProof, removeProof, setInvoiceHeadcount, submitProof, verifyProof } from '../../../lib/hrms/workforce/store';
 import type { Proof, ProofKind } from '../../../lib/hrms/workforce/types';
-import { Panel, ReasonModal, RiskMeter, Row, muted, strong, twoCol } from './shared';
+import { Panel, ReasonModal, RiskMeter, Row, muted, report, strong, twoCol } from './shared';
 import { licenceBadge } from './contractParts';
 
 const CHECK_TONE = { pass: 'ok', warn: 'warn', fail: 'red' } as const;
@@ -23,14 +23,19 @@ function UploadModal({ r, kind, onClose }: { r: ContractorMonth; kind: ProofKind
   const stem = { wage_payment: 'bank-statement', pf_challan: 'pf-challan', esi_challan: 'esi-challan', wage_register: 'wage-register', attendance_register: 'attendance-register', licence_copy: 'licence' }[kind];
   const [name, setName] = useState(`${r.contractor.id.slice(4)}-${stem}-${r.month}.pdf`);
   const [error, setError] = useState<string | null>(null);
-  const save = () => {
-    const res = submitProof(r.contractor.id, r.month, kind, name);
-    if (!res.ok) { setError(res.error); return; }
-    toast.success(`${spec.label} marked as received.`);
-    onClose();
+  // In live mode this is a server call, so the button says it is working and the refusal is the server's own sentence.
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await submitProof(r.contractor.id, r.month, kind, name);
+      if (!res.ok) { setError(res.error); return; }
+      toast.success(`${spec.label} marked as received.`);
+      onClose();
+    } finally { setSaving(false); }
   };
   return (
-    <Modal title={`Add file: ${spec.label}`} width={500} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={save}>Mark as received</Button></>}>
+    <Modal title={`Add file: ${spec.label}`} width={500} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Mark as received'}</Button></>}>
       <div style={{ fontSize: 13.5, color: T.dim, lineHeight: 1.55 }}>{spec.plain} For {r.contractor.name}, {fmtMonth(r.month)}.</div>
       <Field label="File name" htmlFor={`${id}-n`} error={error} hint="Preview only: nothing is uploaded. The file name is all that is kept.">
         <Input id={`${id}-n`} value={name} invalid={!!error} onChange={(e) => { setName(e.target.value); setError(null); }} />
@@ -68,13 +73,13 @@ function ProofRow({ p, r }: { p: Proof; r: ContractorMonth }) {
           {p.status === 'received' && !verified && <Button size="sm" aria-label={`Verify ${spec.label}`} onClick={() => { verifyProof(p.id); toast.success(`${spec.label} verified.`); }}>Verify</Button>}
           {p.status === 'received' && <Button size="sm" aria-label={`Reject ${spec.label}`} onClick={() => setRejecting(true)}>Reject</Button>}
           {p.status === 'received' && <Button size="sm" variant="ghost" aria-label={`Replace file for ${spec.label}`} onClick={() => setUpload(true)}>Replace</Button>}
-          {p.status !== 'missing' && <Button size="sm" variant="ghost" aria-label={`Remove file for ${spec.label}`} onClick={() => removeProof(p.id)}>Remove</Button>}
+          {p.status !== 'missing' && <Button size="sm" variant="ghost" aria-label={`Remove file for ${spec.label}`} onClick={() => { void report(removeProof(p.id), 'File removed.'); }}>Remove</Button>}
         </div>
       </div>
       {upload && <UploadModal r={r} kind={p.kind} onClose={() => setUpload(false)} />}
       {rejecting && (
         <ReasonModal title={`Reject: ${spec.label}`} intro={`${r.contractor.name}, ${fmtMonth(r.month)}. The contractor is asked for a correct copy.`} label="Why is it rejected?" placeholder="For example: pages missing, wrong month, not signed"
-          confirmLabel="Reject" danger onSubmit={(t) => { const x = rejectProof(p.id, t); return x.ok ? null : x.error; }} onClose={() => setRejecting(false)} />
+          confirmLabel="Reject" danger onSubmit={async (t) => { const x = await rejectProof(p.id, t); return x.ok ? null : x.error; }} onClose={() => setRejecting(false)} />
       )}
     </Row>
   );
@@ -139,7 +144,11 @@ export default function ContractorDetail({ r, narrow }: { r: ContractorMonth; na
                 <Input id={`${hcId}-h`} type="number" inputMode="numeric" min={0} value={hc === '' ? String(r.invoice.headcount) : hc} invalid={!!hcError} onChange={(e) => { setHc(e.target.value); setHcError(null); }} />
               </Field>
               <Button aria-label="Save people billed" disabled={hc === '' || Number(hc) === r.invoice.headcount}
-                onClick={() => { const x = setInvoiceHeadcount(r.invoice!.id, Number(hc)); if (!x.ok) setHcError(x.error); else { setHc(''); toast.success('Invoice headcount updated.'); } }}>Save</Button>
+                onClick={() => {
+                  void setInvoiceHeadcount(r.invoice!.id, Number(hc)).then((x) => {
+                    if (!x.ok) setHcError(x.error); else { setHc(''); toast.success('Invoice headcount updated.'); }
+                  });
+                }}>Save</Button>
             </div>
           )}
         </Panel>

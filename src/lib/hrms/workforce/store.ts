@@ -1,9 +1,29 @@
 'use client';
 // The workforce store and every change the four pages make. Components read `workforceStore.use()` and call these
 // functions only. Changes to the core HRMS data (a wage access advance, a cleared joiner) go through
-// lib/hrms/actions (`addLoan`, `updateEmployee`). When the backend lands, each function becomes one API call.
+// lib/hrms/actions (`addLoan`, `updateEmployee`).
+//
+// In live mode the CONTRACT LABOUR slice (phase 16, live/contractSource.ts) — contractors, workers, assignments,
+// invoices, proofs and the invoice decisions — comes from, and is saved to, the server; wage access, the site kiosk
+// and verified onboarding stay in this browser-local store until later phases move them. The contract actions never
+// call mutate in live mode, so the local copies are ignored there and the live data is never written to browser
+// storage. They return a promise so the screens can await the server; sample mode resolves at once, and the checks
+// that need no server run first in both modes with the same words.
+//
+// ONE RULE IS THE SERVER'S ALONE in live mode: what the checks ADVISED on an invoice. A decision stores it, and
+// "say why you are clearing it" fires only when it was not `clear`, so the browser does not get to declare it — see
+// live/contractWire.ts. `decideInvoice` still takes an `advisory` because SAMPLE mode has to store one; it is simply
+// not sent.
 
-import { createAreaStore } from '../areaStore';
+import { useMemo } from 'react';
+import { createAreaStore, type AreaStore } from '../areaStore';
+import { isLive } from '../live/store';
+import {
+  getLiveContract, liveDecideInvoice, liveDeleteContractor, liveDeleteWorker, liveRejectProof, liveRemoveProof,
+  liveReopenDecision, liveSaveAssignment, liveSaveContractor, liveSaveInvoice, liveSaveWorker,
+  liveSetInvoiceHeadcount, liveSetWorkerMonth, liveSubmitProof, liveVerifyProof, useLiveContractSnapshot,
+} from './live/contractSource';
+import { useLiveSource } from '../rewards/live/assetsSource';
 import { getDb } from '../db';
 import { ACTOR, addLoan, updateEmployee } from '../actions';
 import { PREVIEW_TODAY } from '../seed';
@@ -11,7 +31,7 @@ import { fullName } from '../format';
 import type { EmployeeDocument } from '../types';
 import { WORKFORCE_AREA_VERSION, makeWorkforceSeed } from './seed';
 import type {
-  Contractor, InvoiceDecision, KioskDevice, KioskRules, Proof, ProofKind, PunchDirection, StepKey, VerifyInputs, WagePolicy, WorkforceData,
+  Contractor, InvoiceDecision, KioskDevice, KioskRules, Proof, ProofKind, PunchDirection, Skill, StepKey, VerifyInputs, WagePolicy, WorkforceData,
 } from './types';
 import { PROOF_SPECS } from './contractEngine';
 import { validateAmount, validatePolicy, wageStanding, recoveryMonth } from './wageEngine';
@@ -20,7 +40,29 @@ import {
 } from './kioskEngine';
 import { readiness, runCheck } from './verifyEngine';
 
-export const workforceStore = createAreaStore<WorkforceData>('workforce', WORKFORCE_AREA_VERSION, makeWorkforceSeed);
+const baseWorkforceStore = createAreaStore<WorkforceData>('workforce', WORKFORCE_AREA_VERSION, makeWorkforceSeed);
+
+/** In live mode the contract slice is the server's; the other three are still this browser's. */
+const mergeLive = (base: WorkforceData, contract: WorkforceData['contract']): WorkforceData => ({ ...base, contract });
+
+function useWorkforceState(): WorkforceData | null {
+  const base = baseWorkforceStore.use();
+  const source = useLiveSource();
+  const { contract } = useLiveContractSnapshot();
+  return useMemo(
+    () => (base && source === 'live' ? mergeLive(base, contract) : base),
+    [base, source, contract],
+  );
+}
+
+export const workforceStore: AreaStore<WorkforceData> = {
+  name: 'workforce',
+  get: () => (isLive() ? mergeLive(baseWorkforceStore.get(), getLiveContract().contract) : baseWorkforceStore.get()),
+  mutate: (fn) => baseWorkforceStore.mutate(fn),
+  reset: () => baseWorkforceStore.reset(),
+  use: useWorkforceState,
+};
+
 export const TODAY = PREVIEW_TODAY;
 
 export type Result<T = void> = { ok: true; value: T } | { ok: false; error: string };
@@ -32,11 +74,15 @@ const nextId = (prefix: string, ids: string[]): string => {
 };
 
 // ═════════════════════════════ contract labour ═════════════════════════════
-export function submitProof(contractorId: string, month: string, kind: ProofKind, fileName: string): Result {
+// Live mode (phase 16): each of these is a server call. The plain-sentence checks run first in both modes, so a bad
+// value never leaves the browser, and the server re-checks everything.
+
+export async function submitProof(contractorId: string, month: string, kind: ProofKind, fileName: string): Promise<Result> {
   const name = fileName.trim();
   if (name.length < 3) return bad('Enter a file name, for example wage-statement-oct.pdf.');
   if (name.length > 120) return bad('Keep the file name under 120 characters.');
   if (!PROOF_SPECS.some((s) => s.kind === kind)) return bad('Unknown proof.');
+  if (isLive()) { const r = await liveSubmitProof(contractorId, month, kind, name); return r.ok ? okay(undefined) : bad(r.error); }
   workforceStore.mutate((d) => {
     const list = d.contract.proofs;
     const i = list.findIndex((p) => p.contractorId === contractorId && p.month === month && p.kind === kind);
@@ -45,7 +91,9 @@ export function submitProof(contractorId: string, month: string, kind: ProofKind
   });
   return okay(undefined);
 }
-export function verifyProof(proofId: string): Result {
+
+export async function verifyProof(proofId: string): Promise<Result> {
+  if (isLive()) { const r = await liveVerifyProof(proofId); return r.ok ? okay(undefined) : bad(r.error); }
   let found = false;
   workforceStore.mutate((d) => {
     const p = d.contract.proofs.find((x) => x.id === proofId);
@@ -54,8 +102,10 @@ export function verifyProof(proofId: string): Result {
   });
   return found ? okay(undefined) : bad('Only a received proof can be verified.');
 }
-export function rejectProof(proofId: string, reason: string): Result {
+
+export async function rejectProof(proofId: string, reason: string): Promise<Result> {
   if (reason.trim().length < 5) return bad('Say why it is rejected, in a few words.');
+  if (isLive()) { const r = await liveRejectProof(proofId, reason); return r.ok ? okay(undefined) : bad(r.error); }
   let found = false;
   workforceStore.mutate((d) => {
     const p = d.contract.proofs.find((x) => x.id === proofId);
@@ -64,26 +114,42 @@ export function rejectProof(proofId: string, reason: string): Result {
   });
   return found ? okay(undefined) : bad('There is no file to reject.');
 }
-export function removeProof(proofId: string): void {
+
+export async function removeProof(proofId: string): Promise<Result> {
+  if (isLive()) { const r = await liveRemoveProof(proofId); return r.ok ? okay(undefined) : bad(r.error); }
   workforceStore.mutate((d) => {
     const p = d.contract.proofs.find((x) => x.id === proofId);
     if (!p) return;
     p.status = 'missing'; p.fileName = undefined; p.uploadedOn = undefined; p.verifiedBy = undefined; p.verifiedOn = undefined; p.rejectReason = undefined;
   });
+  return okay(undefined);
 }
-export function setInvoiceHeadcount(invoiceId: string, headcount: number): Result {
+
+export async function setInvoiceHeadcount(invoiceId: string, headcount: number): Promise<Result> {
   if (!Number.isInteger(headcount) || headcount < 0 || headcount > 500) return bad('Enter a whole number of people, 0 to 500.');
+  if (isLive()) { const r = await liveSetInvoiceHeadcount(invoiceId, headcount); return r.ok ? okay(undefined) : bad(r.error); }
   workforceStore.mutate((d) => { const i = d.contract.invoices.find((x) => x.id === invoiceId); if (i) i.headcount = headcount; });
   return okay(undefined);
 }
+
 /**
  * The human decision on an invoice. A hold always needs a reason. So does clearing against advice, so an override is
- * visible later. The engine's advice at the time is stored with the decision.
+ * visible later.
+ *
+ * `advisory` is what the checks said. SAMPLE mode stores the figure passed here; LIVE mode does not send it at all —
+ * the server computes its own and measures the reason rule against that, because a browser that could declare it
+ * could make a clearance against advice look routine. So in live mode a wrong `advisory` cannot buy anything: the
+ * worst it does is let the screen ask for a reason the server would not have demanded, or skip asking and be told to
+ * by the server, in the server's own words.
  */
-export function decideInvoice(i: { contractorId: string; month: string; decision: InvoiceDecision['decision']; reason: string; advisory: InvoiceDecision['advisory']; contractorReply?: string }): Result {
+export async function decideInvoice(i: { contractorId: string; month: string; decision: InvoiceDecision['decision']; reason: string; advisory: InvoiceDecision['advisory']; contractorReply?: string }): Promise<Result> {
   const reason = i.reason.trim();
   const needsReason = i.decision === 'hold' || i.advisory !== 'clear';
   if (needsReason && reason.length < 8) return bad(i.decision === 'hold' ? 'Say why the invoice is on hold, in a few words.' : 'The checks advised against this. Say why you are clearing it, in a few words.');
+  if (isLive()) {
+    const r = await liveDecideInvoice({ contractorId: i.contractorId, month: i.month, decision: i.decision, reason, contractorReply: i.contractorReply });
+    return r.ok ? okay(undefined) : bad(r.error);
+  }
   workforceStore.mutate((d) => {
     const id = `${i.contractorId}:${i.month}`;
     const rec: InvoiceDecision = {
@@ -95,9 +161,59 @@ export function decideInvoice(i: { contractorId: string; month: string; decision
   });
   return okay(undefined);
 }
-export function reopenDecision(contractorId: string, month: string): void {
+
+export async function reopenDecision(contractorId: string, month: string): Promise<Result> {
+  if (isLive()) { const r = await liveReopenDecision(contractorId, month); return r.ok ? okay(undefined) : bad(r.error); }
   workforceStore.mutate((d) => { d.contract.decisions = d.contract.decisions.filter((x) => !(x.contractorId === contractorId && x.month === month)); });
+  return okay(undefined);
 }
+
+/**
+ * Contractors, workers and assignments have no sample-mode editor: the seed supplies them and the page reads them.
+ * In live mode there is nothing to read unless they can be entered, so these four are LIVE ONLY and say so rather
+ * than quietly doing nothing in sample mode.
+ */
+const liveOnly = (what: string): Result<never> => bad(`${what} can be changed only with live data. Switch the HRMS data source to live first.`);
+
+export async function saveContractor(input: Parameters<typeof liveSaveContractor>[0]): Promise<Result<string>> {
+  if (!isLive()) return liveOnly('A contractor');
+  const r = await liveSaveContractor(input);
+  return r.ok ? okay(r.id) : bad(r.error);
+}
+export async function deleteContractor(id: string): Promise<Result> {
+  if (!isLive()) return liveOnly('A contractor');
+  const r = await liveDeleteContractor(id);
+  return r.ok ? okay(undefined) : bad(r.error);
+}
+export async function saveWorker(input: { id?: string; contractorId: string; name: string; skill: Skill }): Promise<Result<string>> {
+  if (!isLive()) return liveOnly('A worker');
+  const r = await liveSaveWorker(input);
+  return r.ok ? okay(r.id) : bad(r.error);
+}
+export async function deleteWorker(id: string): Promise<Result> {
+  if (!isLive()) return liveOnly('A worker');
+  const r = await liveDeleteWorker(id);
+  return r.ok ? okay(undefined) : bad(r.error);
+}
+export async function setWorkerMonth(workerId: string, month: string, days: number, wagePaid: number): Promise<Result> {
+  if (!Number.isInteger(days) || days < 0 || days > 31) return bad('Days present is a whole number from 0 to 31.');
+  if (!Number.isFinite(wagePaid) || wagePaid < 0 || wagePaid > 100_000_000) return bad('The wage paid is an amount in rupees, 0 or more.');
+  if (!isLive()) return liveOnly("A worker's month");
+  const r = await liveSetWorkerMonth(workerId, month, days, wagePaid);
+  return r.ok ? okay(undefined) : bad(r.error);
+}
+export async function saveAssignment(employeeId: string, contractorId: string, skill: Skill): Promise<Result> {
+  if (!isLive()) return liveOnly('An assignment');
+  const r = await liveSaveAssignment(employeeId, contractorId, skill);
+  return r.ok ? okay(undefined) : bad(r.error);
+}
+export async function saveInvoice(input: { id?: string; contractorId: string; month: string; amount: number; headcount: number; reference?: string }): Promise<Result<string>> {
+  if (!Number.isInteger(input.headcount) || input.headcount < 0 || input.headcount > 500) return bad('Enter a whole number of people, 0 to 500.');
+  if (!isLive()) return liveOnly('An invoice');
+  const r = await liveSaveInvoice(input);
+  return r.ok ? okay(r.id) : bad(r.error);
+}
+
 export function contractorById(d: WorkforceData, id: string): Contractor | undefined { return d.contract.contractors.find((c) => c.id === id); }
 
 // ═════════════════════════════ wage access ═════════════════════════════
