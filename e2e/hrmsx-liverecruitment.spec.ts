@@ -9,8 +9,12 @@ import { candidateFromWire, openingFromWire, recruitmentBootstrapFromWire } from
  * The server here is a small stateful stand-in for the recruitment contract, behind page.route; it records every call.
  * What this pins is the LIVE CHAIN, which unit tests on either side cannot see: the page loads from
  * GET /recruitment/bootstrap, renders what the server sent (not the browser's sample data), posts the bodies the API
- * expects — including the workforce-plan figures the server cannot know — applies the server's answer, and shows the
- * right thing when the server says 503 or sends nothing at all.
+ * expects, applies the server's answer, and shows the right thing when the server says 503 or sends nothing at all.
+ *
+ * Phase 15 changed one of these bodies: the approved-seats figure used to travel with any call that could take an
+ * opening live, because the workforce plan lived only in the browser. The plan is the server's now, so the body no
+ * longer carries it — and the test below checks it is gone, since sending it again would mean the browser had taken
+ * that decision back.
  *
  * Nothing here talks to a real backend or database; all data is fake.
  */
@@ -213,7 +217,7 @@ test.describe('live recruitment', () => {
     await expect(page.getByTestId('recruitment-error-message')).toContainText('Nothing was changed');
   });
 
-  test('creating an opening posts the API\'s body, with the plan figures the server cannot know', async ({ page }) => {
+  test('creating an opening posts the API\'s body, and no plan figures of its own', async ({ page }) => {
     const fake = new FakeRecruitment();
     await run(page, fake);
 
@@ -235,10 +239,9 @@ test.describe('live recruitment', () => {
     expect(call.body).toMatchObject({
       title: 'Area Sales Executive', department_id: DEP, location_id: LOC, designation_id: DES, hiring_manager_id: ASHA,
     });
-    // The plan block is what the server cannot look up for itself.
-    expect(call.body!.plan).toMatchObject({
-      has_line: expect.any(Boolean), approved: expect.any(Number), department_name: 'Sales', location_name: 'Delhi HQ',
-    });
+    // No plan block: since phase 15 the server reads the approved-seats figure from the plan it holds, and a browser
+    // that still sent one would be claiming a say in a rule that is not its own.
+    expect(call.body!.plan).toBeUndefined();
     // And the server's answer is what ends up on screen.
     await expect(page.getByText('Area Sales Executive')).toBeVisible();
   });

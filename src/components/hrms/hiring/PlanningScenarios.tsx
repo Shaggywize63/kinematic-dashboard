@@ -121,15 +121,19 @@ function ScenarioModal({ initial, base, onClose }: { initial?: Scenario; base?: 
   const seed = initial ?? base;
   const [f, setF] = useState({ name: initial?.name ?? '', hires: String(seed?.hiresPerMonth ?? 1), attr: String(seed?.attritionPct ?? 8), ctc: String(seed?.avgCtc ?? 700000), note: initial?.note ?? '' });
   const [err, setErr] = useState<string | null>(null);
+  // In live mode this is a server call, so the button says it is working rather than looking ignored.
+  const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof f, v: string) => { setF((x) => ({ ...x, [k]: v })); setErr(null); };
   const parsed = { name: f.name, hiresPerMonth: Number(f.hires), attritionPct: Number(f.attr), avgCtc: Number(f.ctc.replace(/,/g, '')) };
   const problems = validateScenario(parsed);
   return (
     <Modal title={initial ? `Edit ${initial.name}` : 'Add a scenario'} width={560} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={problems.length > 0} title={problems[0]} onClick={() => {
-        const r = saveScenario({ id: initial?.id, ...parsed, note: f.note });
-        if (r.ok) { toast.success('Scenario saved.'); onClose(); } else setErr(r.error);
-      }}>Save scenario</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={problems.length > 0 || saving} title={problems[0]} onClick={() => {
+        setSaving(true);
+        void saveScenario({ id: initial?.id, ...parsed, note: f.note })
+          .then((r) => { if (r.ok) { toast.success('Scenario saved.'); onClose(); } else setErr(r.error); })
+          .finally(() => setSaving(false));
+      }}>{saving ? 'Saving…' : 'Save scenario'}</Button></>}>
       <FormGrid narrow={false} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
         <Field label="Name" required htmlFor="sc-name"><Input id="sc-name" value={f.name} onChange={(e) => set('name', e.target.value)} /></Field>
         <Field label="Hires a month" required htmlFor="sc-hires" hint="Can be a fraction, such as 0.5"><Input id="sc-hires" inputMode="decimal" value={f.hires} onChange={(e) => set('hires', e.target.value)} /></Field>
