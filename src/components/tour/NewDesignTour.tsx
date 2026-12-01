@@ -9,6 +9,18 @@
  * so the page behind cannot be operated by accident while the tour is up, and the highlighted
  * control still looks live because the hole itself takes no pointer events.
  *
+ * IT IS RENDERED IN A PORTAL ON document.body, and that is load-bearing rather than tidy-minded.
+ * `position: fixed` is resolved against the viewport ONLY while no ancestor has a transform, filter,
+ * backdrop-filter, perspective, contain or will-change; any one of those silently makes that element
+ * the containing block instead. The Aurora theme puts backdrop-filter on glass surfaces, so an
+ * overlay left inside the dashboard tree can be positioned against a panel — and then arithmetic
+ * that clamps to the window is measuring one box while the browser lays out against another, which
+ * is how a card ends up hanging off the right of the screen. On document.body there is no ancestor
+ * left to do it.
+ *
+ * The clamp also measures with documentElement.clientWidth, not window.innerWidth: innerWidth counts
+ * the scrollbar, so it reports a viewport a dozen or so pixels wider than the part you can see.
+ *
  * The anchor is re-measured on scroll, on resize and whenever the element itself changes size (the
  * sidebar collapses, a tile board re-lays out), because a spotlight one pixel out of place looks
  * broken in a way a missing one does not.
@@ -20,6 +32,7 @@
  * replayed on demand (My account, or ?tour=new-design) without un-seeing it.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Check, Sparkles, X } from 'lucide-react';
 import BrandLogo from '../shared/BrandLogo';
 import { T, useIsCompact } from '../ui';
@@ -56,6 +69,7 @@ function cardPosition(rect: Rect | null, placement: TourPlacement, vw: number, v
   }
   const below = vh - (rect.top + rect.height);
   const right = vw - (rect.left + rect.width);
+  const centre = rect.left + rect.width / 2;
   let place = placement;
   if (place === 'bottom' && below < cardH + GAP && rect.top > cardH + GAP) place = 'top';
   if (place === 'top' && rect.top < cardH + GAP && below > cardH + GAP) place = 'bottom';
@@ -66,7 +80,15 @@ function cardPosition(rect: Rect | null, placement: TourPlacement, vw: number, v
   let left: number;
   if (place === 'bottom' || place === 'top') {
     top = place === 'bottom' ? rect.top + rect.height + GAP : rect.top - cardH - GAP;
-    left = rect.left + rect.width / 2 - w / 2;
+    /**
+     * Centring on the anchor is right in the middle of the screen and wrong at either end: a control
+     * in the header's right-hand cluster puts a centred card half off the screen, and the clamp then
+     * drags it back to sit flush against the edge, which reads as a mistake even when it fits. So a
+     * card edge is aligned with the anchor's edge in the outer thirds, and only centred in the middle.
+     */
+    left = centre > vw * 0.66 ? rect.left + rect.width - w
+      : centre < vw * 0.34 ? rect.left
+      : centre - w / 2;
   } else {
     left = place === 'right' ? rect.left + rect.width + GAP : rect.left - w - GAP;
     top = rect.top + rect.height / 2 - cardH / 2;
@@ -110,7 +132,12 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
   // Measure the anchor, and keep measuring while anything moves under us.
   const remeasure = useCallback(() => {
     setRect(measure(step?.anchor));
-    if (typeof window !== 'undefined') setViewport({ w: window.innerWidth, h: window.innerHeight });
+    // clientWidth, not innerWidth: innerWidth counts the scrollbar, so clamping to it leaves the
+    // card's last dozen pixels underneath it.
+    if (typeof document !== 'undefined') {
+      const el = document.documentElement;
+      setViewport({ w: el.clientWidth, h: el.clientHeight });
+    }
   }, [step?.anchor]);
 
   useLayoutEffect(() => {
@@ -172,7 +199,8 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
   // Focus the card on each step so a screen reader announces it and the buttons are reachable.
   useEffect(() => { cardRef.current?.focus(); }, [step?.id]);
 
-  if (!step) { return null; }
+  // No step, or no document to portal into (the server render): draw nothing.
+  if (!step || typeof document === 'undefined') { return null; }
 
   const pos = cardPosition(spotlight ? rect : null, placement, viewport.w, viewport.h, cardH);
   const scrim = 'rgba(10,14,26,0.62)';
@@ -185,7 +213,7 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
     border: `1px solid ${primary ? T.red : T.border}`,
   });
 
-  return (
+  return createPortal(
     <div data-testid="new-design-tour" style={{ position: 'fixed', inset: 0, zIndex: 200 }}>
       {/* Click catcher. Under the hole, so the page cannot be operated while the tour is up. */}
       <div
@@ -217,6 +245,9 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
         data-step={step.id}
         style={{
           position: 'fixed', top: pos.top, left: pos.left, width: Math.min(CARD_W, viewport.w - EDGE * 2),
+          // Belt and braces for the measured width: whatever the arithmetic decides, the card can
+          // never be wider than the screen, and a long word can never push it wider.
+          maxWidth: `calc(100vw - ${EDGE * 2}px)`, boxSizing: 'border-box', overflowWrap: 'anywhere',
           background: T.card, border: `1px solid ${T.border}`, borderRadius: T.radius.lg,
           boxShadow: 'var(--shadow-pop)', padding: 16, outline: 'none',
         }}
@@ -275,6 +306,7 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

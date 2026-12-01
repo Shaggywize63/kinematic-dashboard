@@ -38,6 +38,8 @@ const openHome = async (page: Page, path = '/dashboard') => {
 };
 
 const card = (page: Page) => page.getByTestId('tour-card');
+/** The gap the card keeps from a screen edge (NewDesignTour's EDGE). */
+const EDGE_PX = 12;
 const toggle = (page: Page, name: 'Classic' | 'New') =>
   page.getByTestId('design-toggle').getByRole('button', { name, exact: true });
 
@@ -242,5 +244,82 @@ test.describe('the tour on a phone', () => {
     }
     expect(ids).not.toContain('switch-back');
     expect(ids).not.toContain('tiles');
+  });
+});
+
+// ───────────────────── the card stays on the screen ─────────────────────
+//
+// What this guards against, concretely: `position: fixed` is resolved against the viewport only
+// while NO ancestor has a transform, filter, backdrop-filter, perspective, contain or will-change.
+// Any one of those quietly becomes the containing block instead — and the Aurora theme puts
+// backdrop-filter on glass surfaces. The card's placement arithmetic clamps to the window, so if the
+// browser is laying out against a panel instead, the two disagree and the card hangs off the screen.
+// The fix is structural (a portal onto document.body); these pin it.
+
+test.describe('the tour card stays inside the screen', () => {
+  for (const width of [1000, 1280, 1440, 1920]) {
+    test(`every step is fully on screen at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await setup(page, 'new');
+      await openHome(page);
+      await expect(card(page)).toBeVisible({ timeout: 15_000 });
+
+      for (let i = 0; i < 12; i++) {
+        const step = await card(page).getAttribute('data-step');
+        const box = (await card(page).boundingBox())!;
+        expect(box.x, `step ${step} runs off the left at ${width}px`).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, `step ${step} runs off the right at ${width}px`).toBeLessThanOrEqual(width);
+        expect(box.y, `step ${step} runs off the top at ${width}px`).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height, `step ${step} runs off the bottom at ${width}px`).toBeLessThanOrEqual(900);
+        if (step === 'done') break;
+        await page.getByTestId('tour-next').click();
+        await page.waitForTimeout(220);
+      }
+    });
+  }
+
+  test('an ancestor that would capture `position: fixed` cannot drag it off screen', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await setup(page, 'new');
+    // Exactly the trap: a transformed ancestor of where the overlay would otherwise be rendered.
+    // Before the portal, the card's left was computed against the window but laid out against <main>,
+    // which the sidebar offsets — so it sat a sidebar's width too far right, off the edge.
+    await page.addStyleTag({ content: 'main { transform: translateZ(0); backdrop-filter: blur(1px); }' }).catch(() => {});
+    await page.goto('/dashboard');
+    await page.addStyleTag({ content: 'main { transform: translateZ(0); backdrop-filter: blur(1px); }' });
+    await expect(page.getByText('Total forms filled').first()).toBeVisible({ timeout: 30_000 });
+    await expect(card(page)).toBeVisible({ timeout: 15_000 });
+
+    await walkTo(page, 'tiles');                     // the step anchored to the far-right header control
+    const box = (await card(page).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(1280);
+
+    // ...and it is on document.body, which is what makes that true rather than luck.
+    const parentIsBody = await page.evaluate(() =>
+      document.querySelector('[data-testid="new-design-tour"]')?.parentElement === document.body);
+    expect(parentIsBody).toBe(true);
+  });
+
+  test('a card beside a far-right control is aligned to it, not jammed against the edge', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await setup(page, 'new');
+    await openHome(page);
+    await walkTo(page, 'tiles');
+    // Aligned to the SPOTLIGHT RING, not the raw control: the ring is what a person sees, and it is
+    // drawn 8px outside the control, so lining up with the control would look 8px wrong.
+    //
+    // Polled, because the ring SLIDES between steps (a 120ms transition) — reading it the instant
+    // the step changes catches it still travelling from the previous anchor, which is a real thing
+    // the UI does and not something to assert against.
+    await expect.poll(async () => {
+      const c = (await card(page).boundingBox())!;
+      const ring = (await page.getByTestId('tour-spotlight').boundingBox())!;
+      return Math.round(Math.abs((c.x + c.width) - (ring.x + ring.width)));
+    }, { timeout: 5_000 }).toBeLessThan(2);
+
+    // ...and it is genuinely aligned rather than merely clamped flush to the screen edge.
+    const settled = (await card(page).boundingBox())!;
+    expect(settled.x + settled.width).toBeLessThan(1440 - EDGE_PX);
   });
 });
