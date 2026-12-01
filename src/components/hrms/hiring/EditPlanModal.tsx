@@ -30,16 +30,22 @@ export default function EditPlanModal({ db, st, onClose }: { db: HrmsDb; st: Hir
   const nothing = changes.length === 0 && ctcChanges.length === 0;
   const lineLabel = (id: string) => { const l = st.plan.lines.find((x) => x.id === id)!; return `${db.departments.find((d) => d.id === l.departmentId)?.name} · ${db.locations.find((x) => x.id === l.locationId)?.name}`; };
 
-  const save = () => {
-    if (changes.length) { const r = savePlanCells(changes); if (!r.ok) { setErr(r.error); return; } }
-    for (const d of ctcChanges) { const r = setAvgCtc(d.id, Number(ctc[d.id]!.replace(/,/g, ''))); if (!r.ok) { setErr(r.error); return; } }
-    toast.success('Plan saved. Recruitment will use the new approved headcount.');
-    onClose();
+  // In live mode each of these is a server call, so the button says it is working and the first refusal stops the save
+  // with the server's own sentence. The cells go first: they are the figure Recruitment reads.
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      if (changes.length) { const r = await savePlanCells(changes); if (!r.ok) { setErr(r.error); return; } }
+      for (const d of ctcChanges) { const r = await setAvgCtc(d.id, Number(ctc[d.id]!.replace(/,/g, ''))); if (!r.ok) { setErr(r.error); return; } }
+      toast.success('Plan saved. Recruitment will use the new approved headcount.');
+      onClose();
+    } finally { setSaving(false); }
   };
 
   return (
     <Modal title="Edit the workforce plan" width={1040} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={nothing} onClick={save}>Save plan</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={nothing || saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save plan'}</Button></>}>
       <div data-testid="edit-plan" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={subtle}>One row for each department at a location. Type the planned headcount for each month. The {fmtMonth(FY_END)} column is the year-end number that sets how many seats an opening may ask for.</div>
         <div style={{ overflowX: 'auto', border: `1px solid ${T.border}`, borderRadius: T.radius.md }}>

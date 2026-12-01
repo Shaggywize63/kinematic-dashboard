@@ -11,7 +11,7 @@ import type { HiringState, Id } from '../../../lib/hrms/hiring/types';
 import { bandMid, budgetFigures, fiscalMonths, isLive, seatsLeft, type PlanInput } from '../../../lib/hrms/hiring/engines';
 import { setOpenStartMonth } from '../../../lib/hrms/hiring/store';
 import { Legend, LineChart } from './charts';
-import { Lead, Row, deptName, locName } from './shared';
+import { Lead, Row, deptName, locName, report } from './shared';
 
 const short = (m: string) => fmtMonth(m).slice(0, 3);
 
@@ -61,7 +61,7 @@ export default function PlanningBudget({ db, st }: { db: HrmsDb; st: HiringState
 
       <Card padding={16}>
         <CardTitle right={<Row gap={8}><label htmlFor="open-start" style={{ fontSize: 12.5, color: T.dim }}>Open positions start costing from</label>
-          <div style={{ width: 150 }}><Select id="open-start" value={st.openStartMonth} onChange={(e) => setOpenStartMonth(e.target.value)}>{months.filter((m) => m > PREVIEW_TODAY.slice(0, 7)).map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}</Select></div></Row>}>Cost of open positions</CardTitle>
+          <div style={{ width: 150 }}><Select id="open-start" value={st.openStartMonth} onChange={(e) => { void report(setOpenStartMonth(e.target.value), 'Saved.'); }}>{months.filter((m) => m > PREVIEW_TODAY.slice(0, 7)).map((m) => <option key={m} value={m}>{fmtMonth(m)}</option>)}</Select></div></Row>}>Cost of open positions</CardTitle>
         <Lead>Each unfilled seat on a live opening is costed at the middle of its pay band, from the month you choose to March 2027. The total row shows the cost for a full year and for the rest of this financial year.</Lead>
         <div style={{ overflowX: 'auto' }}>
           <table data-testid="open-cost" style={{ borderCollapse: 'collapse', width: '100%', minWidth: 560 }}>

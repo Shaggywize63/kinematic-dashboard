@@ -3,11 +3,11 @@
 // Each action re-checks its rules (stage moves, approved headcount, review locking, minimum group sizes) so the UI cannot
 // bypass them. Converting a candidate also writes to the core database, through the same lifecycle action the Lifecycle page uses.
 //
-// In live mode the RECRUITMENT slice (phase 13, live/recruitmentSource.ts) — the openings and the candidates — comes
-// from, and is saved to, the server; workforce planning and performance stay in this browser-local store. The
-// recruitment actions never call mutate in live mode, so the local copies are ignored there and the live data is never
-// written to browser storage. They return a promise so the screens can await the server; sample mode resolves at once,
-// and the checks that need no server run first in both modes with the same words.
+// In live mode EVERY slice of this area is the server's: recruitment (phase 13, live/recruitmentSource.ts),
+// performance (phase 14, live/performanceSource.ts) and the workforce plan with its scenarios (phase 15,
+// live/planningSource.ts). The actions never call mutate in live mode, so the local copies are ignored there and the
+// live data is never written to browser storage. They return a promise so the screens can await the server; sample
+// mode resolves at once, and the checks that need no server run first in both modes with the same words.
 
 import { useMemo } from 'react';
 import { createAreaStore, type AreaStore } from '../areaStore';
@@ -22,8 +22,11 @@ import {
   liveRequestFeedback, liveRespondFeedback, liveSaveCycleDates, liveSaveGoal, liveSaveReviewDraft, liveSetActionStatus,
   liveSetNextOn, liveStartThread, liveSubmitReview, useLivePerformanceSnapshot,
 } from './live/performanceSource';
+import {
+  getLivePlanning, liveAddPlanLine, liveDeleteScenario, liveSavePlanCells, liveSaveScenario, liveSetAvgCtc,
+  liveSetOpenStartMonth, useLivePlanningSnapshot,
+} from './live/planningSource';
 import { useLiveSource } from '../rewards/live/assetsSource';
-import type { PlanRoom } from './live/recruitmentWire';
 import { getDb } from '../db';
 import { ACTOR, updateEmployee } from '../actions';
 import { startOnboarding } from '../lifecycleActions';
@@ -46,11 +49,12 @@ import { PERF_COMPETENCIES } from './types';
 const baseHiringStore = createAreaStore<HiringState>('hiring', 1, makeHiringSeed);
 
 /**
- * In live mode the RECRUITMENT slice (openings, candidates) and the PERFORMANCE slice (cycle, goals, reviews, threads)
- * are the server's; the workforce plan and its scenarios stay this browser's until a later phase moves them.
+ * In live mode all three slices are the server's: recruitment (openings, candidates), performance (cycle, goals,
+ * reviews, threads) and planning (the plan, its average CTC, the open-positions start month and the scenarios).
  *
- * A null live cycle means the server has not answered yet (the skeleton is created on its first bootstrap), so the
- * local one is kept rather than handing the screens a cycle with no stages to render.
+ * Two fields fall back to the local copy when the server has not answered yet, rather than handing the screens
+ * something unrenderable: a null cycle (its skeleton is created on the first bootstrap, so a null one would have no
+ * stages) and a null openStartMonth (a blank month would break the budget series).
  */
 interface LiveSlices {
   openings: HiringState['openings'];
@@ -59,6 +63,9 @@ interface LiveSlices {
   goals: HiringState['goals'];
   reviews: HiringState['reviews'];
   threads: HiringState['threads'];
+  plan: HiringState['plan'];
+  openStartMonth: HiringState['openStartMonth'] | null;
+  scenarios: HiringState['scenarios'];
 }
 const mergeLive = (base: HiringState, l: LiveSlices): HiringState => ({
   ...base,
@@ -68,6 +75,9 @@ const mergeLive = (base: HiringState, l: LiveSlices): HiringState => ({
   goals: l.goals,
   reviews: l.reviews,
   threads: l.threads,
+  plan: l.plan,
+  openStartMonth: l.openStartMonth ?? base.openStartMonth,
+  scenarios: l.scenarios,
 });
 
 function useHiringState(): HiringState | null {
@@ -75,11 +85,15 @@ function useHiringState(): HiringState | null {
   const source = useLiveSource();
   const { openings, candidates } = useLiveRecruitmentSnapshot();
   const perf = useLivePerformanceSnapshot();
+  const plan = useLivePlanningSnapshot();
   return useMemo(
     () => (base && source === 'live'
-      ? mergeLive(base, { openings, candidates, cycle: perf.cycle, goals: perf.goals, reviews: perf.reviews, threads: perf.threads })
+      ? mergeLive(base, {
+        openings, candidates, cycle: perf.cycle, goals: perf.goals, reviews: perf.reviews, threads: perf.threads,
+        plan: plan.plan, openStartMonth: plan.openStartMonth, scenarios: plan.scenarios,
+      })
       : base),
-    [base, source, openings, candidates, perf],
+    [base, source, openings, candidates, perf, plan],
   );
 }
 
@@ -89,8 +103,10 @@ export const hiringStore: AreaStore<HiringState> = {
     if (!isLive()) return baseHiringStore.get();
     const r = getLiveRecruitment();
     const p = getLivePerformance();
+    const w = getLivePlanning();
     return mergeLive(baseHiringStore.get(), {
       openings: r.openings, candidates: r.candidates, cycle: p.cycle, goals: p.goals, reviews: p.reviews, threads: p.threads,
+      plan: w.plan, openStartMonth: w.openStartMonth, scenarios: w.scenarios,
     });
   },
   mutate: (fn) => baseHiringStore.mutate(fn),
@@ -102,24 +118,6 @@ export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error:
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const fail = (error: string): Result<never> => ({ ok: false, error });
 const today = (): ISODate => PREVIEW_TODAY;
-
-/**
- * The plan figure that travels with any call which can take an opening live.
- *
- * The server counts the people already there and the seats other live openings hold, but the workforce PLAN is still
- * this browser's (planning is a later phase), so the two numbers it cannot know are sent with the request. Built from
- * the same plan lines and names the sample-mode check reads, so both modes answer from one source.
- */
-function planRoomFor(state: HiringState, db: HrmsDb, o: Pick<Opening, 'departmentId' | 'locationId'>): PlanRoom {
-  const f = { departmentId: o.departmentId, locationId: o.locationId };
-  return {
-    hasLine: state.plan.lines.some((l) => l.departmentId === o.departmentId && l.locationId === o.locationId),
-    approved: planAt(state.plan, f, FY_END),
-    departmentName: db.departments.find((d) => d.id === o.departmentId)?.name ?? 'this department',
-    locationName: db.locations.find((l) => l.id === o.locationId)?.name ?? 'this location',
-    fyEndLabel: fmtMonth(FY_END),
-  };
-}
 
 // ═════════════════════════════ helpers for the screens ═════════════════════════════
 /** The approved-headcount check for one opening, with the names filled in. */
@@ -149,10 +147,7 @@ export async function saveOpening(input: OpeningInput): Promise<Result<Id>> {
   const errs = validateOpening({ ...input, filled: existing?.filled ?? 0 }).errors;
   if (errs.length) return fail(errs[0]!);
   if (isLive()) {
-    const r = await liveSaveOpening(
-      { ...pick(input), ...(input.id ? { id: input.id } : {}) },
-      planRoomFor(state, db, input),
-    );
+    const r = await liveSaveOpening({ ...pick(input), ...(input.id ? { id: input.id } : {}) });
     return r.ok ? ok(r.id) : fail(r.error);
   }
   const id = existing?.id ?? uid('open');
@@ -207,12 +202,12 @@ export async function decideOpening(id: Id, decision: 'approve' | 'reject', note
   if (decision === 'reject') {
     if (note.trim().length < 5) return fail('Say why you are rejecting it, in a few words. The hiring manager will see this.');
   } else if (!isLive()) {
-    // In live mode the server runs this check with the plan figures sent below, so it is not run twice.
+    // In live mode the server runs this check against its own plan (phase 15), so it is not run twice.
     const room = openingRoom(state, getDb(), o);
     if (!room.ok) return fail(`Cannot go live. ${room.message}`);
   }
   if (isLive()) {
-    const r = await liveDecideOpening(id, decision, note, planRoomFor(state, getDb(), o));
+    const r = await liveDecideOpening(id, decision, note);
     return r.ok ? ok(undefined) : fail(r.error);
   }
   hiringStore.mutate((d) => {
@@ -243,8 +238,8 @@ export async function resumeOpening(id: Id): Promise<Result> {
   if (!o) return fail('That opening no longer exists.');
   if (o.status !== 'on_hold') return fail('This opening is not on hold.');
   if (isLive()) {
-    // The server runs the room check with the plan figures sent here.
-    const r = await liveResumeOpening(id, planRoomFor(state, getDb(), o));
+    // The server runs the room check against its own plan (phase 15).
+    const r = await liveResumeOpening(id);
     return r.ok ? ok(undefined) : fail(r.error);
   }
   const room = openingRoom(state, getDb(), o);
@@ -435,46 +430,77 @@ export async function convertToEmployee(candidateId: Id, input: ConvertInput): P
 }
 
 // ═════════════════════════════ workforce plan ═════════════════════════════
-export function savePlanCells(changes: { lineId: string; month: Month; value: number }[]): Result {
+// Live mode (phase 15): the plan is the server's. Each action checks what it can with the dashboard's own words first —
+// so a bad figure never leaves the browser — then saves. The server re-checks everything and answers with the WHOLE
+// plan, which is what the grid and the budget series read.
+
+export async function savePlanCells(changes: { lineId: string; month: Month; value: number }[]): Promise<Result> {
   if (changes.some((c) => !Number.isInteger(c.value) || c.value < 0 || c.value > 999)) return fail('Planned headcount is a whole number from 0 to 999.');
+  if (!changes.length) return ok(undefined);
+  if (isLive()) { const r = await liveSavePlanCells(changes); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     for (const ch of changes) { const l = d.plan.lines.find((x) => x.id === ch.lineId); if (l) l.months[ch.month] = ch.value; }
   });
   return ok(undefined);
 }
-export function addPlanLine(departmentId: Id, locationId: Id): Result<string> {
+
+/**
+ * Adds a line for a department and location. A new line starts from the people who are there or joining, so it does
+ * not begin life as a gap — worked out here in sample mode and by the server in live mode, from the same rule.
+ */
+export async function addPlanLine(departmentId: Id, locationId: Id): Promise<Result<string>> {
   const s = hiringStore.get();
+  if (s.plan.lines.some((l) => l.departmentId === departmentId && l.locationId === locationId)) {
+    return fail('The plan already has a line for this department and location.');
+  }
+  if (isLive()) { const r = await liveAddPlanLine(departmentId, locationId); return r.ok ? ok(r.id) : fail(r.error); }
   const id = `${departmentId}|${locationId}`;
-  if (s.plan.lines.some((l) => l.id === id)) return fail('The plan already has a line for this department and location.');
   const db = getDb();
-  // Start from the people who are there or joining, so a new line does not begin as a gap.
   const months: Record<Month, number> = {};
   for (const m of Object.keys(s.plan.lines[0]?.months ?? {})) months[m] = headcountOn(db.employees, monthEnd(m), { departmentId, locationId }, true);
   const line: PlanLine = { id, departmentId, locationId, months };
   hiringStore.mutate((d) => { d.plan.lines.push(line); });
   return ok(id);
 }
-export function setAvgCtc(departmentId: Id, value: number): Result {
+
+export async function setAvgCtc(departmentId: Id, value: number): Promise<Result> {
   if (!(value >= 100_000 && value <= 20_000_000)) return fail('Average CTC: between ₹1 lakh and ₹2 crore a year.');
+  if (isLive()) { const r = await liveSetAvgCtc(departmentId, value); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => { d.plan.avgCtc[departmentId] = Math.round(value); });
   return ok(undefined);
 }
-export function setOpenStartMonth(m: Month): void { hiringStore.mutate((d) => { d.openStartMonth = m; }); }
 
-export function saveScenario(input: Omit<Scenario, 'id' | 'builtIn'> & { id?: Id }): Result<Id> {
+export async function setOpenStartMonth(m: Month): Promise<Result> {
+  if (isLive()) { const r = await liveSetOpenStartMonth(m); return r.ok ? ok(undefined) : fail(r.error); }
+  hiringStore.mutate((d) => { d.openStartMonth = m; });
+  return ok(undefined);
+}
+
+export async function saveScenario(input: Omit<Scenario, 'id' | 'builtIn'> & { id?: Id }): Promise<Result<Id>> {
   const errs = validateScenario(input);
   if (errs.length) return fail(errs[0]!);
   const s = hiringStore.get();
   const existing = input.id ? s.scenarios.find((x) => x.id === input.id) : undefined;
+  if (input.id && !existing && isLive()) return fail('That scenario no longer exists.');
+  if (isLive()) {
+    const r = await liveSaveScenario({
+      ...(input.id ? { id: input.id } : {}),
+      name: input.name, hiresPerMonth: input.hiresPerMonth, attritionPct: input.attritionPct, avgCtc: input.avgCtc,
+      ...(input.note ? { note: input.note } : {}),
+    });
+    return r.ok ? ok(r.id) : fail(r.error);
+  }
   const id = existing?.id ?? uid('scn');
   const next: Scenario = { id, builtIn: existing?.builtIn ?? false, name: input.name.trim(), hiresPerMonth: input.hiresPerMonth, attritionPct: input.attritionPct, avgCtc: Math.round(input.avgCtc), note: input.note?.trim() || undefined };
   hiringStore.mutate((d) => { const i = d.scenarios.findIndex((x) => x.id === id); if (i >= 0) d.scenarios[i] = next; else d.scenarios.push(next); });
   return ok(id);
 }
-export function deleteScenario(id: Id): Result {
+
+export async function deleteScenario(id: Id): Promise<Result> {
   const x = hiringStore.get().scenarios.find((y) => y.id === id);
   if (!x) return fail('That scenario no longer exists.');
   if (x.builtIn) return fail('The three starting scenarios stay. Edit their numbers instead.');
+  if (isLive()) { const r = await liveDeleteScenario(id); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => { d.scenarios = d.scenarios.filter((y) => y.id !== id); });
   return ok(undefined);
 }
