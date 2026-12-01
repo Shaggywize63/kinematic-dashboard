@@ -32,6 +32,8 @@ interface Health {
   agent_last_error: string | null;
   agent_last_error_at: string | null;
 }
+interface PushCounts { queued: number; retried: number; already: number }
+interface PushResult { dealers: PushCounts; products: PushCounts }
 interface Master {
   id: string; kind: 'stock_item' | 'party'; tally_guid: string; name: string; data: Record<string, unknown>;
   status: 'new' | 'matched' | 'imported' | 'ignored'; match_method: string | null;
@@ -39,9 +41,9 @@ interface Master {
 
 type AutoKey = 'sync_orders' | 'auto_create_ledgers' | 'auto_create_stock_items';
 const AUTO_OPTIONS: Array<{ key: AutoKey; label: string; help: string }> = [
-  { key: 'sync_orders', label: 'Send approved orders to Tally', help: 'Approved orders appear as Sales Orders. Their products must be linked first (Pull from Tally). Tally does not close the order when the invoice is raised.' },
-  { key: 'auto_create_ledgers', label: 'Create new dealers in Tally', help: 'A dealer added in Kinematic becomes a Sundry Debtor ledger. Existing dealers are not pushed.' },
-  { key: 'auto_create_stock_items', label: 'Create new products in Tally', help: 'A product added in Kinematic becomes a stock item. Existing products are not pushed.' },
+  { key: 'sync_orders', label: 'Send orders to Tally', help: 'Orders appear as Sales Orders with discounts, free goods and GST. Edits to an open order update it in Tally; a cancelled order is cancelled there. Its products must be in Tally (send them above, or Pull from Tally).' },
+  { key: 'auto_create_ledgers', label: 'Keep dealers in sync', help: 'A new dealer becomes a Sundry Debtor ledger (GSTIN, PAN, address, credit limit and period, code as alias); an edited dealer is updated in Tally.' },
+  { key: 'auto_create_stock_items', label: 'Keep products in sync', help: 'A new product becomes a stock item (code, stock group, unit, HSN, GST rate, selling rate); an edited product is updated in Tally.' },
 ];
 
 const ICON = {
@@ -111,6 +113,8 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
     auto_create_ledgers: integration.config?.auto_create_ledgers === true,
     auto_create_stock_items: integration.config?.auto_create_stock_items === true,
   });
+  const [orderTrigger, setOrderTrigger] = useState<'approved' | 'placed'>(integration.config?.order_sync_trigger === 'placed' ? 'placed' : 'approved');
+  const [pushed, setPushed] = useState<PushResult | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -147,6 +151,19 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
     setFlags(f => ({ ...f, [key]: value }));
     onChanged();
   }, value ? 'Switched on' : 'Switched off');
+
+  const saveOrderTrigger = (value: 'approved' | 'placed') => act('trigger', async () => {
+    const next = { ...integration.config, order_sync_trigger: value };
+    await api.patch(`${BASE}/${integration.id}`, { config: next });
+    integration.config = next;
+    setOrderTrigger(value);
+    onChanged();
+  }, value === 'placed' ? 'Orders now go to Tally as soon as they are placed' : 'Orders now go to Tally once approved');
+
+  const pushAll = () => act('push-all', async () => {
+    const r = await api.post<{ data: PushResult }>(`${BASE}/${integration.id}/push-masters`, { dealers: true, products: true });
+    setPushed(r.data);
+  }, 'Queued. The connector sends about 50 records a minute.');
 
   const agentFailing = health ? health.checks.find(c => c.key === 'agent')?.status === 'fail' : false;
   const companyCheck = health?.checks.find(c => c.key === 'company');
@@ -236,6 +253,27 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
           </section>
 
           <section>
+            <div style={sectionTitle}><InlineIcon icon={Upload} size={13} />Send Kinematic dealers &amp; products to Tally</div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
+              Creates every active dealer as a Sundry Debtor ledger and every product as a stock item, so orders and invoices find them.
+              Anything already in Tally (sent before, or linked by Pull from Tally) is skipped, and nothing is duplicated.
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button style={{ ...primaryBtn, ...iconBtn }} disabled={!health.ready || busy === 'push-all'} onClick={pushAll}>
+                <InlineIcon icon={Upload} size={14} />{busy === 'push-all' ? 'Queuing…' : 'Send all dealers & products'}
+              </button>
+              {!health.ready && <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Fix the checklist first</span>}
+            </div>
+            {pushed && (
+              <div style={{ fontSize: 12, color: 'var(--text)', marginTop: 8 }}>
+                Dealers: <strong>{pushed.dealers.queued}</strong> queued{pushed.dealers.retried ? `, ${pushed.dealers.retried} retried` : ''}, {pushed.dealers.already} already in Tally ·
+                Products: <strong>{pushed.products.queued}</strong> queued{pushed.products.retried ? `, ${pushed.products.retried} retried` : ''}, {pushed.products.already} already in Tally.
+                Follow progress in the Sync log.
+              </div>
+            )}
+          </section>
+
+          <section>
             <div style={sectionTitle}><InlineIcon icon={ShoppingCart} size={13} />Order status from Tally</div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
               Fetch the Tally state of the orders &amp; invoices you&apos;ve sent (present or cancelled in Tally) and show it on each order — the fetch-back half of two-way order sync.
@@ -261,8 +299,18 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
               ))}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 8 }}>
-              {health.ready ? 'Only items created after you switch one on are sent. Invoices, payments and returns always send.' : 'Available once the checklist above is green.'}
+              {health.ready ? 'Records created after you switch one on are sent automatically; use Send all dealers & products for the ones that already exist. Invoices, payments and returns always send, and their cancellations cancel the Tally voucher.' : 'Available once the checklist above is green.'}
             </div>
+            {flags.sync_orders && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+                <label htmlFor="tally-order-trigger" style={{ fontSize: 12, color: 'var(--text)', fontWeight: 600 }}>Send an order when it is</label>
+                <select id="tally-order-trigger" value={orderTrigger} disabled={busy === 'trigger'}
+                  onChange={e => saveOrderTrigger(e.target.value as 'approved' | 'placed')} style={{ ...input, width: 'auto' }}>
+                  <option value="approved">approved</option>
+                  <option value="placed">placed (no approval step)</option>
+                </select>
+              </div>
+            )}
           </section>
 
           <section>

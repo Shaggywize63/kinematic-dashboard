@@ -1,11 +1,11 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import api, { API_BASE_URL } from '../../../../lib/api';
 import { Modal, Field, input, primaryBtn, ghostBtn, ghostBtnDanger, miniBtn, codeStyle, th, td } from './ui';
 import { PairingPanel, SetupModal } from './TallySetup';
-import { AlertTriangle, BookOpen, CheckCircle2, Copy, Download, Eye, History, Lightbulb, Link2, Plug, Plus, Settings2, Unplug } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, Copy, Download, Eye, History, Lightbulb, Link2, Plug, Plus, RotateCcw, Settings2, Unplug } from 'lucide-react';
 import { IconTile, InlineIcon, PageIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
 
@@ -33,19 +33,6 @@ interface Integration {
   };
 }
 
-interface IntegrationEvent {
-  id: string;
-  kind: string;
-  ref_table: string;
-  ref_id: string;
-  status: 'pending' | 'in_flight' | 'synced' | 'failed' | 'retry_scheduled';
-  attempts: number;
-  last_attempt_at: string | null;
-  tally_voucher_id: string | null;
-  error: string | null;
-  created_at: string;
-  synced_at: string | null;
-}
 
 const PROVIDERS = [
   { id: 'tally',      label: 'Tally',      desc: 'Tally Prime / Tally ERP 9 on-premise. Bridge agent runs alongside Tally on the distributor PC.', available: true,  icon: BookOpen },
@@ -62,13 +49,6 @@ const STATUS_STYLES: Record<Integration['status'], { bg: string; color: string; 
   disabled: { bg: 'rgba(156, 163, 175, 0.12)', color: 'rgb(156, 163, 175)', label: 'Disabled' },
 };
 
-const EVENT_STATUS_STYLES: Record<IntegrationEvent['status'], { color: string; label: string }> = {
-  pending:          { color: 'var(--text-dim)',  label: 'Pending'   },
-  in_flight:        { color: 'rgb(251, 146, 60)', label: 'In flight' },
-  synced:           { color: 'rgb(34, 197, 94)',  label: 'Synced'    },
-  failed:           { color: 'rgb(239, 68, 68)',  label: 'Failed'    },
-  retry_scheduled:  { color: 'rgb(251, 146, 60)', label: 'Retrying'  },
-};
 
 function formatLastSeen(when: string | null): string {
   if (!when) return 'Never';
@@ -196,7 +176,7 @@ export default function DistributionIntegrationsPage() {
 
                 <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
                   {i.provider === 'tally' && <button onClick={() => setSetupFor(i)} style={{ ...primaryBtn, ...iconBtn }}><InlineIcon icon={Settings2} size={14} />Set up &amp; sync</button>}
-                  <button onClick={() => setEventsFor(i)} style={{ ...ghostBtn, ...iconBtn }}><InlineIcon icon={Eye} size={14} />View events</button>
+                  <button onClick={() => setEventsFor(i)} style={{ ...ghostBtn, ...iconBtn }}><InlineIcon icon={History} size={14} />Sync log</button>
                   <button onClick={() => disconnect(i)} style={{ ...ghostBtnDanger, ...iconBtn }}><InlineIcon icon={Unplug} size={14} />Disconnect</button>
                 </div>
               </div>
@@ -423,21 +403,63 @@ function SuccessModal({ integration, onClose, onSetup }: { integration: Integrat
   );
 }
 
-// ── Events log ────────────────────────────────────────────────────────────────
-function EventsModal({ integration, onClose }: { integration: Integration; onClose: () => void }) {
-  const [events, setEvents] = useState<IntegrationEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+// ── Sync log ──────────────────────────────────────────────────────────────────
+interface SyncRow {
+  event_id: string;
+  document_type: string;
+  document_no: string | null;
+  document_name: string | null;
+  action: 'create' | 'alter' | 'cancel';
+  tally_voucher_type: string | null;
+  tally_voucher_no: string | null;
+  tally_voucher_id: string | null;
+  tally_status: 'present' | 'cancelled' | null;
+  sync_status: 'success' | 'failed' | 'pending';
+  attempts: number;
+  synced_at: string | null;
+  last_attempt_at: string | null;
+  error: string | null;
+}
+interface SyncLog { totals: { synced: number; failed: number; pending: number }; rows: SyncRow[] }
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const r = await api.get<{ data: IntegrationEvent[] }>(`${BASE}/${integration.id}/events?limit=100`);
-        setEvents(r.data ?? []);
-      } catch (e: any) {
-        toast.error(e.message || 'Failed to load events');
-      } finally { setLoading(false); }
-    })();
-  }, [integration.id]);
+const SYNC_STYLE: Record<SyncRow['sync_status'], { label: string; color: string }> = {
+  success: { label: 'Synced',  color: 'var(--ok)' },
+  failed:  { label: 'Failed',  color: 'var(--red)' },
+  pending: { label: 'Waiting', color: 'var(--warn)' },
+};
+const ACTION_LABEL: Record<SyncRow['action'], string> = { create: 'Create', alter: 'Update', cancel: 'Cancel' };
+
+function EventsModal({ integration, onClose }: { integration: Integration; onClose: () => void }) {
+  const [log, setLog] = useState<SyncLog | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<'' | 'synced' | 'failed' | 'pending'>('');
+  const [q, setQ] = useState('');
+  const [retrying, setRetrying] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: '200' });
+      if (status) params.set('status', status);
+      if (q.trim()) params.set('q', q.trim());
+      const r = await api.get<{ data: SyncLog }>(`${BASE}/${integration.id}/sync-log?${params.toString()}`);
+      setLog(r.data ?? null);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to load the sync log');
+    } finally { setLoading(false); }
+  }, [integration.id, status, q]);
+
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+
+  const retryFailed = async () => {
+    setRetrying(true);
+    try {
+      const r = await api.post<{ data: { requeued: number } }>(`${BASE}/${integration.id}/retry-failed`, {});
+      toast.success(`${r.data?.requeued ?? 0} failed push(es) queued again`);
+      await load();
+    } catch (e: any) { toast.error(e.message || 'Retry failed'); }
+    finally { setRetrying(false); }
+  };
 
   const downloadXml = (eventId: string) => {
     // GET with auth header — open in a new tab won't carry the JWT, so build a one-shot blob.
@@ -453,43 +475,79 @@ function EventsModal({ integration, onClose }: { integration: Integration; onClo
     );
   };
 
+  const when = (iso: string | null) => iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  const totals = log?.totals;
+  const chips: Array<{ key: '' | 'synced' | 'failed' | 'pending'; label: string; n?: number }> = [
+    { key: '', label: 'All' },
+    { key: 'synced', label: 'Synced', n: totals?.synced },
+    { key: 'failed', label: 'Failed', n: totals?.failed },
+    { key: 'pending', label: 'Waiting', n: totals?.pending },
+  ];
+
   return (
-    <Modal onClose={onClose} title={`Events — ${integration.label}`} subtitle="Last 100 sync jobs. Use Download XML for manual import into Tally when the bridge agent is offline." icon={History}>
-      {loading ? (
+    <Modal onClose={onClose} title={`Sync log — ${integration.label}`} icon={History}
+      subtitle="Every dealer, product, order, invoice, payment and return sent to Tally: its Tally voucher, whether it is present or cancelled there, and the error if a push failed.">
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+        {chips.map(c => (
+          <button key={c.key || 'all'} onClick={() => setStatus(c.key)} aria-pressed={status === c.key} style={{
+            ...miniBtn, padding: '6px 12px',
+            background: status === c.key ? 'var(--primary)' : 'var(--s3)', color: status === c.key ? '#fff' : 'var(--text)',
+          }}>{c.label}{typeof c.n === 'number' ? ` · ${c.n}` : ''}</button>
+        ))}
+        <input aria-label="Search by document number or name" placeholder="Search number or name" value={q} onChange={e => setQ(e.target.value)}
+          style={{ ...input, width: 200, padding: '6px 10px', fontSize: 12 }} />
+        {(totals?.failed ?? 0) > 0 && (
+          <button onClick={retryFailed} disabled={retrying} style={{ ...miniBtn, ...iconBtn, gap: 4, padding: '6px 12px', marginLeft: 'auto' }}>
+            <InlineIcon icon={RotateCcw} size={12} />{retrying ? 'Queuing…' : `Retry ${totals!.failed} failed`}
+          </button>
+        )}
+      </div>
+      {loading && !log ? (
         <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-dim)' }}>Loading…</div>
-      ) : events.length === 0 ? (
+      ) : !log || log.rows.length === 0 ? (
         <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-dim)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
           <IconTile icon={History} size={40} iconSize={20} />
-          No events yet. The poller will pick up your next invoice / payment / return within 30 seconds.
+          {status || q ? 'Nothing matches this filter.' : 'Nothing sent yet. New invoices, payments and returns are picked up within 30 seconds.'}
         </div>
       ) : (
-        <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-          <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+        <div style={{ maxHeight: '60vh', overflow: 'auto' }}>
+          <table style={{ width: '100%', minWidth: 640, fontSize: 12, borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ background: 'var(--s3)' }}>
+                <th style={th}>Kinematic</th>
+                <th style={th}>Tally</th>
+                <th style={th}>Sync</th>
                 <th style={th}>When</th>
-                <th style={th}>Kind</th>
-                <th style={th}>Status</th>
-                <th style={th}>Attempts</th>
-                <th style={th}>Tally voucher</th>
                 <th style={th}></th>
               </tr>
             </thead>
             <tbody>
-              {events.map((e) => {
-                const s = EVENT_STATUS_STYLES[e.status] ?? EVENT_STATUS_STYLES.pending;
+              {log.rows.map((r) => {
+                const st = SYNC_STYLE[r.sync_status];
                 return (
-                  <tr key={e.id} style={{ borderTop: '1px solid var(--border)' }}>
-                    <td style={td}>{new Date(e.created_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</td>
-                    <td style={td}>{e.kind}</td>
+                  <tr key={r.event_id} style={{ borderTop: '1px solid var(--border)', verticalAlign: 'top' }}>
                     <td style={td}>
-                      <span style={{ color: s.color, fontWeight: 700 }}>{s.label}</span>
-                      {e.error && <div style={{ fontSize: 10, color: 'rgb(239, 68, 68)', marginTop: 2 }}>{e.error.slice(0, 120)}</div>}
+                      <div style={{ fontWeight: 700 }}>{r.document_type} {r.document_no ?? ''}</div>
+                      {r.document_name && <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{r.document_name}</div>}
+                      {r.action !== 'create' && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>{ACTION_LABEL[r.action]}</div>}
                     </td>
-                    <td style={td}>{e.attempts}</td>
-                    <td style={td}>{e.tally_voucher_id ?? '—'}</td>
                     <td style={td}>
-                      <button onClick={() => downloadXml(e.id)} style={{ ...miniBtn, ...iconBtn, gap: 4 }}><InlineIcon icon={Download} size={12} />XML</button>
+                      <div>{r.tally_voucher_type ?? '—'}{r.tally_voucher_no ? ` · ${r.tally_voucher_no}` : ''}</div>
+                      {r.tally_voucher_id && <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>ID {r.tally_voucher_id}</div>}
+                      {r.tally_status && (
+                        <div style={{ fontSize: 10, fontWeight: 700, marginTop: 2, color: r.tally_status === 'cancelled' ? 'var(--red)' : 'var(--ok)' }}>
+                          {r.tally_status === 'cancelled' ? 'Cancelled in Tally' : 'Present in Tally'}
+                        </div>
+                      )}
+                    </td>
+                    <td style={td}>
+                      <span style={{ color: st.color, fontWeight: 700 }}>{st.label}</span>
+                      {r.attempts > 1 && <span style={{ fontSize: 10, color: 'var(--text-dim)' }}> · {r.attempts} tries</span>}
+                      {r.error && <div style={{ fontSize: 11, color: 'var(--red)', marginTop: 2, maxWidth: 260, overflowWrap: 'anywhere' }}>{r.error}</div>}
+                    </td>
+                    <td style={{ ...td, whiteSpace: 'nowrap' }}>{when(r.synced_at ?? r.last_attempt_at)}</td>
+                    <td style={td}>
+                      <button onClick={() => downloadXml(r.event_id)} style={{ ...miniBtn, ...iconBtn, gap: 4 }} title="Download the Tally XML for a manual import"><InlineIcon icon={Download} size={12} />XML</button>
                     </td>
                   </tr>
                 );
