@@ -1274,6 +1274,20 @@ class ApiClient {
   getAnalyticsSummary(period: string) {
     return this.get(`/api/v1/analytics/summary?period=${period}`);
   }
+
+  // ── Daily sales incentive (unit-slab plans) ──────────────────────────────
+  // GET /api/v1/incentives/sales/* — derived from won deals on read, so a
+  // cancelled deal simply stops counting. `date` is an IST day (YYYY-MM-DD)
+  // and defaults to today server-side.
+  getMySalesIncentive(date?: string) {
+    return this.get<any>(`/api/v1/incentives/sales/me${this.sanitizeParams(date ? { date } : undefined)}`);
+  }
+  getTeamSalesIncentive(date?: string) {
+    return this.get<any>(`/api/v1/incentives/sales/team${this.sanitizeParams(date ? { date } : undefined)}`);
+  }
+  getSalesIncentivePlans(date?: string) {
+    return this.get<any>(`/api/v1/incentives/sales/plans${this.sanitizeParams(date ? { date } : undefined)}`);
+  }
   getActivityFeed() {
     return this.get('/api/v1/analytics/activity-feed');
   }
