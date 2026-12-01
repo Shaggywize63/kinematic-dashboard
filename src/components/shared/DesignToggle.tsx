@@ -3,8 +3,9 @@ import { useNewDesign } from '../../lib/useNewDesign';
 import { T } from '../ui';
 
 /**
- * Classic ⇄ New switch for the dashboard header. Rendered only for accounts that have access to the new design
- * (see lib/newDesign.ts) — everyone else sees nothing, so a staged rollout never shows a control that does nothing.
+ * Classic ⇄ New switch for the dashboard header. Now that the new design is rolled out to everyone
+ * (lib/newDesign.ts) this shows for every signed-in account. The `available` guard stays, so narrowing the
+ * rollout again hides the control instead of leaving one that does nothing.
  */
 export default function DesignToggle() {
   const { available, enabled, setEnabled } = useNewDesign();

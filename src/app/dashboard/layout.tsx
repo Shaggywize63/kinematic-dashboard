@@ -1017,7 +1017,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             showClientFilter={!actingAs?.staging && !hideClientFilter}
             hideChat={bmwActive}
           />
-          <div style={{ padding: isMobile ? '16px 14px 32px' : '24px 32px 40px', flex:1, minWidth:0 }}>
+          {/* data-testid: the page itself, without the header chrome — so a spec can assert on what a page
+              renders (e.g. that a read-only page offers no write buttons) without matching the top bar's
+              own controls, which now include the Classic ⇄ New design toggle on every page. */}
+          <div data-testid="page-content" style={{ padding: isMobile ? '16px 14px 32px' : '24px 32px 40px', flex:1, minWidth:0 }}>
             {/* Impersonation sets acting-as under the hood to scope org/client,
                 so suppress the "Acting as client" banner while impersonating —
                 the fixed top "Viewing as" banner owns that state (and its Exit). */}

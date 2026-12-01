@@ -18,9 +18,12 @@ import {
 } from '../src/lib/designStore';
 
 /**
- * Contract test for the staged rollout of the NEW DESIGN (src/lib/newDesign.ts + designStore.ts). What
- * matters: only the allow-listed account has it while it is staged, ONE constant opens it to everyone, a
- * user can always switch back to Classic (and it sticks, per user), and nobody without access can turn it on.
+ * Contract test for the rollout of the NEW DESIGN (src/lib/newDesign.ts + designStore.ts).
+ *
+ * It is now ROLLED OUT TO EVERYONE, so what matters is: every account has it and gets the toggle, a user can
+ * always switch back to Classic (and it sticks, per user), and nobody can turn it on where it is not available.
+ * The staged behaviour is still pinned through the explicit `forAll` / `allowed` arguments, so narrowing the
+ * rollout again by flipping one constant stays a tested path.
  */
 
 // A minimal in-memory Storage stand-in (these specs run in Node, no browser).
@@ -35,9 +38,22 @@ function memoryStorage() {
 const DEMO = new Set(['demo@kinematic.com', 'demo@kinematicapp.com']);
 
 test.describe('rollout gate', () => {
-  test('the shipped configuration is demo-only, not yet everyone', () => {
-    expect(NEW_DESIGN_FOR_ALL).toBe(false);
+  test('the shipped configuration is open to everyone', () => {
+    expect(NEW_DESIGN_FOR_ALL).toBe(true);
+    // Kept, so the rollout can be narrowed back to the demo accounts by flipping the one constant.
     expect([...NEW_DESIGN_EMAILS].sort()).toEqual(['demo@kinematic.com', 'demo@kinematicapp.com']);
+  });
+
+  test('as shipped, every account has it — customers and demo alike', () => {
+    for (const email of ['rep@tata.com', 's@kinematicapp.com', 'demo@kinematic.com', 'anyone@example.com']) {
+      expect(isNewDesignAvailable(email)).toBe(true);
+    }
+  });
+
+  test('as shipped, an account with no email on it still has it', () => {
+    // The for-all switch does not depend on knowing who is signed in.
+    expect(isNewDesignAvailable(null)).toBe(true);
+    expect(isNewDesignAvailable(undefined)).toBe(true);
   });
 
   test('the demo accounts have access while staged', () => {
@@ -46,22 +62,22 @@ test.describe('rollout gate', () => {
     expect(isNewDesignAvailable('demo@kinematic.com', false, DEMO)).toBe(true);
   });
 
-  test('the shipped allow-list includes the built-in demo login (not just the test fixture)', () => {
-    expect(isNewDesignAvailable('demo@kinematic.com')).toBe(true);
-    expect(isNewDesignAvailable('demo@kinematicapp.com')).toBe(true);
-    expect(isNewDesignAvailable('s@kinematic.com')).toBe(false);
+  test('the allow-list still names the built-in demo login, for a staged rollout', () => {
+    expect(isNewDesignAvailable('demo@kinematic.com', false, NEW_DESIGN_EMAILS)).toBe(true);
+    expect(isNewDesignAvailable('demo@kinematicapp.com', false, NEW_DESIGN_EMAILS)).toBe(true);
+    expect(isNewDesignAvailable('s@kinematic.com', false, NEW_DESIGN_EMAILS)).toBe(false);
   });
 
   test('matching ignores case and surrounding whitespace', () => {
     expect(isNewDesignAvailable('  Demo@KinematicApp.com ', false, DEMO)).toBe(true);
   });
 
-  test('every other account is excluded while staged', () => {
+  test('every other account would be excluded if it were staged again', () => {
     expect(isNewDesignAvailable('rep@tata.com', false, DEMO)).toBe(false);
     expect(isNewDesignAvailable('s@kinematicapp.com', false, DEMO)).toBe(false);
   });
 
-  test('a missing or blank email is excluded while staged', () => {
+  test('a missing or blank email would be excluded if it were staged again', () => {
     expect(isNewDesignAvailable(null, false, DEMO)).toBe(false);
     expect(isNewDesignAvailable(undefined, false, DEMO)).toBe(false);
     expect(isNewDesignAvailable('   ', false, DEMO)).toBe(false);
@@ -134,12 +150,21 @@ test.describe('design store', () => {
     expect(getDesignSnapshot()).toEqual({ available: true, enabled: true });
   });
 
-  test('anyone else stays classic, and cannot turn it on', () => {
+  test('an ordinary customer account is available and defaults to New too', () => {
     initDesign('rep@tata.com');
+    expect(getDesignSnapshot()).toEqual({ available: true, enabled: true });
+    // And the toggle works for them: the choice is stored under their own key.
+    setDesignEnabled(false);
+    expect(getDesignSnapshot()).toEqual({ available: true, enabled: false });
+    expect(readDesignPref('rep@tata.com', mem)).toBe(false);
+  });
+
+  test('nothing can turn it on before init, when it is not available', () => {
+    // The guard that used to keep a non-allow-listed account on Classic still holds wherever the design
+    // is not available — before init, and if the rollout is ever narrowed again.
     expect(getDesignSnapshot()).toEqual({ available: false, enabled: false });
     setDesignEnabled(true);
     expect(getDesignSnapshot()).toEqual({ available: false, enabled: false });
-    expect(readDesignPref('rep@tata.com', mem)).toBeNull();
   });
 
   test('switching to Classic sticks for that user and notifies subscribers; a later init restores it', () => {

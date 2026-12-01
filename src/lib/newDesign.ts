@@ -1,23 +1,27 @@
 /**
- * Rollout gate for the dashboard's NEW DESIGN (the redesigned Recent updates, the custom icon
- * family, and the movable / resizable tiles).
+ * Rollout gate for the dashboard's NEW DESIGN (the Aurora theme, the redesigned Recent updates, the
+ * custom icon family, and the movable / resizable tiles).
  *
- * The redesign is STAGED. While `NEW_DESIGN_FOR_ALL` is false it is available ONLY to the accounts in
- * `NEW_DESIGN_EMAILS`. To roll it out to every client, flip that one constant to `true` — nothing
- * else changes. Anyone who has access can switch between Classic and New from the header toggle;
- * the choice is remembered per signed-in user in this browser, and New is the default for accounts
- * that have access and have never chosen.
+ * ROLLED OUT TO EVERYONE. `NEW_DESIGN_FOR_ALL` is true, so every signed-in account has the new design
+ * and the Classic ⇄ New toggle in the header — the same control the demo accounts have had while it was
+ * staged. The choice is remembered per signed-in user in this browser, and New is the default for anyone
+ * who has never chosen, so an existing customer sees the new design on their next load and can switch
+ * back to Classic whenever they want.
+ *
+ * `NEW_DESIGN_EMAILS` is kept, and still means "who has it while staged", so flipping that one constant
+ * back to `false` returns the rollout to the demo accounts alone without touching anything else.
  *
  * No React, no DOM and no imports, so it is unit-testable in Node (e2e/new-design.spec.ts).
  */
 
 // ── Rollout gate ─────────────────────────────────────────────────────────────
 
-/** Flip to `true` to roll the new design out to every client. */
-export const NEW_DESIGN_FOR_ALL = false;
+/** True: every client has the new design and the header toggle. `false` stages it to NEW_DESIGN_EMAILS. */
+export const NEW_DESIGN_FOR_ALL = true;
 
 /**
- * Accounts that get the new design while it is staged (lowercase).
+ * Accounts that get the new design WHILE IT IS STAGED (lowercase). Unused while `NEW_DESIGN_FOR_ALL`
+ * is true; kept so the rollout can be narrowed again by flipping that one constant.
  *
  * Two demo identities, on purpose: `demo@kinematic.com` is the built-in public demo login (the offline showcase
  * that signs in without the backend — see login/page.tsx and demoMocks.ts), and `demo@kinematicapp.com` is the
