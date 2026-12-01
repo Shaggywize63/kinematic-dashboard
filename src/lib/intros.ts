@@ -23,6 +23,17 @@ const SEEN_KEY = 'kinematic_seen_intros';
 export const SUPPORT_INTRO_ID = 'support-2026-12-01b';
 
 /**
+ * The guided tour of the new design (components/tour/NewDesignTour.tsx). Bump to run it again for
+ * everyone — a new id is unseen by every browser.
+ *
+ * Shown to EVERY signed-in user, operators included: unlike the Support popup this is about the
+ * interface itself, which is the same interface the Kinematic team uses. It is still held back while
+ * someone is acting as a client or impersonating a user, so that view stays a faithful picture of
+ * theirs.
+ */
+export const NEW_DESIGN_TOUR_ID = 'new-design-tour-2026-12-01';
+
+/**
  * localStorage is per-browser and can throw outright (private windows, blocked site data), so every
  * read and write is guarded. A failure reads as "not seen": at worst someone sees the popup twice,
  * which is far better than the module shipping unannounced.
