@@ -30,11 +30,16 @@ function Draw({ s, wf }: { s: WageStanding; wf: WorkforceData }) {
       </div>
     );
   }
-  const submit = () => {
-    const r = submitWageRequest(s.employeeId, value, note);
-    if (!r.ok) { toast.error(r.error); return; }
-    toast.success(`Request for ${inr(value)} sent. It waits for HR in the HR view.`);
-    setNote(''); setAmount(null);
+  // In live mode this is a server call, and the server checks the amount against its own arithmetic.
+  const [sending, setSending] = useState(false);
+  const submit = async () => {
+    setSending(true);
+    try {
+      const r = await submitWageRequest(s.employeeId, value, note);
+      if (!r.ok) { toast.error(r.error); return; }
+      toast.success(`Request for ${inr(value)} sent. It waits for HR in the HR view.`);
+      setNote(''); setAmount(null);
+    } finally { setSending(false); }
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -55,7 +60,7 @@ function Draw({ s, wf }: { s: WageStanding; wf: WorkforceData }) {
         Fee: <b style={{ color: T.text }}>{inr(policy.fee)}</b>. {inr(value + policy.fee)} is taken from your pay in one go, in the {fmtMonth(TODAY.slice(0, 7))} payroll. You get {inr(value)} now, so your salary on payday is {inr(value + policy.fee)} lower.
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <Button variant="primary" data-testid="request-submit" disabled={errors.length > 0} title={errors[0]} onClick={submit}>Request {inr(value)}</Button>
+        <Button variant="primary" data-testid="request-submit" disabled={errors.length > 0 || sending} title={errors[0]} onClick={() => { void submit(); }}>{sending ? 'Sending…' : `Request ${inr(value)}`}</Button>
         {errors.length > 0 && <span style={{ fontSize: 12.5, color: T.red }}>{errors[0]}</span>}
       </div>
     </div>
@@ -135,7 +140,7 @@ export default function WageEmployee({ db, wf, standings, narrow }: { db: HrmsDb
                     </span>
                     <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
                       <Badge tone={REQUEST_TONE[r.status]} dot>{REQUEST_WORD[r.status]}</Badge>
-                      {r.status === 'pending' && <Button size="sm" aria-label={`Cancel request ${r.id}`} onClick={() => { cancelWageRequest(r.id); toast.success('Request cancelled.'); }}>Cancel</Button>}
+                      {r.status === 'pending' && <Button size="sm" aria-label={`Cancel request ${r.id}`} onClick={() => { void cancelWageRequest(r.id).then((x) => { if (x.ok) toast.success('Request cancelled.'); else toast.error(x.error); }); }}>Cancel</Button>}
                     </span>
                   </div>
                 </Row>
