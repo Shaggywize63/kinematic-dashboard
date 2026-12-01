@@ -11,6 +11,7 @@ import { NEW_DESIGN_TOUR_ID, SUPPORT_INTRO_ID, hasSeenIntro, markIntroSeen } fro
 import { TOUR_QUERY_KEY, TOUR_QUERY_VALUE } from '../../lib/newDesignTour';
 import SupportIntroModal from '../../components/support/SupportIntroModal';
 import NewDesignTour from '../../components/tour/NewDesignTour';
+import { onboardingApi } from '../../lib/onboarding';
 import StagingBoot from './StagingBoot';
 import NewDesignBoot from '../../components/shared/NewDesignBoot';
 import AuroraSky from '../../components/shared/AuroraSky';
@@ -336,12 +337,46 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // whereas an operator shown "tell us what's wrong" reads as a bug.
   const introSuppressed = isMasterAdmin(user) || (isSuperAdmin && !((user as any)?.client_id || (user as any)?.clientId));
   const [supportIntroOpen, setSupportIntroOpen] = useState(false);
+  // Never over the setup wizard: a new client's first minute should be KINI's welcome, not two overlays
+  // competing. It waits for whichever page they land on next.
+  const onOnboarding = !!pathname && pathname.startsWith('/dashboard/onboarding');
   useEffect(() => {
-    if (!user || actingAs || impersonate || introSuppressed) return;
+    if (!user || actingAs || impersonate || introSuppressed || onOnboarding) return;
     if (hasSeenIntro(SUPPORT_INTRO_ID)) return;
     const t = setTimeout(() => setSupportIntroOpen(true), 1000);
     return () => clearTimeout(t);
-  }, [user, actingAs, impersonate, introSuppressed]);
+  }, [user, actingAs, impersonate, introSuppressed, onOnboarding]);
+
+  // ── Client onboarding ───────────────────────────────────────────────────────
+  // A client the operator has opened for onboarding is taken to KINI's setup the first time their
+  // admin signs in, once per browser session; after that a slim banner offers to resume, so someone
+  // who chose "Not now" is never trapped in a loop. Every other client gets `available: false` and
+  // nothing happens at all. A failed lookup is silent on purpose: onboarding must never be the
+  // reason the dashboard does not load.
+  //
+  // The status is read again each time the wizard is left, not just once: "Not now" and "You are all
+  // set" both change it, and a banner still offering "Start setup" after either would be wrong. While
+  // the wizard is open it owns the state, so nothing is fetched here.
+  const [setupPending, setSetupPending] = useState<'none' | 'pending' | 'in_progress'>('none');
+  useEffect(() => {
+    if (!user || actingAs || impersonate || onOnboarding) return;
+    let alive = true;
+    onboardingApi.state()
+      .then((s) => {
+        if (!alive) return;
+        if (!s.available || !s.can_run || (s.status !== 'pending' && s.status !== 'in_progress')) { setSetupPending('none'); return; }
+        setSetupPending(s.status);
+        let offered = false;
+        try { offered = window.sessionStorage.getItem('kinematic_onboarding_offered') === '1'; } catch { /* treated as not offered */ }
+        if (s.status === 'pending' && !offered && !window.location.pathname.startsWith('/dashboard/onboarding')) {
+          try { window.sessionStorage.setItem('kinematic_onboarding_offered', '1'); } catch { /* the banner still covers it */ }
+          router.push('/dashboard/onboarding');
+        }
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, actingAs, impersonate, onOnboarding]);
   const closeSupportIntro = useCallback(() => {
     markIntroSeen(SUPPORT_INTRO_ID);
     setSupportIntroOpen(false);
@@ -357,12 +392,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // that popup, so waiting for its flag would hold the tour back for ever.
   const [tourOpen, setTourOpen] = useState(false);
   useEffect(() => {
-    if (!user || actingAs || impersonate) return undefined;
+    // Not over the setup wizard either: that page is a new client's first minute, and it is KINI's.
+    if (!user || actingAs || impersonate || onOnboarding) return undefined;
     if (hasSeenIntro(NEW_DESIGN_TOUR_ID)) return undefined;
     if (supportIntroOpen || !(introSuppressed || hasSeenIntro(SUPPORT_INTRO_ID))) return undefined;
     const t = setTimeout(() => setTourOpen(true), 1400);
     return () => clearTimeout(t);
-  }, [user, actingAs, impersonate, introSuppressed, supportIntroOpen]);
+  }, [user, actingAs, impersonate, introSuppressed, supportIntroOpen, onOnboarding]);
 
   // Replay on demand: ?tour=new-design on any dashboard page. This is the link the announcement
   // email carries, and what My account → Appearance opens.
@@ -1098,13 +1134,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 </div>
               </div>
             )}
+            {setupPending !== 'none' && !onOnboarding && (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '10px 14px', marginBottom: 14, borderRadius: 10, border: '1px solid var(--border)', borderLeft: '3px solid var(--red)', background: 'var(--panel)' }}>
+                <span style={{ fontSize: 13.5, color: 'var(--text)', flex: 1, minWidth: 200 }}>
+                  <b>{setupPending === 'pending' ? 'Your workspace is ready to set up.' : 'Your setup is part-way done.'}</b>{' '}
+                  KINI will arrange Kinematic around how you work — about ten minutes.
+                </span>
+                <button onClick={() => router.push('/dashboard/onboarding')} style={{ background: 'var(--red)', border: '1px solid var(--red)', color: '#fff', height: 30, padding: '0 14px', borderRadius: 7, fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>
+                  {setupPending === 'pending' ? 'Start setup' : 'Resume setup'}
+                </button>
+              </div>
+            )}
             {children}
           </div>
         </main>
         {supportIntroOpen && <SupportIntroModal onClose={closeSupportIntro} />}
         {tourOpen && !supportIntroOpen && <NewDesignTour onClose={closeTour} />}
-        {/* KINI AI assistant — removed entirely for BMW (no KINI surfaces). */}
-        {token && !bmwActive && <KinematicAI token={token} />}
+        {/* KINI AI assistant — removed entirely for BMW (no KINI surfaces). Also off on the setup wizard:
+            KINI is already hosting that page, and the floating button sat on top of its Continue button. */}
+        {token && !bmwActive && !onOnboarding && <KinematicAI token={token} />}
         {token && (
           <SmartSearch
             open={searchOpen}

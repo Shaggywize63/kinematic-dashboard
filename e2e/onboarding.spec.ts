@@ -1,0 +1,436 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { mockApi, seedSession, SEED_USER } from './utils';
+
+/**
+ * Client onboarding — the KINI-led setup.
+ *
+ * The page is driven against a stateful stand-in for /api/v1/onboarding, and every OTHER request it makes
+ * is recorded. That second part is the point: the wizard configures a client by calling the product's
+ * ordinary endpoints, so what matters is (a) that the right ones are called with the right bodies, and
+ * (b) that for a client without a module, the endpoints for that module are never called at all.
+ */
+
+const ADMIN = { ...SEED_USER, id: 'u-asha', role: 'client', client_id: 'cl-1', name: 'Asha Rao', permissions: [] as string[] };
+
+type Mods = { field_force: boolean; lead_management: boolean; supply_chain: boolean; expenses: boolean; forms: boolean; activities: boolean; users: boolean };
+const ALL: Mods = { field_force: true, lead_management: true, supply_chain: true, expenses: true, forms: true, activities: true, users: true };
+const LEADS_ONLY: Mods = { field_force: false, lead_management: true, supply_chain: false, expenses: false, forms: false, activities: false, users: true };
+// The commonest live shape: field force without the crm module.
+const FIELD_ONLY: Mods = { field_force: true, lead_management: false, supply_chain: false, expenses: false, forms: true, activities: true, users: true };
+
+// The server's rule (onboardingModel.stepsFor): each step follows the module its own endpoint is gated on.
+const stepsFor = (m: Mods): string[] => ['welcome', m.users && 'team', 'business', m.lead_management && 'leads', m.field_force && m.activities && 'activities',
+  m.field_force && m.activities && m.forms && 'forms', m.field_force && 'field', m.supply_chain && 'supply', m.expenses && 'expenses',
+  m.lead_management && 'insights', 'build', 'done']
+  .filter(Boolean) as string[];
+
+const ACTIVITIES = [
+  { id: 'visit', label: 'Customer or outlet visits', hint: 'The everyday call', type: 'VISIT', icon: '🏪' },
+  { id: 'collection', label: 'Payment collection', hint: 'Cash, cheque or UPI', type: 'OTHER', icon: '💰' },
+  { id: 'survey', label: 'Market surveys', hint: 'Competitor prices', type: 'SURVEY', icon: '📋' },
+];
+const INDUSTRIES = [{ id: 'building', label: 'Building materials' }, { id: 'fmcg', label: 'FMCG / Consumer goods' }, { id: 'other', label: 'Something else' }];
+
+interface Call { method: string; path: string; body?: Record<string, unknown> }
+
+async function serve(page: Page, opts: {
+  modules?: Mods; available?: boolean; canRun?: boolean; status?: string; currentStep?: string | null;
+  answers?: Record<string, unknown>; applied?: Record<string, unknown>; fail?: (c: Call) => string | null;
+} = {}) {
+  const modules = opts.modules ?? ALL;
+  const state = {
+    available: opts.available ?? true, status: opts.status ?? 'pending', can_run: opts.canRun ?? true,
+    client: { id: 'cl-1', name: 'Vanrakshak' }, user: { name: 'Asha Rao' }, modules, steps: stepsFor(modules),
+    current_step: opts.currentStep ?? null, answers: { ...(opts.answers ?? {}) } as Record<string, unknown>,
+    applied: { ...(opts.applied ?? {}) } as Record<string, unknown>, catalogue: { activities: ACTIVITIES, industries: INDUSTRIES },
+  };
+  const calls: Call[] = [];
+  let n = 0;
+  await seedSession(page, ADMIN);
+  await mockApi(page, {
+    me: { success: true, data: ADMIN },
+    onRequest: async (route: Route, url, method) => {
+      const u = new URL(url);
+      const path = u.pathname;
+      let body: Record<string, unknown> | undefined;
+      if (method !== 'GET') { try { body = route.request().postDataJSON(); } catch { body = undefined; } }
+      const json = (data: unknown, status = 200) => route.fulfill({ status, json: { success: status < 400, data } });
+
+      if (path.startsWith('/api/v1/onboarding')) {
+        if (!state.available && method === 'GET') { await json({ ...state }); return true; }
+        if (method === 'GET' && path === '/api/v1/onboarding') { await json(state); return true; }
+        if (path.endsWith('/answers')) {
+          const incoming = (body?.answers ?? {}) as Record<string, unknown>;
+          // As the server does: only steps this client is asked are kept.
+          for (const k of Object.keys(incoming)) if (state.steps.includes(k)) state.answers[k] = incoming[k];
+          state.status = 'in_progress'; state.current_step = (body?.step as string) ?? state.current_step;
+          calls.push({ method, path, body });
+          await json(state); return true;
+        }
+        if (path.endsWith('/draft')) {
+          calls.push({ method, path, body });
+          if (body?.kind === 'lead_form') {
+            await json({ source: 'ai', fields: [
+              { label: 'Site stage', field_key: 'site_stage', field_type: 'select', options: ['Foundation', 'Structure', 'Finishing'] },
+              { label: 'Tonnage required', field_key: 'tonnage_required', field_type: 'number' },
+              { label: 'Architect or contractor', field_key: 'architect_or_contractor', field_type: 'text' },
+            ], stages: [{ name: 'New', stage_type: 'open', probability: 23 }, { name: 'Site visit', stage_type: 'open', probability: 45 }, { name: 'Quote sent', stage_type: 'open', probability: 68 }, { name: 'Won', stage_type: 'won', probability: 99 }] });
+          } else {
+            const picked = ((state.answers.activities as { selected?: string[] } | undefined)?.selected ?? []);
+            await json({ source: 'ai', forms: picked.map((a) => ({ activity: a, title: a === 'visit' ? 'Site call' : 'Collection receipt', description: 'What happened, in under a minute.', questions: [
+              { label: 'Who did you meet?', qtype: 'short_text', is_required: true }, { label: 'Photo of the site', qtype: 'image', is_required: false }, { label: 'Is a follow-up needed?', qtype: 'yes_no', is_required: true },
+            ] })) });
+          }
+          return true;
+        }
+        if (path.endsWith('/applied')) { state.applied[String(body?.job)] = { ok: body?.ok === true, ref: body?.ref, detail: body?.detail }; await json({ applied: state.applied }); return true; }
+        if (path.endsWith('/complete')) { state.status = 'completed'; calls.push({ method, path }); await json(state); return true; }
+        if (path.endsWith('/skip')) { state.status = 'skipped'; calls.push({ method, path }); await json(state); return true; }
+        return false;
+      }
+
+      // Everything else the wizard touches while configuring: record it, and answer like the real API.
+      const configuring = method !== 'GET' && /^\/api\/v1\/(users|crm\/(lead-sources|custom-fields|pipelines|stages|settings|dashboard-layouts)|activities|builder\/forms|org-settings\/(attendance-rules|crm-reminder-thresholds)|expenses\/policies)/.test(path);
+      if (configuring) {
+        const call: Call = { method, path, body };
+        const refusal = opts.fail?.(call) ?? null;
+        calls.push(call);
+        if (refusal) { await route.fulfill({ status: 400, json: { success: false, error: refusal } }); return true; }
+        await json({ id: `id-${++n}` }, method === 'POST' ? 201 : 200); return true;
+      }
+      if (method === 'GET' && path === '/api/v1/crm/pipelines') { await route.fulfill({ json: [] }); return true; }
+      return false;
+    },
+  });
+  return { calls, state };
+}
+
+const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name });
+const go = (page: Page, label = 'Continue') => page.getByRole('button', { name: label, exact: true }).click();
+const made = (calls: Call[], method: string, pattern: RegExp) => calls.filter((c) => c.method === method && pattern.test(c.path));
+
+const USER_CSV = [
+  'Full Name,Contact No,E-mail,Designation,Location,Reporting Manager',
+  'Rohan Kulkarni,+91 98200 11001,rohan@vanrakshak.in,Area Manager,Pune,Asha Rao',
+  'Meera Joshi,9820011002,,Team Lead,Pune,Rohan Kulkarni',
+  'Imran Shaikh,09820011003,,Sales Executive,Nashik,Meera Joshi',
+  'Kavita More,,,Sales Executive,Mumbai,Meera Joshi',
+  'Sneha Patil,9820011002,,Sales Executive,Nashik,Meera Joshi',
+].join('\n');
+
+test.describe('Client onboarding', () => {
+  test('a client with every module is asked everything, and each answer configures the real thing', async ({ page }) => {
+    test.setTimeout(180_000);
+    const { calls } = await serve(page);
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, /Welcome to Kinematic, Asha/)).toBeVisible({ timeout: 45_000 });
+    // KINI is the real artwork, with alt text.
+    await expect(page.getByAltText('KINI, the Kinematic robot').first()).toBeVisible();
+    // The floating assistant is off here: KINI already hosts this page, and the button covered Continue.
+    await expect(page.getByLabel('Open Kini AI')).toHaveCount(0);
+    await go(page, "Let's go");
+
+    // ── Team: headers in the client's own words, and the rows that cannot work are held back ──
+    await expect(heading(page, 'Who is on your team?')).toBeVisible();
+    await page.getByLabel('User list file').setInputFiles({ name: 'team.csv', mimeType: 'text/csv', buffer: Buffer.from(USER_CSV) });
+    await expect(page.getByText('Rohan Kulkarni')).toBeVisible();
+    await expect(page.getByText('No mobile or email, so they could not sign in')).toBeVisible();   // Kavita
+    await expect(page.getByText('Same mobile as someone above')).toBeVisible();                    // Sneha
+    await page.getByRole('button', { name: 'Add 3 people' }).click();
+    await expect(page.getByRole('button', { name: 'Download sign-in details' })).toBeVisible();
+    const users = made(calls, 'POST', /\/api\/v1\/users$/);
+    expect(users).toHaveLength(3);
+    // "+91 98200 11001" and "09820011003" are both ten digits; "Area Manager" is a manager, "Team Lead" a supervisor.
+    expect(users.map((u) => [u.body!.mobile, u.body!.role])).toEqual([['9820011001', 'city_manager'], ['9820011002', 'supervisor'], ['9820011003', 'executive']]);
+    for (const u of users) expect(String(u.body!.password).length).toBeGreaterThanOrEqual(10);
+    await go(page);
+
+    // ── Business: cannot move on without the two things the rest depends on ──
+    await expect(heading(page, 'Tell me about the business.')).toBeVisible();
+    await go(page);
+    await expect(heading(page, 'Tell me about the business.')).toBeVisible();
+    await page.getByLabel('About the business').fill('We sell TMT bars and cement to contractors across Maharashtra.');
+    await page.getByRole('button', { name: 'Building materials' }).click();
+    await page.getByRole('button', { name: 'Businesses', exact: true }).click();
+    await page.getByLabel('What you call field staff').fill('Sales officers');
+    await go(page);
+
+    // ── Lead form: drafted, editable ──
+    await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Tonnage required')).toBeVisible();
+    await page.getByLabel('Architect or contractor').uncheck();
+    await page.getByLabel('Add a field').fill('Expected purchase date');
+    await page.getByRole('button', { name: 'Add field' }).click();
+    await page.getByRole('button', { name: 'WhatsApp' }).click();
+    await go(page);
+
+    // ── Activities, in the client's own word for their people ──
+    await expect(heading(page, /What does Sales officers actually do in a day\?/)).toBeVisible();
+    await expect(page.getByText('What an activity is')).toBeVisible();
+    await page.getByRole('button', { name: /Customer or outlet visits/ }).click();
+    await page.getByRole('button', { name: /Payment collection/ }).click();
+    await go(page);
+
+    // ── Forms: explained before anything is asked ──
+    await expect(heading(page, 'The forms your team fills in.')).toBeVisible();
+    await expect(page.getByText('What a form is, and how to use it')).toBeVisible();
+    await expect(page.getByText(/It replaces the evening phone call/)).toBeVisible();
+    await expect(page.getByText(/It becomes your reports/)).toBeVisible();
+    await expect(page.getByText('Site call')).toBeVisible({ timeout: 20_000 });
+    await page.getByLabel('Photo of the site').first().uncheck();
+    await go(page);
+
+    await expect(heading(page, 'How does the working day run?')).toBeVisible();
+    await page.getByRole('button', { name: '30 minutes' }).click();
+    await go(page);
+
+    await expect(heading(page, 'How do your goods reach the customer?')).toBeVisible();
+    await page.getByRole('button', { name: /Dealers direct/ }).click();
+    await go(page);
+
+    await expect(heading(page, 'What do you reimburse?')).toBeVisible();
+    await page.getByRole('button', { name: 'Fuel' }).click();
+    await page.getByRole('button', { name: /Stop it/ }).click();
+    await go(page);
+
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible();
+    await page.getByRole('button', { name: 'Lead Velocity Rate' }).click();
+    await page.getByRole('button', { name: 'Beat Adherence', exact: true }).click();
+    await expect(page.getByTestId('insight-preview').getByText('Lead Velocity Rate')).toBeVisible();
+    await go(page, 'Build my Kinematic');
+
+    // ── Build, then done ──
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('people added')).toBeVisible();
+
+    // The lead form: the unticked field is not created, the added one is; keys are the server's shape.
+    const fields = made(calls, 'POST', /\/crm\/custom-fields$/).map((c) => c.body!);
+    expect(fields.map((f) => f.field_key)).toEqual(['site_stage', 'tonnage_required', 'expected_purchase_date']);
+    expect(fields[0]).toMatchObject({ entity_type: 'lead', field_type: 'select', options: ['Foundation', 'Structure', 'Finishing'] });
+
+    // The pipeline, then its stages hung off the id that came back.
+    const pipeline = made(calls, 'POST', /\/crm\/pipelines$/);
+    expect(pipeline).toHaveLength(1);
+    expect(pipeline[0].body).toMatchObject({ name: 'Vanrakshak sales pipeline', is_default: true });
+    const stages = made(calls, 'POST', /\/crm\/stages$/).map((c) => c.body!);
+    expect(stages.map((s) => s.name)).toEqual(['New', 'Site visit', 'Quote sent', 'Won']);
+    expect(new Set(stages.map((s) => s.pipeline_id)).size).toBe(1);
+    expect(stages.at(-1)).toMatchObject({ stage_type: 'won', probability: 99 });
+    expect(made(calls, 'POST', /\/crm\/lead-sources$/).map((c) => c.body!.name)).toEqual(['Field visits', 'Referrals', 'WhatsApp']);
+    expect(made(calls, 'PATCH', /crm-reminder-thresholds$/)[0].body).toEqual({ stagnant_days: 7 });
+    expect(made(calls, 'PATCH', /\/crm\/settings$/)[0].body).toEqual({ business_type: 'b2b' });
+
+    // Activities, with the enum value the table accepts.
+    const acts = made(calls, 'POST', /\/api\/v1\/activities$/).map((c) => c.body!);
+    expect(acts.map((a) => [a.name, a.type])).toEqual([['Customer or outlet visits', 'VISIT'], ['Payment collection', 'OTHER']]);
+
+    // One form per activity: created, given a page and its questions, and only THEN published.
+    const forms = made(calls, 'POST', /\/builder\/forms$/);
+    expect(forms.map((f) => f.body!.title)).toEqual(['Site call', 'Collection receipt']);
+    expect(forms[0].body!.activity_id).toBeTruthy();
+    const firstFormQuestions = calls.filter((c) => /\/builder\/forms\/[^/]+\/questions$/.test(c.path)).slice(0, 2).map((c) => c.body!.label);
+    expect(firstFormQuestions).toEqual(['Who did you meet?', 'Is a follow-up needed?']);   // the photo question was unticked
+    const publish = made(calls, 'PATCH', /\/builder\/forms\/[^/]+$/);
+    expect(publish).toHaveLength(2);
+    expect(publish[0].body).toMatchObject({ status: 'published', requires_gps: true });
+    const order = calls.map((c) => c.path);
+    expect(order.findIndex((p) => /\/questions$/.test(p))).toBeLessThan(order.findIndex((p, i) => calls[i].method === 'PATCH' && /\/builder\/forms\/[^/]+$/.test(p)));
+
+    expect(made(calls, 'PATCH', /attendance-rules$/)[0].body).toMatchObject({ shift_start: '09:30', shift_end: '18:30', grace_minutes: 30, weekly_off: [0], selfie_required: true });
+
+    const policy = made(calls, 'POST', /\/expenses\/policies$/)[0].body as { rules: { enforcement: string; categories: Record<string, { enabled: boolean }>; mileage_rate: number } };
+    expect(policy.rules.enforcement).toBe('block');
+    expect(policy.rules.categories).toMatchObject({ travel: { enabled: true }, food: { enabled: true }, fuel: { enabled: true }, lodging: { enabled: false }, mileage: { enabled: true } });
+
+    // Dashboard tiles go to the page each one belongs on, by real widget type.
+    expect(made(calls, 'POST', /dashboard-layouts\/home\/pin$/)[0].body).toMatchObject({ widget_type: 'lead_velocity' });
+    expect(made(calls, 'POST', /dashboard-layouts\/ffm\/pin$/)[0].body).toMatchObject({ widget_type: 'beat_adherence' });
+    expect(calls.some((c) => c.path.endsWith('/complete'))).toBe(true);
+  });
+
+  test('a lead-management-only client is never asked about, or configured for, anything else', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, { modules: LEADS_ONLY });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, /Welcome to Kinematic/)).toBeVisible({ timeout: 45_000 });
+    // The welcome lists only what this plan includes.
+    await expect(page.getByText('Lead management', { exact: true })).toBeVisible();
+    await expect(page.getByText('Expenses', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Supply chain', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Attendance', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('STEP 1 OF 7')).toBeVisible();
+
+    await go(page, "Let's go");
+    await go(page);                                   // team: carry on without a list
+    await page.getByRole('button', { name: 'Building materials' }).click();
+    await page.getByRole('button', { name: 'Businesses', exact: true }).click();
+    await go(page);
+    await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 20_000 });
+    await go(page);
+    // Straight to insights: no activities, forms, attendance, supply chain or expenses on the way.
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible();
+    await expect(page.getByText('Field force', { exact: true })).toHaveCount(0);
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    expect(made(calls, 'POST', /\/crm\/custom-fields$/).length).toBeGreaterThan(0);
+    for (const never of [/\/api\/v1\/activities$/, /\/builder\/forms/, /attendance-rules$/, /\/expenses\/policies$/, /dashboard-layouts\/ffm/]) {
+      expect(calls.filter((c) => never.test(c.path))).toEqual([]);
+    }
+  });
+
+  test('a field-force client without CRM is set up for the field, and never sent to a CRM endpoint', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, { modules: FIELD_ONLY });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, /Welcome to Kinematic/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('Lead management', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Your dashboard', { exact: true })).toHaveCount(0);
+    await go(page, "Let's go");
+    await go(page);                                   // team
+    await page.getByRole('button', { name: 'FMCG / Consumer goods' }).click();
+    await page.getByRole('button', { name: 'Businesses', exact: true }).click();
+    await go(page);
+    // No lead form: straight to what the team does.
+    await expect(heading(page, /actually do in a day\?/)).toBeVisible();
+    await page.getByRole('button', { name: /Market surveys/ }).click();
+    await go(page);
+    await expect(heading(page, 'The forms your team fills in.')).toBeVisible();
+    await expect(page.getByText('What a form is, and how to use it')).toBeVisible();
+    await go(page);
+    await expect(heading(page, 'How does the working day run?')).toBeVisible();
+    // Attendance is the last question: the dashboard tiles are saved through /crm, which this client cannot reach.
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    expect(made(calls, 'POST', /\/api\/v1\/activities$/).map((c) => [c.body!.name, c.body!.type])).toEqual([['Market surveys', 'SURVEY']]);
+    expect(made(calls, 'PATCH', /attendance-rules$/)).toHaveLength(1);
+    expect(calls.filter((c) => /\/api\/v1\/crm\//.test(c.path))).toEqual([]);
+  });
+
+  test('a refused job is reported with the server\'s reason, and a retry does not repeat what worked', async ({ page }) => {
+    test.setTimeout(120_000);
+    let refuse = true;
+    const { calls } = await serve(page, {
+      modules: { ...LEADS_ONLY, expenses: true }, currentStep: 'insights', status: 'in_progress',
+      answers: {
+        business: { industry: 'building', sell_to: 'b2b' },
+        leads: { fields: [{ label: 'Site stage', field_key: 'site_stage', field_type: 'text', enabled: true }], stages: [{ name: 'New', stage_type: 'open', probability: 50 }, { name: 'Won', stage_type: 'won', probability: 99 }], sources: ['Referrals'] },
+        expenses: { categories: ['travel'], mileage_rate: 9, receipt_over: 500, auto_approve_under: 300, enforcement: 'flag' },
+      },
+      fail: (c) => (refuse && /\/expenses\/policies$/.test(c.path) ? 'A policy named "Vanrakshak expense policy" already exists' : null),
+    });
+    await page.goto('/dashboard/onboarding');
+    // Resumes where they stopped.
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible({ timeout: 45_000 });
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'Nearly there.')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('A policy named "Vanrakshak expense policy" already exists')).toBeVisible();
+    // Not marked complete while something is outstanding.
+    expect(calls.some((c) => c.path.endsWith('/complete'))).toBe(false);
+
+    const fieldsBefore = made(calls, 'POST', /\/crm\/custom-fields$/).length;
+    const pipelinesBefore = made(calls, 'POST', /\/crm\/pipelines$/).length;
+    refuse = false;
+    await page.getByRole('button', { name: 'Try those again' }).click();
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+    // The lead form and pipeline were already in place: the retry made neither again.
+    expect(made(calls, 'POST', /\/crm\/custom-fields$/).length).toBe(fieldsBefore);
+    expect(made(calls, 'POST', /\/crm\/pipelines$/).length).toBe(pipelinesBefore);
+    expect(made(calls, 'POST', /\/expenses\/policies$/)).toHaveLength(2);
+  });
+
+  test('an account with no setup waiting is told so, and nothing is asked', async ({ page }) => {
+    await serve(page, { available: false });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, 'Nothing to set up here.')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole('button', { name: "Let's go" })).toHaveCount(0);
+  });
+
+  test('someone who is not the admin can see it is under way but cannot run it', async ({ page }) => {
+    await serve(page, { canRun: false, status: 'in_progress' });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, 'Your workspace is being set up.')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
+  });
+
+  test('a newly opened client is taken to the setup on sign-in, and "Not now" does not trap them', async ({ page }) => {
+    const { calls } = await serve(page);
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/dashboard\/onboarding/, { timeout: 45_000 });
+    await expect(heading(page, /Welcome to Kinematic/)).toBeVisible({ timeout: 45_000 });
+    await page.getByRole('button', { name: 'Not now' }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    expect(calls.some((c) => c.path.endsWith('/skip'))).toBe(true);
+    // Skipped, so no banner and no second redirect.
+    await page.waitForTimeout(1500);
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('button', { name: /Start setup|Resume setup/ })).toHaveCount(0);
+  });
+
+  test('a part-finished setup offers to resume from any page, without hijacking it', async ({ page }) => {
+    await serve(page, { status: 'in_progress', currentStep: 'business' });
+    await page.goto('/dashboard/support');
+    await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible({ timeout: 45_000 });
+    await expect(page).toHaveURL(/\/dashboard\/support/);
+    await page.getByRole('button', { name: 'Resume setup' }).click();
+    await expect(heading(page, 'Tell me about the business.')).toBeVisible({ timeout: 45_000 });
+  });
+});
+
+test.describe('Client Management: onboarding', () => {
+  const CLIENT = { id: 'cl-onb-1', name: 'Acme Field Co', is_active: true, modules: ['crm_leads'], created_at: '2026-01-01T00:00:00Z', email: 'owner@acme.co' };
+
+  async function openClient(page: Page, initial: Record<string, unknown> | null, startStatus = 200) {
+    let row = initial;
+    const starts: string[] = [];
+    await seedSession(page, SEED_USER);
+    await mockApi(page, {
+      onRequest: async (route, url, method) => {
+        const path = new URL(url).pathname;
+        if (method === 'GET' && path === '/api/v1/clients') { await route.fulfill({ json: { success: true, data: [CLIENT] } }); return true; }
+        if (method === 'GET' && path === '/api/v1/onboarding/clients') { await route.fulfill({ json: { success: true, data: { clients: row ? [row] : [] } } }); return true; }
+        if (method === 'POST' && path === `/api/v1/onboarding/clients/${CLIENT.id}/start`) {
+          starts.push(path);
+          if (startStatus >= 400) { await route.fulfill({ status: startStatus, json: { success: false, error: 'Only the Kinematic team can open onboarding.' } }); return true; }
+          row = { client_id: CLIENT.id, status: 'pending', current_step: null, jobs_done: Number(row?.jobs_done ?? 0), jobs_failed: 0, updated_at: '2026-12-01T06:30:00Z', completed_at: null };
+          await route.fulfill({ json: { success: true, data: row } });
+          return true;
+        }
+        return false;
+      },
+    });
+    await page.goto('/dashboard/clients');
+    await expect(page.getByText(CLIENT.name, { exact: true })).toBeVisible({ timeout: 45_000 });
+    await page.getByTestId(`client-admins-btn-${CLIENT.id}`).click();
+    await expect(page.getByText('Edit Client')).toBeVisible();
+    return { starts };
+  }
+
+  test('a client never asked shows as not opened, and one click opens the setup for them', async ({ page }) => {
+    const { starts } = await openClient(page, null);
+    const status = page.getByTestId('onboarding-status');
+    await expect(status).toHaveText('Not opened');
+    await page.getByRole('button', { name: 'Start onboarding' }).click();
+    await expect(status).toHaveText('Waiting for the client');
+    expect(starts).toHaveLength(1);
+    // Nothing to press while the client is working through it.
+    await expect(page.getByRole('button', { name: /Start onboarding|Open the setup again/ })).toHaveCount(0);
+  });
+
+  test('a finished setup shows what was configured, in IST, and can be opened again', async ({ page }) => {
+    await openClient(page, { client_id: CLIENT.id, status: 'completed', current_step: 'done', jobs_done: 14, jobs_failed: 1, updated_at: '2026-11-30T09:00:00Z', completed_at: '2026-11-30T09:15:00Z' });
+    await expect(page.getByTestId('onboarding-status')).toHaveText('Completed');
+    await expect(page.getByText('14 configured · 1 need a look')).toBeVisible();
+    // 09:15 UTC is 2:45 pm in India.
+    await expect(page.getByText(/30 Nov 2026, 2:45 pm IST/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open the setup again' })).toBeVisible();
+  });
+
+  test('a refusal from the server is shown, and the status does not pretend otherwise', async ({ page }) => {
+    await openClient(page, null, 403);
+    await page.getByRole('button', { name: 'Start onboarding' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Only the Kinematic team can open onboarding.' })).toBeVisible();
+    await expect(page.getByTestId('onboarding-status')).toHaveText('Not opened');
+  });
+});
