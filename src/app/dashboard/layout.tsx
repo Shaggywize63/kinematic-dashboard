@@ -7,8 +7,10 @@ import api, { getActingAs, setActingAs, getImpersonateUser, stopImpersonation, t
 import { webChatsApi } from '../../lib/webChatsApi';
 import { crmLeads } from '../../lib/crmApi';
 import { WHATS_NEW, markSectionSeen } from '../../lib/whatsNew';
-import { SUPPORT_INTRO_ID, hasSeenIntro, markIntroSeen } from '../../lib/intros';
+import { NEW_DESIGN_TOUR_ID, SUPPORT_INTRO_ID, hasSeenIntro, markIntroSeen } from '../../lib/intros';
+import { TOUR_QUERY_KEY, TOUR_QUERY_VALUE } from '../../lib/newDesignTour';
 import SupportIntroModal from '../../components/support/SupportIntroModal';
+import NewDesignTour from '../../components/tour/NewDesignTour';
 import StagingBoot from './StagingBoot';
 import NewDesignBoot from '../../components/shared/NewDesignBoot';
 import AuroraSky from '../../components/shared/AuroraSky';
@@ -344,6 +346,42 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     markIntroSeen(SUPPORT_INTRO_ID);
     setSupportIntroOpen(false);
   }, []);
+
+  // ── Guided tour of the new design ───────────────────────────────────────────
+  // Shown once per browser, and NOT suppressed for the Kinematic team the way the Support popup is:
+  // this is about the interface, which is the same interface we use. It is still held back while
+  // acting as a client or impersonating, so that view stays a faithful picture of theirs.
+  //
+  // It waits for the Support popup to have had its turn — two full-screen cards at once is nobody's
+  // idea of a welcome. "Had its turn" means seen OR suppressed, not just seen: an operator never sees
+  // that popup, so waiting for its flag would hold the tour back for ever.
+  const [tourOpen, setTourOpen] = useState(false);
+  useEffect(() => {
+    if (!user || actingAs || impersonate) return undefined;
+    if (hasSeenIntro(NEW_DESIGN_TOUR_ID)) return undefined;
+    if (supportIntroOpen || !(introSuppressed || hasSeenIntro(SUPPORT_INTRO_ID))) return undefined;
+    const t = setTimeout(() => setTourOpen(true), 1400);
+    return () => clearTimeout(t);
+  }, [user, actingAs, impersonate, introSuppressed, supportIntroOpen]);
+
+  // Replay on demand: ?tour=new-design on any dashboard page. This is the link the announcement
+  // email carries, and what My account → Appearance opens.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get(TOUR_QUERY_KEY) === TOUR_QUERY_VALUE) setTourOpen(true);
+  }, [pathname]);
+
+  const closeTour = useCallback(() => {
+    markIntroSeen(NEW_DESIGN_TOUR_ID);
+    setTourOpen(false);
+    // Drop the tour key so a refresh doesn't reopen it, keeping every other param on the page.
+    if (typeof window === 'undefined') return;
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has(TOUR_QUERY_KEY)) return;
+    q.delete(TOUR_QUERY_KEY);
+    const rest = q.toString();
+    router.replace(rest ? `${pathname}?${rest}` : pathname);
+  }, [pathname, router]);
 
   // A scoped, read-only cross-tenant VIEWER (e.g. the SRS + BMW "Lead Viewer"
   // account). Such a user IS treated as a platform admin for the client picker
@@ -1064,6 +1102,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </main>
         {supportIntroOpen && <SupportIntroModal onClose={closeSupportIntro} />}
+        {tourOpen && !supportIntroOpen && <NewDesignTour onClose={closeTour} />}
         {/* KINI AI assistant — removed entirely for BMW (no KINI surfaces). */}
         {token && !bmwActive && <KinematicAI token={token} />}
         {token && (

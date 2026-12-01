@@ -5,6 +5,7 @@ import api, { API_BASE_URL } from '../../../lib/api';
 import { getStoredToken, getStoredUser } from '../../../lib/auth';
 import SignedImage from '../../../components/shared/SignedImage';
 import ChangePasswordCard from '../../../components/account/ChangePasswordCard';
+import AppearanceCard from '../../../components/shared/AppearanceCard';
 import { downscaleToJpeg } from '../../../lib/imageResize';
 import { TOOLBAR_BTN_MIN_WIDTH } from '../../../components/ui';
 
@@ -164,6 +165,7 @@ export default function ProfilePage() {
 
       </div>
 
+      <AppearanceCard />
       <ChangePasswordCard />
     </div>
   );
