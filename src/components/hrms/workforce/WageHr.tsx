@@ -29,7 +29,9 @@ function PolicyCard({ policy }: { policy: WagePolicy }) {
     setDraft({ maxSharePct: String(policy.maxSharePct), monthlyRequestLimit: String(policy.monthlyRequestLimit), fee: String(policy.fee), minTenureMonths: String(policy.minTenureMonths), minAmount: String(policy.minAmount) });
     setTypes(policy.eligibleTypes); setErrors({}); setEditing(true);
   };
-  const save = () => {
+  // In live mode this is a server call, and every amount available is worked out again with the new policy.
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
     const next: WagePolicy = {
       maxSharePct: Number(draft.maxSharePct), monthlyRequestLimit: Number(draft.monthlyRequestLimit), fee: Number(draft.fee),
       minTenureMonths: Number(draft.minTenureMonths), minAmount: Number(draft.minAmount), eligibleTypes: types,
@@ -37,10 +39,13 @@ function PolicyCard({ policy }: { policy: WagePolicy }) {
     const errs = validatePolicy(next);
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    const r = savePolicy(next);
-    if (!r.ok) { toast.error(r.error); return; }
-    toast.success('Policy saved. Amounts available are worked out again with it.');
-    setEditing(false);
+    setSaving(true);
+    try {
+      const r = await savePolicy(next);
+      if (!r.ok) { toast.error(r.error); return; }
+      toast.success('Policy saved. Amounts available are worked out again with it.');
+      setEditing(false);
+    } finally { setSaving(false); }
   };
   const fields: { key: keyof WagePolicy; label: string; hint?: string }[] = [
     { key: 'maxSharePct', label: 'Share of earned salary available (%)' },
@@ -87,7 +92,7 @@ function PolicyCard({ policy }: { policy: WagePolicy }) {
             {errors.eligibleTypes && <div role="alert" style={{ fontSize: 12, color: T.red, marginTop: 4 }}>{errors.eligibleTypes}</div>}
           </fieldset>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Button variant="primary" onClick={save}>Save policy</Button>
+            <Button variant="primary" disabled={saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save policy'}</Button>
             <Button onClick={() => setEditing(false)}>Cancel</Button>
           </div>
         </div>
@@ -100,17 +105,32 @@ function PolicyCard({ policy }: { policy: WagePolicy }) {
 }
 
 // ───────────────────────────── inbox ─────────────────────────────
-function InboxRow({ db, wage, r }: { db: HrmsDb; wage: WageData; r: WageRequest }) {
+function InboxRow({ db, wage, r, standing, live }: { db: HrmsDb; wage: WageData; r: WageRequest; standing?: WageStanding; live: boolean }) {
   const e = db.employees.find((x) => x.id === r.employeeId);
   const [declining, setDeclining] = useState(false);
   if (!e) return null;
-  // Judge the request as if it were new: its own waiting entry must not count against the person.
-  const s = wageStanding(db, wage.policy, wage.requests.filter((x) => x.id !== r.id), r.employeeId, TODAY);
-  const problems = s ? validateAmount(s, wage.policy, r.amount) : ['This person was not found.'];
-  const approve = () => {
-    const res = approveWageRequest(r.id);
-    if (!res.ok) toast.error(res.error);
-    else toast.success(`${fullName(e)}: ${inr(r.amount)} approved. It is now an advance in Payroll, recovered in ${fmtMonth(r.recoverIn ?? TODAY.slice(0, 7))}.`);
+
+  /**
+   * WHO JUDGES THE REQUEST. In sample mode this browser does, recomputing the standing as if the request were new —
+   * its own waiting entry must not count against the person.
+   *
+   * In LIVE mode the server does, and it does so at the moment of approval, over its own data. The standing it sends
+   * INCLUDES this pending request (that is what it is for: showing what is left), so judging the request against it
+   * here would count the request against itself and disable Approve for a request the server would accept. So the
+   * live row shows the server's figures and leaves the decision to the server, whose refusal arrives in its own
+   * words. The sample path keeps its pre-check, which is also what the sample-mode tests pin.
+   */
+  const s = live ? standing : wageStanding(db, wage.policy, wage.requests.filter((x) => x.id !== r.id), r.employeeId, TODAY);
+  const problems = live ? [] : (s ? validateAmount(s, wage.policy, r.amount) : ['This person was not found.']);
+  const [approving, setApproving] = useState(false);
+  const approve = async () => {
+    setApproving(true);
+    try {
+      const res = await approveWageRequest(r.id);
+      if (!res.ok) toast.error(res.error);
+      // The recovery month is the server's answer in live mode, so read it off the request as it now stands.
+      else toast.success(`${fullName(e)}: ${inr(r.amount)} approved. It is now an advance in Payroll, recovered in ${fmtMonth(r.recoverIn ?? TODAY.slice(0, 7))}.`);
+    } finally { setApproving(false); }
   };
   return (
     <Row testId={`request-${r.id}`} tone={problems.length ? 'warn' : undefined}>
@@ -130,23 +150,28 @@ function InboxRow({ db, wage, r }: { db: HrmsDb; wage: WageData; r: WageRequest 
               {problems.map((p) => <li key={p}>{p}</li>)}
             </ul>
           )}
+          {live && s && !s.eligible && s.reasons.length > 0 && (
+            <ul data-testid={`server-reasons-${r.id}`} style={{ margin: '6px 0 0', paddingLeft: 18, listStyle: 'disc', fontSize: 13, color: T.warn }} aria-label="What the server says about this person">
+              {s.reasons.map((p) => <li key={p}>{p}</li>)}
+            </ul>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Button variant="primary" disabled={problems.length > 0} title={problems[0]} aria-label={`Approve ${inr(r.amount)} for ${fullName(e)}`} onClick={approve}>Approve</Button>
+          <Button variant="primary" disabled={problems.length > 0 || approving} title={problems[0]} aria-label={`Approve ${inr(r.amount)} for ${fullName(e)}`} onClick={() => { void approve(); }}>{approving ? 'Approving…' : 'Approve'}</Button>
           <Button aria-label={`Decline request from ${fullName(e)}`} onClick={() => setDeclining(true)}>Decline</Button>
         </div>
       </div>
       {declining && (
         <ReasonModal title={`Decline ${fullName(e)}, ${inr(r.amount)}`} intro="The person sees your reason. They can ask again later in the month."
           label="Reason" placeholder="For example: only ₹400 is available now, ask again after the 15th" confirmLabel="Decline" danger
-          onSubmit={(t) => { const x = declineWageRequest(r.id, t); if (!x.ok) return x.error; toast.success('Request declined.'); return null; }} onClose={() => setDeclining(false)} />
+          onSubmit={async (t) => { const x = await declineWageRequest(r.id, t); if (!x.ok) return x.error; toast.success('Request declined.'); return null; }} onClose={() => setDeclining(false)} />
       )}
     </Row>
   );
 }
 
 // ───────────────────────────── the view ─────────────────────────────
-export default function WageHr({ db, wf, standings, narrow }: { db: HrmsDb; wf: WorkforceData; standings: Map<string, WageStanding>; narrow: boolean }) {
+export default function WageHr({ db, wf, standings, narrow, live = false }: { db: HrmsDb; wf: WorkforceData; standings: Map<string, WageStanding>; narrow: boolean; live?: boolean }) {
   const { policy, requests } = wf.wage;
   const sum = wageSummary(db, policy, requests, TODAY);
   const pending = requests.filter((r) => r.status === 'pending');
@@ -181,7 +206,7 @@ export default function WageHr({ db, wf, standings, narrow }: { db: HrmsDb; wf: 
           {pending.length === 0 ? (
             <div style={{ fontSize: 13.5, color: T.dim }}>Nothing waiting. Requests made in the Employee view appear here.</div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{pending.map((r) => <InboxRow key={r.id} db={db} wage={wf.wage} r={r} />)}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{pending.map((r) => <InboxRow key={r.id} db={db} wage={wf.wage} r={r} standing={standings.get(r.employeeId)} live={live} />)}</div>
           )}
           <div style={{ ...muted, marginTop: 12 }}>
             Approving checks the request again against today&rsquo;s numbers. It cannot go through for more than is available or for someone who is not eligible. A person decides every request.

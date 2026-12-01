@@ -3,9 +3,9 @@
 // functions only. Changes to the core HRMS data (a wage access advance, a cleared joiner) go through
 // lib/hrms/actions (`addLoan`, `updateEmployee`).
 //
-// In live mode the CONTRACT LABOUR slice (phase 16, live/contractSource.ts) — contractors, workers, assignments,
-// invoices, proofs and the invoice decisions — comes from, and is saved to, the server; wage access, the site kiosk
-// and verified onboarding stay in this browser-local store until later phases move them. The contract actions never
+// In live mode the CONTRACT LABOUR slice (phase 16, live/contractSource.ts) and the WAGE ACCESS slice (phase 17,
+// live/wageSource.ts) come from, and are saved to, the server; the site kiosk and verified onboarding stay in this
+// browser-local store until later phases move them. The contract actions never
 // call mutate in live mode, so the local copies are ignored there and the live data is never written to browser
 // storage. They return a promise so the screens can await the server; sample mode resolves at once, and the checks
 // that need no server run first in both modes with the same words.
@@ -23,6 +23,10 @@ import {
   liveReopenDecision, liveSaveAssignment, liveSaveContractor, liveSaveInvoice, liveSaveWorker,
   liveSetInvoiceHeadcount, liveSetWorkerMonth, liveSubmitProof, liveVerifyProof, useLiveContractSnapshot,
 } from './live/contractSource';
+import {
+  getLiveWage, liveApproveRequest, liveCancelRequest, liveDeclineRequest, liveSavePolicy, liveSubmitRequest,
+  useLiveWageSnapshot,
+} from './live/wageSource';
 import { useLiveSource } from '../rewards/live/assetsSource';
 import { getDb } from '../db';
 import { ACTOR, addLoan, updateEmployee } from '../actions';
@@ -42,22 +46,28 @@ import { readiness, runCheck } from './verifyEngine';
 
 const baseWorkforceStore = createAreaStore<WorkforceData>('workforce', WORKFORCE_AREA_VERSION, makeWorkforceSeed);
 
-/** In live mode the contract slice is the server's; the other three are still this browser's. */
-const mergeLive = (base: WorkforceData, contract: WorkforceData['contract']): WorkforceData => ({ ...base, contract });
+/** In live mode the contract and wage slices are the server's; the kiosk and verified onboarding are still this browser's. */
+const mergeLive = (base: WorkforceData, contract: WorkforceData['contract'], wage: WorkforceData['wage']): WorkforceData =>
+  ({ ...base, contract, wage });
 
 function useWorkforceState(): WorkforceData | null {
   const base = baseWorkforceStore.use();
   const source = useLiveSource();
   const { contract } = useLiveContractSnapshot();
+  const w = useLiveWageSnapshot();
   return useMemo(
-    () => (base && source === 'live' ? mergeLive(base, contract) : base),
-    [base, source, contract],
+    () => (base && source === 'live' ? mergeLive(base, contract, { policy: w.policy, requests: w.requests }) : base),
+    [base, source, contract, w],
   );
 }
 
 export const workforceStore: AreaStore<WorkforceData> = {
   name: 'workforce',
-  get: () => (isLive() ? mergeLive(baseWorkforceStore.get(), getLiveContract().contract) : baseWorkforceStore.get()),
+  get: () => {
+    if (!isLive()) return baseWorkforceStore.get();
+    const w = getLiveWage();
+    return mergeLive(baseWorkforceStore.get(), getLiveContract().contract, { policy: w.policy, requests: w.requests });
+  },
   mutate: (fn) => baseWorkforceStore.mutate(fn),
   reset: () => baseWorkforceStore.reset(),
   use: useWorkforceState,
@@ -217,16 +227,27 @@ export async function saveInvoice(input: { id?: string; contractorId: string; mo
 export function contractorById(d: WorkforceData, id: string): Contractor | undefined { return d.contract.contractors.find((c) => c.id === id); }
 
 // ═════════════════════════════ wage access ═════════════════════════════
-export function savePolicy(p: WagePolicy): Result {
+// Live mode (phase 17): each of these is a server call, and the SERVER decides how much is available — see
+// live/wageWire.ts. The checks that need no server run first in both modes with the same words.
+
+export async function savePolicy(p: WagePolicy): Promise<Result> {
   const errs = validatePolicy(p);
   const first = Object.values(errs)[0];
   if (first) return bad(first);
+  if (isLive()) { const r = await liveSavePolicy(p); return r.ok ? okay(undefined) : bad(r.error); }
   workforceStore.mutate((d) => { d.wage.policy = { ...p, eligibleTypes: [...p.eligibleTypes] }; });
   return okay(undefined);
 }
 
-/** A person asks to draw `amount`. It waits in the inbox as pending. */
-export function submitWageRequest(employeeId: string, amount: number, note?: string): Result<string> {
+/**
+ * A person asks to draw `amount`. It waits in the inbox as pending.
+ *
+ * In live mode the amount is checked by the SERVER against its own arithmetic — the browser's slider is built from the
+ * server's standing, so the two normally agree, and when they do not it is the server's figure that stands and its
+ * sentence that is shown.
+ */
+export async function submitWageRequest(employeeId: string, amount: number, note?: string): Promise<Result<string>> {
+  if (isLive()) { const r = await liveSubmitRequest(employeeId, amount, note); return r.ok ? okay(r.id) : bad(r.error); }
   const data = workforceStore.get();
   const s = wageStanding(getDb(), data.wage.policy, data.wage.requests, employeeId, TODAY);
   if (!s) return bad('This person was not found.');
@@ -239,13 +260,17 @@ export function submitWageRequest(employeeId: string, amount: number, note?: str
   });
   return okay(id);
 }
-export function cancelWageRequest(id: string): Result {
+
+export async function cancelWageRequest(id: string): Promise<Result> {
+  if (isLive()) { const r = await liveCancelRequest(id); return r.ok ? okay(undefined) : bad(r.error); }
   let done = false;
   workforceStore.mutate((d) => { const r = d.wage.requests.find((x) => x.id === id); if (r?.status === 'pending') { r.status = 'cancelled'; r.decidedBy = 'The employee'; r.decidedOn = TODAY; done = true; } });
   return done ? okay(undefined) : bad('Only a waiting request can be cancelled.');
 }
-export function declineWageRequest(id: string, reason: string): Result {
+
+export async function declineWageRequest(id: string, reason: string): Promise<Result> {
   if (reason.trim().length < 8) return bad('Give the person a reason, in a few words.');
+  if (isLive()) { const r = await liveDeclineRequest(id, reason); return r.ok ? okay(undefined) : bad(r.error); }
   let done = false;
   workforceStore.mutate((d) => {
     const r = d.wage.requests.find((x) => x.id === id);
@@ -254,12 +279,16 @@ export function declineWageRequest(id: string, reason: string): Result {
   });
   return done ? okay(undefined) : bad('Only a waiting request can be declined.');
 }
+
 /**
- * Approve a waiting request. The engine runs again here, on the data as it is now, so a request can never be approved
- * for more than is available or for someone who is no longer eligible. Approving adds an advance to the core loans;
- * the next payroll recovers it in one deduction.
+ * Approve a waiting request. The arithmetic runs again at this moment — in sample mode here, in live mode on the
+ * server — so a request can never be approved for more than is available or for someone who is no longer eligible.
+ * Approving adds an advance to the core loans; the next payroll recovers it in one deduction.
+ *
+ * Answers with the id of the advance that was created.
  */
-export function approveWageRequest(id: string, remark?: string): Result<string> {
+export async function approveWageRequest(id: string, remark?: string): Promise<Result<string>> {
+  if (isLive()) { const r = await liveApproveRequest(id, remark); return r.ok ? okay(r.loanId ?? '') : bad(r.error); }
   const data = workforceStore.get();
   const r = data.wage.requests.find((x) => x.id === id);
   if (!r || r.status !== 'pending') return bad('Only a waiting request can be approved.');
