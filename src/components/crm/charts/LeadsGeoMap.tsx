@@ -228,7 +228,12 @@ interface SearchHit {
 // InfoWindow body for a lead pin — name, place, status pill, score
 // breakdown and a link into the lead.
 function leadPopupHtml(lead: LeadGeoPoint, place: string, color: string, byIndustry = false, industries?: readonly IndustryDef[]): string {
-  const name = [lead.first_name, lead.last_name].filter(Boolean).join(' ') || lead.company || 'Lead';
+  const person = [lead.first_name, lead.last_name].filter(Boolean).join(' ').trim();
+  const company = (lead.company ?? '').trim();
+  // Spark & Ray (map coloured by industry): the CUSTOMER is the company, so the popup is titled by the
+  // company with the contact person as a second line. Other tenants keep the person as the title.
+  const name = byIndustry ? (company || person || 'Lead') : (person || company || 'Lead');
+  const subName = byIndustry && company && person ? person : '';
   const status = (lead.status ?? 'new').toLowerCase();
   let extra = `<span style="display:inline-block;margin-top:6px;padding:1px 8px;border-radius:999px;background:${color}1f;color:${color};font-size:11px;font-weight:600">${escapeHtml(status)}</span>`;
   if (byIndustry) {
@@ -247,7 +252,7 @@ function leadPopupHtml(lead: LeadGeoPoint, place: string, color: string, byIndus
       + `</div>`;
   }
   extra += `<div style="margin-top:8px"><a href="/dashboard/crm/leads/${encodeURIComponent(lead.id)}" style="color:#0066FF;font-weight:600;font-size:12px;text-decoration:none">Open lead →</a></div>`;
-  return infoHtml(name, [place], extra);
+  return infoHtml(name, subName ? [subName, place] : [place], extra);
 }
 
 export default function LeadsGeoMap({ leads, height = 620, colorBy = 'status' }: { leads: LeadGeoPoint[]; height?: number; colorBy?: 'status' | 'industry' }) {
@@ -385,7 +390,10 @@ export default function LeadsGeoMap({ leads, height = 620, colorBy = 'status' }:
       const place = [lead.city, lead.state].filter(Boolean).join(', ') || 'Pinned location';
       const marker = new maps.Marker({
         map, position: { lat: lead.latitude, lng: lead.longitude },
-        title: [lead.first_name, lead.last_name].filter(Boolean).join(' ') || 'Lead',
+        // Spark: hover shows the company (the customer); other tenants show the person.
+        title: byIndustry
+          ? ((lead.company ?? '').trim() || [lead.first_name, lead.last_name].filter(Boolean).join(' ') || 'Lead')
+          : ([lead.first_name, lead.last_name].filter(Boolean).join(' ') || 'Lead'),
         icon: circleSymbol(maps, color, 6, MAP_COLORS[theme].stroke),
       });
       marker.addListener('click', () => {

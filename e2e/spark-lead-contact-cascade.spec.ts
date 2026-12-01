@@ -44,7 +44,12 @@ const companyBox = (page: Page) => page.locator('#lead-field-company');
 async function pickPerson(page: Page) {
   const search = page.getByPlaceholder('Start typing a contact name…').first();
   await typeUntilOption(page, search, 'Sharma', /R\. Sharma/);
-  await page.getByRole('option', { name: /R\. Sharma/ }).first().click();
+  // The option shows the company + designation (not just name/phone) so same-named people at different
+  // companies are told apart.
+  const option = page.getByRole('option', { name: /R\. Sharma/ }).first();
+  await expect(option).toContainText('NTPC Limited'); // company
+  await expect(option).toContainText('Sr. Manager');  // designation
+  await option.click();
 }
 
 test.describe('Spark lead form: linking a contact brings their company + industry', () => {

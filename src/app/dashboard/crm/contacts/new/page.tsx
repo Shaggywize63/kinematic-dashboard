@@ -17,6 +17,7 @@ import { industryOptions, useIndustries } from '../../../../../lib/industries';
 import { duplicateAccount } from '../../../../../lib/accountDuplicate';
 import { isB2bClientActive } from '../../../../../lib/b2bClient';
 import { AccountPicker } from '../../../../../components/crm/spark/DealItemsEditor';
+import { friendlyContactError } from '../../../../../lib/contactErrors';
 
 type Form = {
   first_name: string; last_name: string; email: string; phone: string; title: string;
@@ -174,7 +175,7 @@ export default function NewContactPage() {
       const r = await crmContacts.create(payload);
       toast.success('Contact created');
       router.push(lockedAccount ? `/dashboard/crm/accounts/${lockedAccount.id}` : `/dashboard/crm/contacts/${r.data.id}`);
-    } catch (err: any) { toast.error(err.message || 'Create failed'); setBusy(false); }
+    } catch (err: any) { toast.error(friendlyContactError(err?.message), { duration: 6000 }); setBusy(false); }
   };
 
   // `text()` builds a labelled <input>. When `opts.phone` is true the input

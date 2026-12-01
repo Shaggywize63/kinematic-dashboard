@@ -64,10 +64,20 @@ export function DealItemsEditor({ lines, onChange, products, narrow }: {
   const pick = (key: string, productId: string) => {
     const prod = arr<Product>(products).find((x) => x.id === productId);
     if (!prod) { patch(key, { product_id: '' }); return; }
+    // A product's manufacturer is the free-text `make` (make_id / make_name are the legacy master-list
+    // links). Carry whichever the product has into the line: resolve the free-text make against the master
+    // list so reporting-by-make still links when a matching Make exists, and ALWAYS keep the make text so
+    // the deal line shows the product's make instead of "None".
+    // A product's manufacturer is the free-text `make` (make_id / make_name are the legacy master links).
+    // Resolve it against the master Makes list by name so the line's Make dropdown shows it whenever the
+    // manufacturer is a registered Make. When it isn't registered, the line's make_id stays as the rep's
+    // choice here, and the server still snapshots the product's make onto the saved line (see
+    // dealLineMakeBrand.resolveLineCustomFields) so the deal reflects the product's make either way.
+    const makeTxt = (prod.make ?? '').trim() || (prod.make_name ?? '').trim();
+    const resolvedMakeId = prod.make_id || (makeTxt ? makes.find((m) => (m.name ?? '').trim().toLowerCase() === makeTxt.toLowerCase())?.id : '') || '';
     patch(key, {
       product_id: prod.id, name: prod.name, unit_price: String(Number(prod.price) || 0),
-      // Make and brand come from the product when it has them; otherwise whatever the rep chose stays.
-      ...(prod.make_id ? { make_id: prod.make_id, make_name: prod.make_name ?? '' } : {}),
+      ...(resolvedMakeId ? { make_id: resolvedMakeId, make_name: makes.find((m) => m.id === resolvedMakeId)?.name ?? makeTxt } : {}),
       ...(prod.brand_id ? { brand_id: prod.brand_id, brand_name: prod.brand_name ?? '' } : {}),
     });
   };

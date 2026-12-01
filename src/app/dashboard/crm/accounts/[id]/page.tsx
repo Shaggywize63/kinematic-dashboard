@@ -260,10 +260,15 @@ export default function AccountDetailPage() {
     leadCount: leads.length,
     plantCount: sites.length,
     contactCount: contacts.length,
-    leadsMissingPlant: leads.filter((l) => !(l.site_name || '').trim()).length,
+    // A lead's plant is its linked site (site_id) — the same field the tree groups by. The account's
+    // leads list carries site_id but not the resolved site_name, so test site_id, not site_name, or a
+    // lead that HAS a plant reads as "missing plant".
+    leadsMissingPlant: leads.filter((l) => !(l.site_id || (l.site_name || '').trim())).length,
     leadsMissingDepartment: leads.filter((l) => !(l.department || '').trim()).length,
     leadsMissingRequirement: leads.filter((l) => !(l.requirement || '').trim()).length,
-    leadsMissingContact: leads.filter((l) => !(l.primary_contact?.name || '').trim()).length,
+    // The nodal contact is stamped as contact_name on the account's leads list (primary_contact is only
+    // on the single-lead GET), so read that — otherwise every lead reads as "missing contact".
+    leadsMissingContact: leads.filter((l) => !((l.contact_name || '').trim() || (l.primary_contact?.name || '').trim())).length,
   });
 
   // One lead row on the account's Leads card. For Spark the sub-line reads the

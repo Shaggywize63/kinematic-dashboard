@@ -10,7 +10,7 @@ import { FAKE_MAPS } from './fakeMaps';
  */
 
 const GEO = [
-  { id: 'g1', first_name: null, last_name: 'Bhosari Forge', city: 'Pune', state: 'Maharashtra', status: 'new', latitude: 18.6298, longitude: 73.8475, industry: 'Manufacturing', company: 'Bhosari Forge' },
+  { id: 'g1', first_name: 'Subhamoy', last_name: 'Banerjee', city: 'Pune', state: 'Maharashtra', status: 'new', latitude: 18.6298, longitude: 73.8475, industry: 'Manufacturing', company: 'Bhosari Forge' },
   { id: 'g2', first_name: null, last_name: 'Chakan Auto', city: 'Pune', state: 'Maharashtra', status: 'working', latitude: 18.7603, longitude: 73.8629, industry: 'automotive', company: 'Chakan Auto' },
   { id: 'g3', first_name: null, last_name: 'Cure Labs', city: 'Mumbai', state: 'Maharashtra', status: 'qualified', latitude: 19.076, longitude: 72.8777, industry: 'Pharma & Healthcare', company: 'Cure Labs' },
   { id: 'g4', first_name: null, last_name: 'Loom Works', city: 'Surat', state: 'Gujarat', status: 'new', latitude: 21.1702, longitude: 72.8311, industry: 'Textiles', company: 'Loom Works' },
@@ -43,6 +43,7 @@ async function setup(page: Page, seen: string[]) {
 }
 
 const markers = (page: Page) => page.evaluate(() => (window as any).__gm.markers.filter((m: any) => !m.removed).map((m: any) => ({ lat: m.o.position.lat, lng: m.o.position.lng, fill: m.o.icon.fillColor })));
+const markerTitles = (page: Page) => page.evaluate(() => (window as any).__gm.markers.filter((m: any) => !m.removed).map((m: any) => m.o.title));
 
 test.describe('Dashboard leads map (Spark & Ray)', () => {
   test('pins sit at each lead\'s coordinates, coloured by industry, with a legend', async ({ page }) => {
@@ -67,6 +68,17 @@ test.describe('Dashboard leads map (Spark & Ray)', () => {
     await expect(legend).toContainText('No industry');
     // Unfiltered request carries no industry param.
     expect(new URL(seen[0]).searchParams.has('industry')).toBe(false);
+  });
+
+  test('Spark: a pin is titled by the company (the customer), not the contact person', async ({ page }) => {
+    await scopeToSpark(page);
+    await setup(page, []);
+    await page.goto('/dashboard/crm/dashboard');
+    await expect.poll(async () => (await markers(page)).length, { timeout: 30_000 }).toBe(5);
+    const titles = await markerTitles(page);
+    // g1's contact person is "Subhamoy Banerjee" but its company is "Bhosari Forge": the pin shows the company.
+    expect(titles).toContain('Bhosari Forge');
+    expect(titles).not.toContain('Subhamoy Banerjee');
   });
 
   test('the Industry filter lists all + the seven + No industry and sends ?industry=', async ({ page }) => {
