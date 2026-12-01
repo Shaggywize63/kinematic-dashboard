@@ -6,7 +6,7 @@ import api, { API_BASE_URL } from '../../../../lib/api';
 import { Modal, input, primaryBtn, ghostBtn, miniBtn, codeStyle, th, td } from './ui';
 import {
   AlertTriangle, Building2, Check, CheckCircle2, Copy, EyeOff, Inbox, KeyRound, ListChecks, Package, Plug, Plus, RefreshCw,
-  Send, Settings2, ShoppingCart, Upload, XCircle,
+  Send, Settings2, ShoppingCart, Upload, XCircle, Download,
 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -20,6 +20,8 @@ interface Health {
   ready: boolean;
   checks: HealthCheck[];
   agent_version: string | null;
+  latest_agent_version?: string;
+  agent_update_available?: boolean;
   last_seen_at: string | null;
   profile: { companies: string[]; current_company: string | null; party_count: number | null } | null;
   master_counts: Record<string, Record<string, number>>;
@@ -68,7 +70,16 @@ const ICON = {
   warn: { icon: AlertTriangle, color: 'var(--warn)' },
   fail: { icon: XCircle, color: 'var(--red)' },
 } as const;
-const DOWNLOAD_URL = `${API_BASE_URL}/api/v1/integrations/tally/agent/download`;
+export const DOWNLOAD_URL = `${API_BASE_URL}/api/v1/integrations/tally/agent/download`;
+
+/** "Download connector" as a button-styled link (a real link, so it also works from the Tally PC's browser). */
+export function DownloadConnectorButton({ label = 'Download connector', primary }: { label?: string; primary?: boolean }) {
+  return (
+    <a href={DOWNLOAD_URL} style={{ ...(primary ? primaryBtn : ghostBtn), ...iconBtn, textDecoration: 'none' }}>
+      <InlineIcon icon={Download} size={14} />{label}
+    </a>
+  );
+}
 
 // ── Pairing ─────────────────────────────────────────────────────────────────
 export function PairingPanel({ integrationId, autoGenerate }: { integrationId: string; autoGenerate?: boolean }) {
@@ -243,7 +254,18 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
                 {health.agent_last_error_at && ` (${new Date(health.agent_last_error_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })})`}
               </div>
             )}
-            {health.agent_version && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 8 }}>Connector v{health.agent_version}</div>}
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                {health.agent_version ? <>Connector on the Tally PC: <strong style={{ color: 'var(--text)' }}>v{health.agent_version}</strong></> : 'No connector has reported yet'}
+                {health.latest_agent_version && <> · latest v{health.latest_agent_version}</>}
+              </span>
+              <DownloadConnectorButton label={health.agent_update_available ? `Download v${health.latest_agent_version} (update)` : 'Download connector'} primary={!!health.agent_update_available} />
+            </div>
+            {health.agent_update_available && (
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
+                Update needed for newer features such as Pull order status. On the Tally PC: download, double-click, and enter the pairing code from Connect / re-connect a Tally PC below. Settings are kept.
+              </div>
+            )}
           </section>
 
           {companyCheck && companyCheck.status === 'fail' && (health.profile?.companies?.length ?? 0) > 0 && (
