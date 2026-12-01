@@ -27,6 +27,7 @@ export const ROUTE_ICONS: ReadonlyArray<readonly [string, NavIconName]> = [
   ['/dashboard/crm/email-templates', 'fileText'],
   ['/dashboard/crm/help', 'help'],
   ['/dashboard/crm/home', 'home'],
+  ['/dashboard/crm/incentives', 'rupee'],
   ['/dashboard/crm/leads', 'users'],
   ['/dashboard/crm/leads/analytics', 'lineChart'],
   ['/dashboard/crm/market-intelligence', 'trending'],
