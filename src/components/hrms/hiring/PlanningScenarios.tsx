@@ -53,7 +53,7 @@ export default function PlanningScenarios({ db, st }: { db: HrmsDb; st: HiringSt
                   <span style={{ color: T.dim }}>Cost, {short(months[8]!)} to {short(FY_END)}</span><b style={{ textAlign: 'right', fontFamily: T.mono }}>{inrShort(r.costToEnd)}</b>
                   <span style={{ color: T.dim }}>Whole year</span><b style={{ textAlign: 'right', fontFamily: T.mono }}>{inrShort(r.fyTotal)}</b>
                 </div>
-                <Row><Button size="sm" onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</Button>{!s.builtIn && <Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => { if (report(deleteScenario(s.id), 'Scenario deleted.')) { if (aId === s.id) setA(ids[0]!); if (bId === s.id) setB(ids[1] ?? ids[0]!); } }}>Delete</Button>}</Row>
+                <Row><Button size="sm" onClick={() => setEditing(s)} aria-label={`Edit ${s.name}`}>Edit</Button>{!s.builtIn && <Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={async () => { if (await report(deleteScenario(s.id), 'Scenario deleted.')) { if (aId === s.id) setA(ids[0]!); if (bId === s.id) setB(ids[1] ?? ids[0]!); } }}>Delete</Button>}</Row>
               </div>
             </Card>
           );

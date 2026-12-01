@@ -139,7 +139,7 @@ function GoalModal({ employeeId, initial, onClose }: { employeeId: string; initi
   return (
     <Modal title={initial ? 'Edit goal' : 'Add goal'} width={820} onClose={onClose}
       footer={<>
-        {initial && <Button variant="danger" onClick={() => { if (report(deleteGoal(initial.id), 'Goal deleted.')) onClose(); }} style={{ marginRight: 'auto' }}>Delete goal</Button>}
+        {initial && <Button variant="danger" onClick={async () => { if (await report(deleteGoal(initial.id), 'Goal deleted.')) onClose(); }} style={{ marginRight: 'auto' }}>Delete goal</Button>}
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" disabled={problems.length > 0} title={problems[0]} onClick={() => { const r = saveGoal(build()); if (r.ok) { toast.success('Goal saved.'); onClose(); } else setErr(r.error); }}>Save goal</Button>
       </>}>

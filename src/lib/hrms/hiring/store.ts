@@ -2,8 +2,23 @@
 // The Talent area store and every action that changes it. Pages read `hiringStore.use()` and call these functions only.
 // Each action re-checks its rules (stage moves, approved headcount, review locking, minimum group sizes) so the UI cannot
 // bypass them. Converting a candidate also writes to the core database, through the same lifecycle action the Lifecycle page uses.
+//
+// In live mode the RECRUITMENT slice (phase 13, live/recruitmentSource.ts) — the openings and the candidates — comes
+// from, and is saved to, the server; workforce planning and performance stay in this browser-local store. The
+// recruitment actions never call mutate in live mode, so the local copies are ignored there and the live data is never
+// written to browser storage. They return a promise so the screens can await the server; sample mode resolves at once,
+// and the checks that need no server run first in both modes with the same words.
 
-import { createAreaStore } from '../areaStore';
+import { useMemo } from 'react';
+import { createAreaStore, type AreaStore } from '../areaStore';
+import { isLive, settle } from '../live/store';
+import {
+  getLiveRecruitment, liveAddCandidate, liveAddScorecard, liveConvertCandidate, liveDecideOffer, liveDecideOpening,
+  liveDeleteOpening, liveExtendOffer, liveHoldOpening, liveMoveCandidate, liveRemoveScorecard, liveResumeOpening,
+  liveSaveOffer, liveSaveOpening, liveSetCandidateNotes, liveSubmitOpening, useLiveRecruitmentSnapshot,
+} from './live/recruitmentSource';
+import { useLiveSource } from '../rewards/live/assetsSource';
+import type { PlanRoom } from './live/recruitmentWire';
 import { getDb } from '../db';
 import { ACTOR, updateEmployee } from '../actions';
 import { startOnboarding } from '../lifecycleActions';
@@ -17,18 +32,62 @@ import { makeHiringSeed } from './seed';
 import type {
   Candidate, CompetencyRating, Goal, HiringState, Id, ISODate, Month, Offer, Opening, PlanLine, RejectCode, Review, ReviewForm, Role, Scenario, Source, Stage,
 } from './types';
-import { FY_END, headcountOn, headcountRoom, isLive, seatsLeft, validateOffer, validateOpening, validateScenario, validateScorecard, canMove, type RoomCheck } from './engines';
+import { FY_END, headcountOn, headcountRoom, isLive as isOpeningLive, planAt, seatsLeft, validateOffer, validateOpening, validateScenario, validateScorecard, canMove, type RoomCheck } from './engines';
 import {
   applyDraft, applyMove, applyProgress, submitReviewForm, validateFeedbackRequest, validateGoal,
 } from './perfEngines';
 import { PERF_COMPETENCIES } from './types';
 
-export const hiringStore = createAreaStore<HiringState>('hiring', 1, makeHiringSeed);
+const baseHiringStore = createAreaStore<HiringState>('hiring', 1, makeHiringSeed);
+
+/** In live mode the openings and candidates are the server's; everything else stays this browser's. */
+const mergeLive = (base: HiringState, openings: HiringState['openings'], candidates: HiringState['candidates']): HiringState =>
+  ({ ...base, openings, candidates });
+
+function useHiringState(): HiringState | null {
+  const base = baseHiringStore.use();
+  const source = useLiveSource();
+  const { openings, candidates } = useLiveRecruitmentSnapshot();
+  return useMemo(
+    () => (base && source === 'live' ? mergeLive(base, openings, candidates) : base),
+    [base, source, openings, candidates],
+  );
+}
+
+export const hiringStore: AreaStore<HiringState> = {
+  name: 'hiring',
+  get: () => {
+    if (!isLive()) return baseHiringStore.get();
+    const r = getLiveRecruitment();
+    return mergeLive(baseHiringStore.get(), r.openings, r.candidates);
+  },
+  mutate: (fn) => baseHiringStore.mutate(fn),
+  reset: () => baseHiringStore.reset(),
+  use: useHiringState,
+};
 
 export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string };
 const ok = <T,>(value: T): Result<T> => ({ ok: true, value });
 const fail = (error: string): Result<never> => ({ ok: false, error });
 const today = (): ISODate => PREVIEW_TODAY;
+
+/**
+ * The plan figure that travels with any call which can take an opening live.
+ *
+ * The server counts the people already there and the seats other live openings hold, but the workforce PLAN is still
+ * this browser's (planning is a later phase), so the two numbers it cannot know are sent with the request. Built from
+ * the same plan lines and names the sample-mode check reads, so both modes answer from one source.
+ */
+function planRoomFor(state: HiringState, db: HrmsDb, o: Pick<Opening, 'departmentId' | 'locationId'>): PlanRoom {
+  const f = { departmentId: o.departmentId, locationId: o.locationId };
+  return {
+    hasLine: state.plan.lines.some((l) => l.departmentId === o.departmentId && l.locationId === o.locationId),
+    approved: planAt(state.plan, f, FY_END),
+    departmentName: db.departments.find((d) => d.id === o.departmentId)?.name ?? 'this department',
+    locationName: db.locations.find((l) => l.id === o.locationId)?.name ?? 'this location',
+    fyEndLabel: fmtMonth(FY_END),
+  };
+}
 
 // ═════════════════════════════ helpers for the screens ═════════════════════════════
 /** The approved-headcount check for one opening, with the names filled in. */
@@ -49,7 +108,7 @@ export interface OpeningInput {
   id?: Id; title: string; departmentId: Id; locationId: Id; designationId: Id; headcount: number; bandMin: number; bandMax: number; hiringManagerId: Id;
 }
 
-export function saveOpening(input: OpeningInput): Result<Id> {
+export async function saveOpening(input: OpeningInput): Promise<Result<Id>> {
   const state = hiringStore.get();
   const db = getDb();
   const existing = input.id ? state.openings.find((o) => o.id === input.id) : undefined;
@@ -57,12 +116,19 @@ export function saveOpening(input: OpeningInput): Result<Id> {
   if (existing?.status === 'filled') return fail('A filled opening cannot be edited.');
   const errs = validateOpening({ ...input, filled: existing?.filled ?? 0 }).errors;
   if (errs.length) return fail(errs[0]!);
+  if (isLive()) {
+    const r = await liveSaveOpening(
+      { ...pick(input), ...(input.id ? { id: input.id } : {}) },
+      planRoomFor(state, db, input),
+    );
+    return r.ok ? ok(r.id) : fail(r.error);
+  }
   const id = existing?.id ?? uid('open');
   const next: Opening = existing
     ? { ...existing, ...pick(input) }
     : { id, ...pick(input), filled: 0, status: 'draft', createdOn: today(), approvals: [] };
   // A live opening cannot grow past what the plan approves.
-  if (existing && isLive(existing)) {
+  if (existing && isOpeningLive(existing)) {
     const room = openingRoom(state, db, next);
     if (!room.ok) return fail(room.message);
   }
@@ -74,22 +140,24 @@ export function saveOpening(input: OpeningInput): Result<Id> {
 }
 const pick = (i: OpeningInput) => ({ title: i.title.trim(), departmentId: i.departmentId, locationId: i.locationId, designationId: i.designationId, headcount: i.headcount, bandMin: i.bandMin, bandMax: i.bandMax, hiringManagerId: i.hiringManagerId });
 
-export function deleteOpening(id: Id): Result {
+export async function deleteOpening(id: Id): Promise<Result> {
   const s = hiringStore.get();
   const o = s.openings.find((x) => x.id === id);
   if (!o) return fail('That opening no longer exists.');
   if (o.status !== 'draft') return fail('Only a draft can be deleted. Put a live opening on hold instead.');
   if (s.candidates.some((c) => c.openingId === id)) return fail('This opening has candidates, so it cannot be deleted.');
+  if (isLive()) { const r = await liveDeleteOpening(id); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => { d.openings = d.openings.filter((x) => x.id !== id); });
   return ok(undefined);
 }
 
-export function submitOpening(id: Id, note?: string): Result {
+export async function submitOpening(id: Id, note?: string): Promise<Result> {
   const o = hiringStore.get().openings.find((x) => x.id === id);
   if (!o) return fail('That opening no longer exists.');
   if (o.status !== 'draft') return fail('Only a draft can be sent for approval.');
   const errs = validateOpening(o).errors;
   if (errs.length) return fail(errs[0]!);
+  if (isLive()) { const r = await liveSubmitOpening(id, note?.trim() || undefined); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     const x = d.openings.find((y) => y.id === id)!;
     x.status = 'pending_approval';
@@ -99,16 +167,21 @@ export function submitOpening(id: Id, note?: string): Result {
 }
 
 /** HR approves or rejects. Approving goes live, and is refused when the plan does not approve that many seats. */
-export function decideOpening(id: Id, decision: 'approve' | 'reject', note: string): Result {
+export async function decideOpening(id: Id, decision: 'approve' | 'reject', note: string): Promise<Result> {
   const state = hiringStore.get();
   const o = state.openings.find((x) => x.id === id);
   if (!o) return fail('That opening no longer exists.');
   if (o.status !== 'pending_approval') return fail('This opening is not waiting for approval.');
   if (decision === 'reject') {
     if (note.trim().length < 5) return fail('Say why you are rejecting it, in a few words. The hiring manager will see this.');
-  } else {
+  } else if (!isLive()) {
+    // In live mode the server runs this check with the plan figures sent below, so it is not run twice.
     const room = openingRoom(state, getDb(), o);
     if (!room.ok) return fail(`Cannot go live. ${room.message}`);
+  }
+  if (isLive()) {
+    const r = await liveDecideOpening(id, decision, note, planRoomFor(state, getDb(), o));
+    return r.ok ? ok(undefined) : fail(r.error);
   }
   hiringStore.mutate((d) => {
     const x = d.openings.find((y) => y.id === id)!;
@@ -119,11 +192,12 @@ export function decideOpening(id: Id, decision: 'approve' | 'reject', note: stri
   return ok(undefined);
 }
 
-export function holdOpening(id: Id, reason: string): Result {
+export async function holdOpening(id: Id, reason: string): Promise<Result> {
   const o = hiringStore.get().openings.find((x) => x.id === id);
   if (!o) return fail('That opening no longer exists.');
   if (o.status !== 'open') return fail('Only an open opening can be put on hold.');
   if (reason.trim().length < 5) return fail('Give a reason for the hold, in a few words.');
+  if (isLive()) { const r = await liveHoldOpening(id, reason); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     const x = d.openings.find((y) => y.id === id)!;
     x.status = 'on_hold'; x.holdReason = reason.trim();
@@ -131,11 +205,16 @@ export function holdOpening(id: Id, reason: string): Result {
   });
   return ok(undefined);
 }
-export function resumeOpening(id: Id): Result {
+export async function resumeOpening(id: Id): Promise<Result> {
   const state = hiringStore.get();
   const o = state.openings.find((x) => x.id === id);
   if (!o) return fail('That opening no longer exists.');
   if (o.status !== 'on_hold') return fail('This opening is not on hold.');
+  if (isLive()) {
+    // The server runs the room check with the plan figures sent here.
+    const r = await liveResumeOpening(id, planRoomFor(state, getDb(), o));
+    return r.ok ? ok(undefined) : fail(r.error);
+  }
   const room = openingRoom(state, getDb(), o);
   if (!room.ok) return fail(`Cannot resume. ${room.message}`);
   hiringStore.mutate((d) => {
@@ -149,7 +228,7 @@ export function resumeOpening(id: Id): Result {
 // ═════════════════════════════ candidates ═════════════════════════════
 export interface CandidateInput { openingId: Id; name: string; email: string; mobile: string; source: Source; experienceYears: number; expectedCtc: number; noticeDays: number }
 
-export function addCandidate(i: CandidateInput): Result<Id> {
+export async function addCandidate(i: CandidateInput): Promise<Result<Id>> {
   const state = hiringStore.get();
   const o = state.openings.find((x) => x.id === i.openingId);
   if (!o) return fail('Choose an opening.');
@@ -162,6 +241,10 @@ export function addCandidate(i: CandidateInput): Result<Id> {
   if (!(i.experienceYears >= 0 && i.experienceYears <= 50)) return fail('Experience is 0 to 50 years.');
   if (!(i.expectedCtc > 0)) return fail('Enter the expected annual CTC in rupees.');
   if (!(i.noticeDays >= 0 && i.noticeDays <= 180)) return fail('Notice period is 0 to 180 days.');
+  if (isLive()) {
+    const r = await liveAddCandidate({ ...i, name, email: i.email.trim(), mobile: i.mobile });
+    return r.ok ? ok(r.id) : fail(r.error);
+  }
   const id = uid('cand');
   const c: Candidate = {
     id, openingId: i.openingId, name, email: i.email.trim(), mobile: i.mobile.replace(/[\s-]/g, '').replace(/^\+?91/, ''), source: i.source, appliedOn: today(),
@@ -172,12 +255,13 @@ export function addCandidate(i: CandidateInput): Result<Id> {
   return ok(id);
 }
 
-export function moveCandidate(id: Id, to: Stage, reason?: RejectCode, note?: string): Result {
+export async function moveCandidate(id: Id, to: Stage, reason?: RejectCode, note?: string): Promise<Result> {
   const c = hiringStore.get().candidates.find((x) => x.id === id);
   if (!c) return fail('That candidate no longer exists.');
   const chk = canMove(c, to);
   if (!chk.ok) return fail(chk.reason ?? 'That move is not allowed.');
   if (to === 'rejected' && !reason) return fail('Choose a reason code before rejecting. It keeps the process fair and reviewable.');
+  if (isLive()) { const r = await liveMoveCandidate(id, to, reason, note?.trim() || undefined); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     const x = d.candidates.find((y) => y.id === id)!;
     x.history.push({ from: x.stage, to, on: today(), by: ACTOR, reason: to === 'rejected' ? reason : undefined, note: note?.trim() || undefined });
@@ -187,18 +271,20 @@ export function moveCandidate(id: Id, to: Stage, reason?: RejectCode, note?: str
   return ok(undefined);
 }
 
-export function setCandidateNotes(id: Id, notes: string): Result {
+export async function setCandidateNotes(id: Id, notes: string): Promise<Result> {
   if (!hiringStore.get().candidates.some((x) => x.id === id)) return fail('That candidate no longer exists.');
+  if (isLive()) { const r = await liveSetCandidateNotes(id, notes); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => { d.candidates.find((y) => y.id === id)!.notes = notes; });
   return ok(undefined);
 }
 
-export function addScorecard(candidateId: Id, input: { round: string; interviewerId: Id; ratings: CompetencyRating[]; summary?: string }): Result {
+export async function addScorecard(candidateId: Id, input: { round: string; interviewerId: Id; ratings: CompetencyRating[]; summary?: string }): Promise<Result> {
   const c = hiringStore.get().candidates.find((x) => x.id === candidateId);
   if (!c) return fail('That candidate no longer exists.');
   if (c.convertedEmployeeId) return fail('This person is already an employee.');
   const errs = validateScorecard(input);
   if (errs.length) return fail(errs[0]!);
+  if (isLive()) { const r = await liveAddScorecard(candidateId, input); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     d.candidates.find((y) => y.id === candidateId)!.scorecards.push({
       id: uid('sc'), round: input.round, interviewerId: input.interviewerId, on: today(),
@@ -207,13 +293,14 @@ export function addScorecard(candidateId: Id, input: { round: string; interviewe
   });
   return ok(undefined);
 }
-export function removeScorecard(candidateId: Id, scorecardId: Id): Result {
+export async function removeScorecard(candidateId: Id, scorecardId: Id): Promise<Result> {
+  if (isLive()) { const r = await liveRemoveScorecard(candidateId, scorecardId); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => { const c = d.candidates.find((y) => y.id === candidateId); if (c) c.scorecards = c.scorecards.filter((s) => s.id !== scorecardId); });
   return ok(undefined);
 }
 
 // ── offers ──
-export function saveOffer(candidateId: Id, input: { ctc: number; joiningDate: ISODate; structureId: Id }): Result {
+export async function saveOffer(candidateId: Id, input: { ctc: number; joiningDate: ISODate; structureId: Id }): Promise<Result> {
   const state = hiringStore.get();
   const c = state.candidates.find((x) => x.id === candidateId);
   if (!c) return fail('That candidate no longer exists.');
@@ -222,6 +309,8 @@ export function saveOffer(candidateId: Id, input: { ctc: number; joiningDate: IS
   const o = state.openings.find((x) => x.id === c.openingId);
   const v = validateOffer(input, o, today());
   if (v.errors.length) return fail(v.errors[0]!);
+  // The screen reads the band warnings from validateOffer itself, in both modes, so the server's copy is not needed here.
+  if (isLive()) { const r = await liveSaveOffer(candidateId, input); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     const x = d.candidates.find((y) => y.id === candidateId)!;
     x.offer = { ctc: Math.round(input.ctc), joiningDate: input.joiningDate, structureId: input.structureId, status: 'draft' };
@@ -229,10 +318,11 @@ export function saveOffer(candidateId: Id, input: { ctc: number; joiningDate: IS
   return ok(undefined);
 }
 /** SIMULATION: marks the offer as extended. No letter, e-mail or e-signature is sent by this preview. */
-export function extendOffer(candidateId: Id): Result {
+export async function extendOffer(candidateId: Id): Promise<Result> {
   const c = hiringStore.get().candidates.find((x) => x.id === candidateId);
   if (!c?.offer) return fail('Save the offer first.');
   if (c.offer.status !== 'draft') return fail('This offer is already extended.');
+  if (isLive()) { const r = await liveExtendOffer(candidateId); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     const x = d.candidates.find((y) => y.id === candidateId)!;
     x.offer!.status = 'extended'; x.offer!.extendedOn = today();
@@ -240,9 +330,10 @@ export function extendOffer(candidateId: Id): Result {
   });
   return ok(undefined);
 }
-export function decideOffer(candidateId: Id, decision: 'accepted' | 'declined'): Result {
+export async function decideOffer(candidateId: Id, decision: 'accepted' | 'declined'): Promise<Result> {
   const c = hiringStore.get().candidates.find((x) => x.id === candidateId);
   if (!c?.offer || c.offer.status !== 'extended') return fail('Only an extended offer can be accepted or declined.');
+  if (isLive()) { const r = await liveDecideOffer(candidateId, decision); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => {
     const x = d.candidates.find((y) => y.id === candidateId)!;
     x.offer!.status = decision; x.offer!.decidedOn = today();
@@ -262,7 +353,7 @@ export interface ConvertInput { dob: ISODate; gender: Gender }
  * Accepted offer to employee. Creates the employee (status onboarding) and the joining checklist through startOnboarding, the
  * same call the Lifecycle page's New joiner uses, then sets the salary structure and CTC from the offer and fills one seat.
  */
-export function convertToEmployee(candidateId: Id, input: ConvertInput): Result<{ employeeId: Id; onboardingId: Id }> {
+export async function convertToEmployee(candidateId: Id, input: ConvertInput): Promise<Result<{ employeeId: Id; onboardingId: Id }>> {
   const state = hiringStore.get();
   const db = getDb();
   const c = state.candidates.find((x) => x.id === candidateId);
@@ -286,6 +377,16 @@ export function convertToEmployee(candidateId: Id, input: ConvertInput): Result<
       probationMonths: 6, noticeDays: 30, annualCtc: c.offer.ctc,
     });
     updateEmployee(employee.id, { structureId: c.offer.structureId, annualCtc: c.offer.ctc });
+    if (isLive()) {
+      // The employee has to REACH the server before the hire can point at it: the candidate's
+      // converted_employee_id is a foreign key, so a conversion sent while the employee is still
+      // in flight would be refused by the database. settle() waits for that write to land.
+      const synced = await settle();
+      if (!synced) return fail('The new employee could not be saved to the server, so the hire was not recorded. Try again.');
+      const r = await liveConvertCandidate(candidateId, employee.id, input.dob, input.gender);
+      if (!r.ok) return fail(r.error);
+      return ok({ employeeId: employee.id, onboardingId: onboarding.id });
+    }
     hiringStore.mutate((d) => {
       d.candidates.find((y) => y.id === candidateId)!.convertedEmployeeId = employee.id;
       const x = d.openings.find((y) => y.id === o.id)!;

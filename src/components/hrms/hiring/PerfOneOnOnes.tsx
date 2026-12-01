@@ -87,7 +87,7 @@ function Thread({ db, t }: { db: HrmsDb; t: OneThread }) {
               <Row>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: T.text }}><input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> Private (only I can read it)</label>
                 <div style={{ flex: 1 }} />
-                <Button size="sm" variant="primary" disabled={!text.trim()} onClick={() => { if (report(addNote(t.id, author, text, priv), priv ? 'Private note saved.' : 'Note saved.')) { setText(''); setPriv(false); } }}>Add note</Button>
+                <Button size="sm" variant="primary" disabled={!text.trim()} onClick={async () => { if (await report(addNote(t.id, author, text, priv), priv ? 'Private note saved.' : 'Note saved.')) { setText(''); setPriv(false); } }}>Add note</Button>
               </Row>
             </div>
           ) : <div style={{ ...subtle, margin: '6px 0 10px' }}>HR reads shared notes but does not write in a 1:1.</div>}
@@ -120,7 +120,7 @@ function Thread({ db, t }: { db: HrmsDb; t: OneThread }) {
               <Input aria-label="New action item" placeholder="What needs to happen" value={action.text} onChange={(e) => setAction({ ...action, text: e.target.value })} style={{ flex: '1 1 220px', width: 'auto' }} />
               <div style={{ width: 120 }}><Select aria-label="Owner" value={action.owner} onChange={(e) => setAction({ ...action, owner: e.target.value as 'manager' | 'report' })}><option value="report">{rep.split(' ')[0]}</option><option value="manager">{mgr.split(' ')[0]}</option></Select></div>
               <Input aria-label="Due date" type="date" value={action.due} min={PREVIEW_TODAY} onChange={(e) => setAction({ ...action, due: e.target.value })} style={{ width: 160 }} />
-              <Button size="sm" disabled={!action.text.trim()} onClick={() => { if (report(addActionItem(t.id, { text: action.text, owner: action.owner, due: action.due }), 'Action added.')) setAction({ text: '', owner: 'report', due: '' }); }}>Add action</Button>
+              <Button size="sm" disabled={!action.text.trim()} onClick={async () => { if (await report(addActionItem(t.id, { text: action.text, owner: action.owner, due: action.due }), 'Action added.')) setAction({ text: '', owner: 'report', due: '' }); }}>Add action</Button>
             </Row>
           )}
         </div>

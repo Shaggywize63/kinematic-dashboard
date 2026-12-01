@@ -61,7 +61,7 @@ export default function CandidateModal({ db, st, id, onClose }: { db: HrmsDb; st
         {c.stage !== 'rejected' && <OfferBuilder db={db} st={st} c={c} />}
         <History c={c} />
       </div>
-      {rejecting && <RejectDialog name={c.name} onClose={() => setRejecting(false)} onConfirm={(code, note) => { const ok = report(moveCandidate(c.id, 'rejected', code, note), `${c.name} moved to Rejected.`); if (ok) setRejecting(false); }} />}
+      {rejecting && <RejectDialog name={c.name} onClose={() => setRejecting(false)} onConfirm={async (code, note) => { const ok = await report(moveCandidate(c.id, 'rejected', code, note), `${c.name} moved to Rejected.`); if (ok) setRejecting(false); }} />}
     </Modal>
   );
 }
@@ -94,7 +94,7 @@ function StageControls({ c, onReject }: { c: Candidate; onReject: () => void }) 
         <span style={{ fontSize: 12.5, color: T.dim, marginRight: 4 }}>Move to</span>
         {checks.map(({ s, chk }) => (
           <Button key={`${s}-${s === c.stage}`} size="sm" variant={s === c.stage ? 'primary' : 'secondary'} disabled={!chk.ok} aria-pressed={s === c.stage} title={chk.reason}
-            onClick={() => { if (s === 'rejected') onReject(); else report(moveCandidate(c.id, s), `${c.name} moved to ${STAGE_LABEL[s]}.`); }}>
+            onClick={() => { if (s === 'rejected') onReject(); else void report(moveCandidate(c.id, s), `${c.name} moved to ${STAGE_LABEL[s]}.`); }}>
             {s === 'rejected' && c.stage === 'rejected' ? 'Rejected' : STAGE_LABEL[s]}
           </Button>
         ))}
@@ -110,7 +110,7 @@ function Notes({ c }: { c: Candidate }) {
   return (
     <Field label="Recruiter notes" htmlFor="cand-notes" hint="Work-related notes only. Do not record age, marital status, religion, caste, health or family plans.">
       <Textarea id="cand-notes" rows={2} value={text} onChange={(e) => setText(e.target.value)} disabled={!!c.convertedEmployeeId} />
-      <div><Button size="sm" disabled={!dirty} onClick={() => report(setCandidateNotes(c.id, text), 'Notes saved.')}>Save notes</Button></div>
+      <div><Button size="sm" disabled={!dirty} onClick={() => void report(setCandidateNotes(c.id, text), 'Notes saved.')}>Save notes</Button></div>
     </Field>
   );
 }
@@ -168,7 +168,7 @@ function Scorecards({ db, c, locked }: { db: HrmsDb; c: Candidate; locked: boole
           <div key={s.id} style={{ borderTop: `1px solid ${T.border}`, paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
             <Row style={{ justifyContent: 'space-between' }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: T.text }}>{s.round} <span style={{ fontWeight: 400, color: T.dim }}>· average {scorecardAverage(s)?.toFixed(1) ?? '—'}</span></span>
-              {!locked && <Button size="sm" variant="ghost" aria-label={`Remove scorecard ${s.round}`} onClick={() => { removeScorecard(c.id, s.id); toast.success('Scorecard removed.'); }}>Remove</Button>}
+              {!locked && <Button size="sm" variant="ghost" aria-label={`Remove scorecard ${s.round}`} onClick={() => void report(removeScorecard(c.id, s.id), 'Scorecard removed.')}>Remove</Button>}
             </Row>
             {s.summary && <div style={{ fontSize: 13, color: T.text }}>{s.summary}</div>}
             {notes.map((r) => <div key={r.competency} style={subtle}><b style={{ color: T.dim }}>{r.competency}:</b> {r.comment}</div>)}
@@ -189,6 +189,8 @@ function ScorecardForm({ db, c, onDone }: { db: HrmsDb; c: Candidate; onDone: ()
   const [comments, setComments] = useState<Record<string, string>>({});
   const [summary, setSummary] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  // Saving can reach the server (phase 13); hold the button so one click cannot file the round twice.
+  const [busy, setBusy] = useState(false);
   const people = db.employees.filter((e) => e.status === 'active' || e.status === 'on_notice');
   const rated = COMPETENCIES.filter((k) => ratings[k]);
   return (
@@ -211,9 +213,13 @@ function ScorecardForm({ db, c, onDone }: { db: HrmsDb; c: Candidate; onDone: ()
       {err && <Note tone="red">{err}</Note>}
       <Row style={{ justifyContent: 'flex-end' }}>
         <Button onClick={onDone}>Cancel</Button>
-        <Button variant="primary" disabled={rated.length === 0} onClick={() => {
-          const r = addScorecard(c.id, { round, interviewerId: who, ratings: rated.map((k) => ({ competency: k, rating: ratings[k]!, comment: comments[k] })), summary });
-          if (r.ok) { toast.success('Scorecard saved.'); onDone(); } else setErr(r.error);
+        <Button variant="primary" disabled={busy || rated.length === 0} onClick={async () => {
+          if (busy) return;
+          setBusy(true);
+          try {
+            const r = await addScorecard(c.id, { round, interviewerId: who, ratings: rated.map((k) => ({ competency: k, rating: ratings[k]!, comment: comments[k] })), summary });
+            if (r.ok) { toast.success('Scorecard saved.'); onDone(); } else setErr(r.error);
+          } finally { setBusy(false); }
         }}>Save scorecard</Button>
       </Row>
     </div>
@@ -293,11 +299,11 @@ function OfferBuilder({ db, st, c }: { db: HrmsDb; st: HiringState; c: Candidate
       {offer?.status === 'extended' && <Note tone="info">Offer extended on {fmtDate(offer.extendedOn)}. Record the candidate&apos;s answer below.</Note>}
       {!closed && (
         <Row>
-          <Button disabled={check.errors.length > 0 || !dirty} onClick={() => report(saveOffer(c.id, { ctc: ctcN, joiningDate: joining, structureId }), 'Offer saved.')}>{offer ? 'Save changes' : 'Save offer'}</Button>
-          {offer?.status === 'draft' && !dirty && <Button variant="primary" onClick={() => report(extendOffer(c.id), 'Offer marked as extended.')}>Extend offer</Button>}
+          <Button disabled={check.errors.length > 0 || !dirty} onClick={() => void report(saveOffer(c.id, { ctc: ctcN, joiningDate: joining, structureId }), 'Offer saved.')}>{offer ? 'Save changes' : 'Save offer'}</Button>
+          {offer?.status === 'draft' && !dirty && <Button variant="primary" onClick={() => void report(extendOffer(c.id), 'Offer marked as extended.')}>Extend offer</Button>}
           {offer?.status === 'extended' && !dirty && <>
-            <Button variant="primary" onClick={() => report(decideOffer(c.id, 'accepted'), 'Offer accepted. The candidate is now Hired.')}>Mark offer accepted</Button>
-            <Button onClick={() => report(decideOffer(c.id, 'declined'), 'Offer declined.')}>Mark offer declined</Button>
+            <Button variant="primary" onClick={() => void report(decideOffer(c.id, 'accepted'), 'Offer accepted. The candidate is now Hired.')}>Mark offer accepted</Button>
+            <Button onClick={() => void report(decideOffer(c.id, 'declined'), 'Offer declined.')}>Mark offer declined</Button>
           </>}
           {dirty && offer && <span style={subtle}>Save your changes before extending or recording an answer.</span>}
           {!offer && <span style={subtle}>Save the offer to extend it.</span>}
@@ -328,12 +334,18 @@ function ConvertDialog({ c, onClose }: { c: Candidate; onClose: () => void }) {
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  // This creates an employee and fills a seat, so a double click must not be able to do it twice.
+  const [busy, setBusy] = useState(false);
   return (
     <Modal title={`Create the employee record for ${c.name}`} width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => {
-        const r = convertToEmployee(c.id, { dob, gender: gender as 'male' | 'female' | 'other' });
-        if (r.ok) { toast.success(`${c.name} added to Employees and Lifecycle.`); onClose(); } else setErr(r.error);
-      }}>Create employee</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={busy} onClick={async () => {
+        if (busy) return;
+        setBusy(true);
+        try {
+          const r = await convertToEmployee(c.id, { dob, gender: gender as 'male' | 'female' | 'other' });
+          if (r.ok) { toast.success(`${c.name} added to Employees and Lifecycle.`); onClose(); } else setErr(r.error);
+        } finally { setBusy(false); }
+      }}>{busy ? 'Creating…' : 'Create employee'}</Button></>}>
       <div style={{ fontSize: 13.5, color: T.dim, lineHeight: 1.55 }}>
         Date of birth and gender are asked only now, because the employee record needs them. They were not part of the hiring decision and are not kept on the candidate.
       </div>

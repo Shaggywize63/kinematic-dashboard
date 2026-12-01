@@ -1,4 +1,7 @@
 import type { Page, Route } from '@playwright/test';
+// The real id, not a copy: bumping it to re-announce an intro must never silently stop the harness
+// from suppressing the popup (which would flake every other spec).
+import { SUPPORT_INTRO_ID } from '../src/lib/intros';
 
 /**
  * Shared helpers for the Kinematic dashboard E2E suite.
@@ -68,14 +71,14 @@ export async function seedSession(
 ): Promise<void> {
   const seenIntros = opts.seenIntros !== false;
   await page.addInitScript(
-    ([u, seen]) => {
+    ([u, seen, introId]) => {
       const w = window as unknown as { localStorage: Storage };
       w.localStorage.setItem('kinematic_token', 'e2e-token');
       w.localStorage.setItem('kinematic_user', JSON.stringify(u));
       w.localStorage.setItem('kinematic_expiry', String(Math.floor(Date.now() / 1000) + 86_400));
-      if (seen) w.localStorage.setItem('kinematic_seen_intros', JSON.stringify({ 'support-2026-12-01': '2026-01-01T00:00:00.000Z' }));
+      if (seen) w.localStorage.setItem('kinematic_seen_intros', JSON.stringify({ [introId as string]: '2026-01-01T00:00:00.000Z' }));
     },
-    [user, seenIntros] as [Record<string, unknown>, boolean],
+    [user, seenIntros, SUPPORT_INTRO_ID] as [Record<string, unknown>, boolean, string],
   );
 }
 

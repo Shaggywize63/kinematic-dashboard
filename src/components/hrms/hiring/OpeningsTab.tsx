@@ -82,12 +82,22 @@ function OpeningModal({ db, st, id, onClose }: { db: HrmsDb; st: HiringState; id
   const dirty = !o || JSON.stringify(toForm(o)) !== JSON.stringify(f);
   const input = { id: o?.id, title: f.title, departmentId: f.departmentId, locationId: f.locationId, designationId: f.designationId, headcount: num(f.headcount), bandMin: num(f.bandMin), bandMax: num(f.bandMax), hiringManagerId: f.hiringManagerId };
 
-  const save = (andSend: boolean) => {
-    const r = saveOpening(input);
-    if (!r.ok) { setErr(r.error); return; }
-    if (andSend) { const s = submitOpening(r.value, undefined); if (!s.ok) { setErr(s.error); return; } toast.success('Saved and sent for approval.'); }
-    else toast.success(isNew ? 'Draft created.' : 'Opening saved.');
-    onClose();
+  // Saving can reach the server (phase 13), so this awaits it; `busy` holds the buttons so one click cannot create
+  // two openings.
+  const [busy, setBusy] = useState(false);
+  const save = async (andSend: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await saveOpening(input);
+      if (!r.ok) { setErr(r.error); return; }
+      if (andSend) {
+        const s = await submitOpening(r.value, undefined);
+        if (!s.ok) { setErr(s.error); return; }
+        toast.success('Saved and sent for approval.');
+      } else toast.success(isNew ? 'Draft created.' : 'Opening saved.');
+      onClose();
+    } finally { setBusy(false); }
   };
 
   return (
@@ -125,8 +135,8 @@ function OpeningModal({ db, st, id, onClose }: { db: HrmsDb; st: HiringState; id
             <Field label="Note for the hiring manager" htmlFor="op-note"><Textarea id="op-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             {room && !room.ok && <Note tone="red"><span data-testid="approve-blocked">Approve is blocked until the plan allows these seats. See the headcount check above.</span></Note>}
             <Row>
-              <Button variant="primary" disabled={dirty || (room ? !room.ok : false)} onClick={() => { if (report(decideOpening(o.id, 'approve', note), 'Approved. The opening is live.')) onClose(); }}>Approve and open</Button>
-              <Button variant="danger" disabled={dirty || note.trim().length < 5} onClick={() => { if (report(decideOpening(o.id, 'reject', note), 'Rejected. Back to draft with your note.')) onClose(); }}>Reject with note</Button>
+              <Button variant="primary" disabled={dirty || (room ? !room.ok : false)} onClick={async () => { if (await report(decideOpening(o.id, 'approve', note), 'Approved. The opening is live.')) onClose(); }}>Approve and open</Button>
+              <Button variant="danger" disabled={dirty || note.trim().length < 5} onClick={async () => { if (await report(decideOpening(o.id, 'reject', note), 'Rejected. Back to draft with your note.')) onClose(); }}>Reject with note</Button>
               {dirty && <span style={subtle}>Save your edits first.</span>}
               {!dirty && note.trim().length < 5 && <span style={subtle}>Rejecting needs a note of a few words.</span>}
             </Row>
@@ -149,21 +159,21 @@ function OpeningModal({ db, st, id, onClose }: { db: HrmsDb; st: HiringState; id
 
         <Row style={{ justifyContent: 'space-between', borderTop: `1px solid ${T.border}`, paddingTop: 14 }}>
           <Row>
-            {o?.status === 'draft' && <Button variant="danger" onClick={() => { if (report(deleteOpening(o.id), 'Draft deleted.')) onClose(); }}>Delete draft</Button>}
+            {o?.status === 'draft' && <Button variant="danger" onClick={async () => { if (await report(deleteOpening(o.id), 'Draft deleted.')) onClose(); }}>Delete draft</Button>}
             {o?.status === 'open' && <Button onClick={() => setDialog('hold')}>Put on hold</Button>}
-            {o?.status === 'on_hold' && <Button onClick={() => { if (report(resumeOpening(o.id), 'Resumed. The opening is open again.')) onClose(); }}>Resume</Button>}
+            {o?.status === 'on_hold' && <Button onClick={async () => { if (await report(resumeOpening(o.id), 'Resumed. The opening is open again.')) onClose(); }}>Resume</Button>}
           </Row>
           <Row>
             <Button onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</Button>
-            {isNew && <><Button disabled={problems.length > 0} onClick={() => save(false)} title={problems[0]}>Create draft</Button><Button variant="primary" disabled={problems.length > 0} onClick={() => save(true)} title={problems[0]}>Create and send for approval</Button></>}
-            {o && !readOnly && <Button disabled={!dirty || problems.length > 0} onClick={() => save(false)} title={problems[0]}>Save changes</Button>}
-            {o?.status === 'draft' && <Button variant="primary" disabled={dirty || problems.length > 0} title={dirty ? 'Save your changes first' : undefined} onClick={() => { if (report(submitOpening(o.id), 'Sent for approval.')) onClose(); }}>Send for approval</Button>}
+            {isNew && <><Button disabled={busy || problems.length > 0} onClick={() => save(false)} title={problems[0]}>Create draft</Button><Button variant="primary" disabled={busy || problems.length > 0} onClick={() => save(true)} title={problems[0]}>Create and send for approval</Button></>}
+            {o && !readOnly && <Button disabled={busy || !dirty || problems.length > 0} onClick={() => save(false)} title={problems[0]}>Save changes</Button>}
+            {o?.status === 'draft' && <Button variant="primary" disabled={dirty || problems.length > 0} title={dirty ? 'Save your changes first' : undefined} onClick={async () => { if (await report(submitOpening(o.id), 'Sent for approval.')) onClose(); }}>Send for approval</Button>}
           </Row>
         </Row>
         {o?.status === 'draft' && dirty && <div style={subtle}>Save your changes before sending for approval.</div>}
       </div>
       {dialog === 'hold' && o && <ReasonDialog title="Put the opening on hold" label="Why is it on hold?" confirmLabel="Put on hold" intro="The seats stay reserved in the plan. New candidates cannot be added until you resume."
-        onConfirm={(t) => { const r = holdOpening(o.id, t); if (!r.ok) return r.error; toast.success('Opening on hold.'); onClose(); }} onClose={() => setDialog(null)} />}
+        onConfirm={async (t) => { const r = await holdOpening(o.id, t); if (!r.ok) return r.error; toast.success('Opening on hold.'); onClose(); }} onClose={() => setDialog(null)} />}
     </Modal>
   );
 }

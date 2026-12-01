@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockApi, seedSession, SEED_USER } from './utils';
+import { SUPPORT_INTRO_ID } from '../src/lib/intros';
 
 /**
  * The one-time popup introducing Help & Support.
@@ -86,7 +87,7 @@ test.describe('Help & Support introduction', () => {
       intros: window.localStorage.getItem('kinematic_seen_intros'),
       sections: window.localStorage.getItem('kinematic_seen_sections'),
     }));
-    expect(seen.intros).toContain('support-2026-12-01');
+    expect(seen.intros).toContain(SUPPORT_INTRO_ID);
     expect(seen.sections ?? '').not.toContain('/dashboard/support');
   });
 });

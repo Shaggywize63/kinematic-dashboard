@@ -12,8 +12,15 @@
 
 const SEEN_KEY = 'kinematic_seen_intros';
 
-/** Bump the date to re-announce Help & Support to everyone. */
-export const SUPPORT_INTRO_ID = 'support-2026-12-01';
+/**
+ * Bump this to re-announce Help & Support to everyone: a new id is unseen by every browser, so the
+ * popup comes back even for people who dismissed the previous one.
+ *
+ * The `b` suffix marks the SECOND announcement of the same day. The first (`support-2026-12-01`)
+ * went out while most people were already signed in, and dismissing it is permanent — so a re-run
+ * on the same date cannot just move the date forward. Hence a suffix rather than a false tomorrow.
+ */
+export const SUPPORT_INTRO_ID = 'support-2026-12-01b';
 
 /**
  * localStorage is per-browser and can throw outright (private windows, blocked site data), so every
