@@ -24,7 +24,7 @@ function contactLabel(c: Record<string, unknown>): string {
   );
 }
 
-export default function LeadPeopleCard({ leadId }: { leadId: string }) {
+export default function LeadPeopleCard({ leadId, onChanged }: { leadId: string; onChanged?: () => void }) {
   const b2b = isB2bClientActive();
   const [people, setPeople] = useState<LeadContactLink[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -77,7 +77,7 @@ export default function LeadPeopleCard({ leadId }: { leadId: string }) {
     try {
       const r = await crmLeads.setPrimaryPerson(leadId, linkId);
       setPeople(r.data || []);
-      toast.success('Primary contact updated');
+      toast.success('Primary contact updated'); onChanged?.();
     } catch (e: unknown) {
       toast.error((e as { message?: string })?.message || 'Could not change the primary contact');
     } finally {
@@ -91,7 +91,7 @@ export default function LeadPeopleCard({ leadId }: { leadId: string }) {
     try {
       const r = await crmLeads.addPerson(leadId, { contact_id: contactId });
       setPeople(r.data || []);
-      toast.success('Person added to this lead');
+      toast.success('Person added to this lead'); onChanged?.();
       setQuery(''); setResults([]); setAdding(false);
     } catch (e: unknown) {
       toast.error((e as { message?: string })?.message || 'Could not add that person');
@@ -106,7 +106,7 @@ export default function LeadPeopleCard({ leadId }: { leadId: string }) {
     try {
       const r = await crmLeads.removePerson(leadId, linkId);
       setPeople(r.data || []);
-      toast.success('Person removed from this lead');
+      toast.success('Person removed from this lead'); onChanged?.();
     } catch (e: unknown) {
       toast.error((e as { message?: string })?.message || 'Could not remove that person');
     } finally {

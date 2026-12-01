@@ -96,3 +96,45 @@ test.describe('Lead contact requirement — inline edit', () => {
     await expect(card.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   });
 });
+
+/**
+ * "People on this lead" and "Contacts & requirements" are no longer two disjoint lists: a person
+ * tagged via "People on this lead" also shows under "Contacts & requirements", so all the customer
+ * contacts on a lead are visible together in one section (and the list refreshes live on add).
+ */
+test.describe('People on this lead feed into Contacts & requirements', () => {
+  const NEW = { id: 'c-2', full_name: 'Dip Kumar Paul', first_name: 'Dip Kumar', last_name: 'Paul', title: 'Procurement Executive', phone: '7980806590', email: 'dip@sb-cflex.com', requirement: 'MAC SOV , cylinder' };
+
+  test('a person added in the People card appears in Contacts & requirements', async ({ page }) => {
+    let added = false;
+    await scopeToSpark(page);
+    await seedSession(page, SEED_USER);
+    await mockApi(page, {
+      settings: { success: true, data: { business_type: 'b2b', config: { field_overrides: {} } } },
+      me: { success: true, data: SEED_USER },
+      onRequest: async (route, url, method) => {
+        const p = apiPath(url);
+        if (method === 'GET' && p === '/api/v1/crm/leads/lead-1') return ok(route, LEAD);
+        // The backend unions the lead's directly-captured contacts with the people tagged on it: once
+        // Dip is linked, he is part of the lead's contacts too.
+        if (method === 'GET' && p === '/api/v1/crm/leads/lead-1/contacts') return ok(route, added ? [CONTACT, NEW] : [CONTACT]);
+        if (method === 'GET' && p === '/api/v1/crm/leads/lead-1/people') return ok(route, added ? [{ id: 'lc-2', contact_id: 'c-2', is_primary: true, name: 'Dip Kumar Paul', title: 'Procurement Executive', phone: '7980806590' }] : []);
+        if (method === 'GET' && p === '/api/v1/crm/contacts') return ok(route, [NEW]);
+        if (method === 'POST' && p === '/api/v1/crm/leads/lead-1/people') { added = true; return ok(route, [{ id: 'lc-2', contact_id: 'c-2', is_primary: true, name: 'Dip Kumar Paul' }]); }
+        return false;
+      },
+    });
+    await page.goto('/dashboard/crm/leads/lead-1');
+    const card = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Contacts & requirements' }) });
+    await expect(card.getByText('Sandip Kundu')).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText('Dip Kumar Paul')).toHaveCount(0); // not tagged yet
+
+    // Tag Dip via the "People on this lead" card.
+    await page.getByRole('button', { name: 'Add a person' }).click();
+    await page.getByPlaceholder('Search a contact to tag…').fill('Dip');
+    await page.getByRole('button', { name: /Dip Kumar Paul/ }).click();
+
+    // After the add the lead reloads and Dip now shows in Contacts & requirements too.
+    await expect(card.getByText('Dip Kumar Paul')).toBeVisible();
+  });
+});
