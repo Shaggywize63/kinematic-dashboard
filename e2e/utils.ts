@@ -53,15 +53,29 @@ export async function demoLogin(page: Page): Promise<void> {
  * the dashboard shell renders without a UI login. Pair with mockApi() so the
  * layout's own /auth/me + ui-flags calls resolve.
  */
-export async function seedSession(page: Page, user: Record<string, unknown> = SEED_USER): Promise<void> {
+/**
+ * `seenIntros` (default true) marks the one-time product popups as already seen.
+ *
+ * Without it, the Help & Support introduction opens a modal with a full-page scrim about a second
+ * after ANY dashboard page settles for a customer-shaped user — which would intermittently swallow
+ * the clicks of every other spec, as a timing-dependent failure that looks like a flake. Only the
+ * spec that tests the popup itself passes `false`.
+ */
+export async function seedSession(
+  page: Page,
+  user: Record<string, unknown> = SEED_USER,
+  opts: { seenIntros?: boolean } = {},
+): Promise<void> {
+  const seenIntros = opts.seenIntros !== false;
   await page.addInitScript(
-    ([u]) => {
+    ([u, seen]) => {
       const w = window as unknown as { localStorage: Storage };
       w.localStorage.setItem('kinematic_token', 'e2e-token');
       w.localStorage.setItem('kinematic_user', JSON.stringify(u));
       w.localStorage.setItem('kinematic_expiry', String(Math.floor(Date.now() / 1000) + 86_400));
+      if (seen) w.localStorage.setItem('kinematic_seen_intros', JSON.stringify({ 'support-2026-12-01': '2026-01-01T00:00:00.000Z' }));
     },
-    [user],
+    [user, seenIntros] as [Record<string, unknown>, boolean],
   );
 }
 
