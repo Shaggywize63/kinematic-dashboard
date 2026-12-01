@@ -629,10 +629,21 @@ export default function LeadEditModal({ lead, open, onClose, onSaved }: Props) {
                         {personResults.map((c) => (
                           <button key={c.id} type="button" role="option"
                             onClick={() => { setForm((f) => ({ ...f, first_name: c.first_name || '', last_name: c.last_name || '', title: c.title || f.title, phone: c.phone || f.phone, email: c.email || f.email, department: (c.department as string) || f.department })); setPersonContactId(c.id); adoptContactCompany(c); setPersonResults([]); setPersonQuery([c.first_name, c.last_name].filter(Boolean).join(' ')); }}
-                            style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '9px 12px', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 13.5 }}>
-                            <InlineIcon icon={UserRound} size={14} style={{ color: 'var(--text-dim)' }} />
-                            <span style={{ fontWeight: 600 }}>{[c.first_name, c.last_name].filter(Boolean).join(' ').trim() || 'Unnamed contact'}</span>
-                            {(c.title || c.phone) && <span style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--text-dim)' }}>{c.title || c.phone}</span>}
+                            style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', textAlign: 'left', padding: '9px 12px', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 13.5 }}>
+                            <InlineIcon icon={UserRound} size={14} style={{ color: 'var(--text-dim)', marginTop: 2, flexShrink: 0 }} />
+                            <span style={{ minWidth: 0, flex: 1 }}>
+                              <span style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 600 }}>{[c.first_name, c.last_name].filter(Boolean).join(' ').trim() || 'Unnamed contact'}</span>
+                                {c.phone && <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{c.phone}</span>}
+                              </span>
+                              {/* Company + designation so the rep can tell apart people with the same name at different
+                                  companies (one person recurs across accounts). */}
+                              {(c.account_name || c.title) && (
+                                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {[c.account_name, c.title].map((s) => (s || '').trim()).filter(Boolean).join(' · ')}
+                                </span>
+                              )}
+                            </span>
                           </button>
                         ))}
                       </div>

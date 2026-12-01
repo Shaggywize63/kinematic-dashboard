@@ -566,7 +566,7 @@ export default function LeadDetailPage() {
         <aside aria-label="Lead intelligence" style={{ minWidth: 0 }}>
           <ReorderablePanels order={sidebarPanelOrder} onReorder={setSidebarPanelOrder} panels={{
             // Connected-B2B (Spark & Ray): the customer people on this lead, with "Make primary" to change the nodal contact.
-            people: <LeadPeopleCard leadId={id} />,
+            people: <LeadPeopleCard leadId={id} onChanged={reload} />,
             // Primary owner (reassignable here) + co-owners (peers who also see this lead).
             coowners: <CoOwnersCard entity="leads" id={id} primaryOwnerId={lead.owner_id} primaryOwnerName={lead.owner_name} allowOwnerChange />,
             // Connected-B2B: what was spent on this lead (claims linked to it) vs. the deal value. Gated here

@@ -22,6 +22,10 @@ const PRODUCTS = [
   { id: 'p-2', sku: '20415', name: 'Vacuum cup 40mm', price: 1180, currency: 'INR', is_active: true, make_id: 'm-piab', brand_id: null, make_name: 'Piab', brand_name: null },
   { id: 'p-3', sku: '30001', name: 'Rotary actuator', price: 9900, currency: 'INR', is_active: true, make_id: null, brand_id: 'b-phd', make_name: null, brand_name: 'PHD' },
   { id: 'p-4', sku: '', name: 'Loose fitting', price: 100, currency: 'INR', is_active: true, make_id: null, brand_id: null, make_name: null, brand_name: null },
+  // Products now store their manufacturer as the free-text `make` (no master make_id). p-5's make matches a
+  // master Make by name (→ links); p-6's does not (→ shown as text so it still reflects on the deal line).
+  { id: 'p-5', sku: '55500', name: 'Pulse valve PV12', price: 7200, currency: 'INR', is_active: true, make: 'Festo', make_id: null, brand_id: null, make_name: null, brand_name: null },
+  { id: 'p-6', sku: '66600', name: 'Pulse valve PV07', price: 5100, currency: 'INR', is_active: true, make: 'MAC', make_id: null, brand_id: null, make_name: null, brand_name: null },
 ];
 const ACCOUNTS = [{ id: 'acc-1', name: 'Acme Forge' }];
 const PIPELINES = [{ id: 'pl-1', name: 'Standard', is_default: true, stages: [{ id: 'st-1', name: 'New' }] }];
@@ -139,6 +143,7 @@ test.describe('deal line editor: make, brand and product prefill', () => {
     expect(await optionTexts(page, 'Line 1 brand')).toEqual(['None', 'MAC', 'PHD', 'mac ']);
     expect(await optionTexts(page, 'Line 1 product')).toEqual([
       'Custom item', '13280 · Pneumatic cylinder 32mm', '20415 · Vacuum cup 40mm', '30001 · Rotary actuator', 'Loose fitting',
+      '55500 · Pulse valve PV12', '66600 · Pulse valve PV07',
     ]);
     // A second row reuses the lists: still one call each.
     await addLine(page);
@@ -179,6 +184,22 @@ test.describe('deal line editor: make, brand and product prefill', () => {
     // Back to a custom item: the typed name stays.
     await page.getByLabel('Line 1 product').selectOption('');
     await expect(page.getByLabel('Line 1 name')).toHaveValue('Loose fitting');
+  });
+
+  test("a product's free-text Make is linked to the master Make by name so it shows on the line", async ({ page }) => {
+    const calls = await setup(page);
+    await openNew(page);
+    await page.getByLabel('Name', { exact: true }).fill('Valves');
+    await addLine(page);
+    // p-5 has no master make_id — only the free-text make "Festo". It matches a master Make by name, so the
+    // line's Make links to it instead of staying "None" (the reported bug).
+    await page.getByLabel('Line 1 product').selectOption('p-5');
+    await expect(page.getByLabel('Line 1 make')).toHaveValue('m-festo');
+    await create(page).click();
+    await expect(page).toHaveURL(/\/dashboard\/crm\/deals\/deal-1/, { timeout: 20_000 });
+    expect(calls.deals[0].items).toEqual([
+      { product_id: 'p-5', name: 'Pulse valve PV12', quantity: 1, unit_price: 7200, make_id: 'm-festo' },
+    ]);
   });
 });
 
