@@ -69,7 +69,7 @@ export default function EditPlanModal({ db, st, onClose }: { db: HrmsDb; st: Hir
           <Row>
             <div style={{ width: 200 }}><Select aria-label="New line department" value={dep} onChange={(e) => setDep(e.target.value)}><option value="">Department</option>{db.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></div>
             <div style={{ width: 220 }}><Select aria-label="New line location" value={loc} onChange={(e) => setLoc(e.target.value)}><option value="">Location</option>{db.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></div>
-            <Button disabled={!dep || !loc} onClick={() => { if (report(addPlanLine(dep, loc), 'Plan line added, starting from the people already there.')) { setDep(''); setLoc(''); } }}>Add line</Button>
+            <Button disabled={!dep || !loc} onClick={async () => { if (await report(addPlanLine(dep, loc), 'Plan line added, starting from the people already there.')) { setDep(''); setLoc(''); } }}>Add line</Button>
           </Row>
           <div style={subtle}>A new line starts at the headcount already there or joining, so it does not begin as a gap. Then change the months you want.</div>
         </div>

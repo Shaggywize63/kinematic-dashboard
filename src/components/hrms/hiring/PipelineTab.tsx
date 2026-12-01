@@ -65,7 +65,7 @@ export default function PipelineTab({ db, st, openingId, setOpeningId, onOpen }:
       </div>
 
       {adding && <AddCandidate opening={opening.id} onClose={() => setAdding(false)} />}
-      {rejecting && <RejectDialog name={rejecting.name} onClose={() => setRejecting(null)} onConfirm={(code, note) => { if (report(moveCandidate(rejecting.id, 'rejected', code, note), `${rejecting.name} moved to Rejected.`)) setRejecting(null); }} />}
+      {rejecting && <RejectDialog name={rejecting.name} onClose={() => setRejecting(null)} onConfirm={async (code, note) => { if (await report(moveCandidate(rejecting.id, 'rejected', code, note), `${rejecting.name} moved to Rejected.`)) setRejecting(null); }} />}
     </div>
   );
 }
@@ -96,13 +96,13 @@ function CandidateCard({ c, onOpen, onReject }: { c: Candidate; onOpen: () => vo
       ) : (
         <Row gap={6}>
           {c.stage === 'rejected' ? (
-            <Button size="sm" aria-label={`Reopen ${c.name}`} onClick={() => report(moveCandidate(c.id, 'applied'), `${c.name} reopened.`)}>Reopen</Button>
+            <Button size="sm" aria-label={`Reopen ${c.name}`} onClick={() => void report(moveCandidate(c.id, 'applied'), `${c.name} reopened.`)}>Reopen</Button>
           ) : (
             <>
-              {prev && <Button size="sm" aria-label={`Move ${c.name} back to ${STAGE_LABEL[prev]}`} disabled={!prevCheck?.ok} title={prevCheck?.reason} onClick={() => report(moveCandidate(c.id, prev), `${c.name} moved to ${STAGE_LABEL[prev]}.`)}>Back</Button>}
+              {prev && <Button size="sm" aria-label={`Move ${c.name} back to ${STAGE_LABEL[prev]}`} disabled={!prevCheck?.ok} title={prevCheck?.reason} onClick={() => void report(moveCandidate(c.id, prev), `${c.name} moved to ${STAGE_LABEL[prev]}.`)}>Back</Button>}
               {next && c.stage === 'offer'
                 ? <Button size="sm" variant="primary" aria-label={`Open offer for ${c.name}`} onClick={onOpen}>{c.offer?.status === 'accepted' ? 'Convert' : 'Open offer'}</Button>
-                : next && <Button size="sm" aria-label={`Move ${c.name} to ${STAGE_LABEL[next]}`} disabled={!nextCheck?.ok} title={nextCheck?.reason} onClick={() => report(moveCandidate(c.id, next), `${c.name} moved to ${STAGE_LABEL[next]}.`)}>To {STAGE_LABEL[next]}</Button>}
+                : next && <Button size="sm" aria-label={`Move ${c.name} to ${STAGE_LABEL[next]}`} disabled={!nextCheck?.ok} title={nextCheck?.reason} onClick={() => void report(moveCandidate(c.id, next), `${c.name} moved to ${STAGE_LABEL[next]}.`)}>To {STAGE_LABEL[next]}</Button>}
               {c.stage === 'hired' && <Button size="sm" variant="primary" onClick={onOpen}>Convert</Button>}
               <Button size="sm" variant="ghost" aria-label={`Reject ${c.name}`} disabled={offerOut} title={offerOut ? 'An offer is out. Record the answer first.' : undefined} onClick={onReject}>Reject</Button>
             </>
@@ -117,12 +117,18 @@ function CandidateCard({ c, onOpen, onReject }: { c: Candidate; onOpen: () => vo
 function AddCandidate({ opening, onClose }: { opening: string; onClose: () => void }) {
   const [f, setF] = useState({ name: '', email: '', mobile: '', source: 'job_board' as Source, exp: '2', ctc: '', notice: '30' });
   const [err, setErr] = useState<string | null>(null);
+  // Adding can reach the server (phase 13); hold the button so one click cannot add the same person twice.
+  const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
     <Modal title="Add candidate" width={620} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => {
-        const r = addCandidate({ openingId: opening, name: f.name, email: f.email, mobile: f.mobile, source: f.source, experienceYears: Number(f.exp), expectedCtc: Number(f.ctc.replace(/,/g, '')), noticeDays: Number(f.notice) });
-        if (r.ok) { toast.success(`${f.name.trim()} added to Applied.`); onClose(); } else setErr(r.error);
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={busy} onClick={async () => {
+        if (busy) return;
+        setBusy(true);
+        try {
+          const r = await addCandidate({ openingId: opening, name: f.name, email: f.email, mobile: f.mobile, source: f.source, experienceYears: Number(f.exp), expectedCtc: Number(f.ctc.replace(/,/g, '')), noticeDays: Number(f.notice) });
+          if (r.ok) { toast.success(`${f.name.trim()} added to Applied.`); onClose(); } else setErr(r.error);
+        } finally { setBusy(false); }
       }}>Add to Applied</Button></>}>
       <div style={subtle}>Add what the application gave you. No photo, age or gender is asked for: they play no part in the screening.</div>
       <FormGrid narrow={false} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>

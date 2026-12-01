@@ -19,10 +19,17 @@ export const desName = (db: HrmsDb, id?: string): string => db.designations.find
 
 export const OPENING_TONE: Record<OpeningStatus, Tone> = { draft: 'neutral', pending_approval: 'warn', open: 'ok', on_hold: 'info', filled: 'neutral' };
 
-/** Runs a store action and tells the person what happened. Returns true when it worked. */
-export function report<T>(r: Result<T>, success?: string): boolean {
-  if (r.ok) { if (success) toast.success(success); return true; }
-  toast.error(r.error);
+/**
+ * Runs a store action and tells the person what happened. Returns true when it worked.
+ *
+ * The recruitment actions became promises in phase 13 (live mode sends them to the server), so this awaits whatever it
+ * is given: a plain Result from a still-synchronous action resolves at once. Every call site awaits it, which is also
+ * what keeps a dialog open until the server has actually answered.
+ */
+export async function report<T>(r: Result<T> | Promise<Result<T>>, success?: string): Promise<boolean> {
+  const res = await r;
+  if (res.ok) { if (success) toast.success(success); return true; }
+  toast.error(res.error);
   return false;
 }
 
@@ -88,15 +95,23 @@ export function RatingValue({ value, max = 5 }: { value?: number | null; max?: n
 /** A small confirmation or reason prompt: asks for text, and keeps the Confirm button off until it is long enough. */
 export function ReasonDialog({ title, intro, label, confirmLabel, minLength = 5, danger, optional, onConfirm, onClose, extra }: {
   title: string; intro?: ReactNode; label: string; confirmLabel: string; minLength?: number; danger?: boolean; optional?: boolean;
-  onConfirm: (text: string) => string | null | void; onClose: () => void; extra?: ReactNode;
+  // An action may now reach the server (phase 13), so onConfirm may answer with a promise. The button is held
+  // disabled while it is in flight, so one click cannot become two openings or two offers.
+  onConfirm: (text: string) => string | null | void | Promise<string | null | void>; onClose: () => void; extra?: ReactNode;
 }) {
   const [text, setText] = useState('');
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const need = optional ? 0 : minLength;
-  const go = () => { const e = onConfirm(text); if (e) setErr(e); };
+  const go = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { const e = await onConfirm(text); if (e) setErr(e); }
+    finally { setBusy(false); }
+  };
   return (
     <Modal title={title} width={480} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'primary'} disabled={text.trim().length < need} onClick={go}>{confirmLabel}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant={danger ? 'danger' : 'primary'} disabled={busy || text.trim().length < need} onClick={go}>{confirmLabel}</Button></>}>
       {intro && <div style={{ fontSize: 13.5, color: T.dim, lineHeight: 1.55 }}>{intro}</div>}
       {extra}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: T.dim }}>
