@@ -1,0 +1,531 @@
+// Client onboarding — the KINI-led setup a new client's admin walks through.
+//
+// Three things live here, all free of React so they can be reasoned about (and tested) on their own:
+//
+//   1. the API client for /api/v1/onboarding — the server decides which steps a client is asked, from the
+//      modules the operator activated; nothing in this file can widen that;
+//   2. reading a dropped user list (CSV or Excel) into rows, whatever the client called their columns;
+//   3. turning answers into JOBS. A job is one ordinary API call — the same endpoint the matching
+//      Settings page uses — so every write keeps its own validation, tenant scoping and RBAC. The server
+//      keeps a ledger of finished jobs; `planJobs` skips whatever the ledger already has, which is what
+//      makes a run that was interrupted half-way safe to resume.
+
+import api from './api';
+import { WIDGET_CATALOG } from './crm/widgetCatalog';
+import { FFM_WIDGET_CATALOG } from './ffmAnalyticsConfig';
+
+// ── Types (mirror services/onboarding on the server) ─────────────────────────
+
+export type StepId =
+  | 'welcome' | 'team' | 'business' | 'leads' | 'activities' | 'forms' | 'field' | 'supply' | 'expenses' | 'insights' | 'build' | 'done';
+
+export interface OnboardingModules {
+  field_force: boolean; lead_management: boolean; supply_chain: boolean; expenses: boolean; forms: boolean; activities: boolean; users: boolean;
+}
+
+export interface ActivityOption { id: string; label: string; hint: string; type: string; icon: string }
+export interface IndustryOption { id: string; label: string }
+
+export interface DraftField { label: string; field_key: string; field_type: string; options?: string[]; enabled?: boolean }
+export interface DraftStage { name: string; stage_type: 'open' | 'won' | 'lost'; probability: number }
+export interface DraftQuestion { label: string; qtype: string; options?: string[]; is_required: boolean; enabled?: boolean }
+export interface DraftForm { activity: string; title: string; description: string; questions: DraftQuestion[]; enabled?: boolean }
+
+export interface Answers {
+  team?: { imported?: number; failed?: number; skipped?: number };
+  business?: { description?: string; industry?: string; sell_to?: 'b2b' | 'b2c' | 'both'; regions?: string; sales_cycle?: string; field_title?: string };
+  leads?: {
+    fields?: DraftField[]; stages?: DraftStage[]; sources?: string[]; stagnant_days?: number; qualified?: string;
+    draft_source?: 'ai' | 'template';
+  };
+  activities?: { selected?: string[]; geofence?: boolean };
+  forms?: { forms?: DraftForm[]; require_photo?: boolean; require_gps?: boolean; draft_source?: 'ai' | 'template' };
+  field?: {
+    shift_start?: string; shift_end?: string; grace_minutes?: number; weekly_off?: number[];
+    selfie_required?: boolean; allow_offline_checkin?: boolean; work_style?: 'beats' | 'free' | 'mixed';
+  };
+  supply?: { channel?: 'distributors' | 'dealers' | 'van'; credit_days?: number; uses_tally?: boolean };
+  expenses?: {
+    categories?: string[]; mileage_rate?: number; receipt_over?: number; auto_approve_under?: number;
+    escalate_over?: number | null; submit_within_days?: number; enforcement?: 'flag' | 'block';
+  };
+  insights?: { crm?: string[]; ffm?: string[] };
+}
+
+export interface AppliedEntry { ok: boolean; at?: string; detail?: string; ref?: string }
+
+export interface OnboardingState {
+  available: boolean;
+  status: 'not_started' | 'pending' | 'in_progress' | 'completed' | 'skipped';
+  can_run: boolean;
+  client: { id: string; name: string } | null;
+  user: { name: string };
+  modules: OnboardingModules;
+  steps: StepId[];
+  current_step: StepId | null;
+  answers: Answers;
+  applied: Record<string, AppliedEntry>;
+  catalogue: { activities: ActivityOption[]; industries: IndustryOption[] };
+}
+
+export interface OperatorRow {
+  client_id: string; client_name: string; status: OnboardingState['status']; current_step: string | null;
+  started_at: string | null; completed_at: string | null; updated_at: string | null; jobs_done: number; jobs_failed: number;
+}
+
+const FRESH = { noCache: true } as RequestInit;
+const BASE = '/api/v1/onboarding';
+const data = <T,>(r: unknown): T => ((r as { data?: T } | null)?.data ?? (r as T));
+
+const EMPTY: OnboardingState = {
+  available: false, status: 'not_started', can_run: false, client: null, user: { name: '' },
+  modules: { field_force: false, lead_management: false, supply_chain: false, expenses: false, forms: false, activities: false, users: false },
+  steps: [], current_step: null, answers: {}, applied: {}, catalogue: { activities: [], industries: [] },
+};
+
+/** Anything that is not a real state (an empty object, a list, an error body) reads as "nothing to show". */
+export function normaliseState(raw: unknown): OnboardingState {
+  const s = data<Partial<OnboardingState>>(raw);
+  if (!s || typeof s !== 'object' || Array.isArray(s) || s.available !== true || !Array.isArray(s.steps)) return EMPTY;
+  return {
+    ...EMPTY, ...s,
+    answers: (s.answers && typeof s.answers === 'object' ? s.answers : {}) as Answers,
+    applied: (s.applied && typeof s.applied === 'object' ? s.applied : {}) as Record<string, AppliedEntry>,
+    catalogue: {
+      activities: Array.isArray(s.catalogue?.activities) ? s.catalogue!.activities : [],
+      industries: Array.isArray(s.catalogue?.industries) ? s.catalogue!.industries : [],
+    },
+  };
+}
+
+export const onboardingApi = {
+  async state(): Promise<OnboardingState> { return normaliseState(await api.get(BASE, FRESH)); },
+  async save(step: StepId, answers: Answers): Promise<OnboardingState> { return normaliseState(await api.put(`${BASE}/answers`, { step, answers })); },
+  async draftLeadForm(): Promise<{ fields: DraftField[]; stages: DraftStage[]; source: 'ai' | 'template' }> {
+    return data(await api.post(`${BASE}/draft`, { kind: 'lead_form' }));
+  },
+  async draftForms(): Promise<{ forms: DraftForm[]; source: 'ai' | 'template' }> {
+    return data(await api.post(`${BASE}/draft`, { kind: 'forms' }));
+  },
+  async applied(job: string, ok: boolean, extra: { detail?: string; ref?: string } = {}): Promise<void> {
+    await api.post(`${BASE}/applied`, { job, ok, ...extra });
+  },
+  async complete(): Promise<OnboardingState> { return normaliseState(await api.post(`${BASE}/complete`, {})); },
+  async skip(): Promise<OnboardingState> { return normaliseState(await api.post(`${BASE}/skip`, {})); },
+  async operatorList(): Promise<OperatorRow[]> {
+    const d = data<{ clients?: OperatorRow[] }>(await api.get(`${BASE}/clients`, FRESH));
+    return Array.isArray(d?.clients) ? d.clients : [];
+  },
+  async operatorStart(clientId: string): Promise<void> { await api.post(`${BASE}/clients/${encodeURIComponent(clientId)}/start`, {}); },
+};
+
+/** The server's own message where it sent one, so a person reads the real reason. */
+export function onboardingError(e: unknown, fallback: string): string {
+  const err = e as { response?: { data?: { error?: unknown } }; message?: unknown } | null;
+  const body = err?.response?.data?.error;
+  if (typeof body === 'string' && body) return body;
+  if (body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string') return (body as { message: string }).message;
+  if (typeof err?.message === 'string' && err.message && err.message !== 'Request failed') return err.message;
+  return fallback;
+}
+
+// ── Reading a user list ──────────────────────────────────────────────────────
+
+export interface ImportedUser {
+  name: string; mobile: string; email: string; role: string; role_label: string; city: string; employee_id: string; reports_to: string;
+  /** Why this row cannot be added as it stands; empty when it can. */
+  problem: string;
+}
+
+/** A header, however the client spelled it -> the column it means. First match wins. */
+const HEADER_RULES: Array<[keyof Omit<ImportedUser, 'problem' | 'role_label'>, RegExp]> = [
+  ['employee_id', /emp(loyee)?[\s_.-]*(id|code|no)|staff[\s_.-]*id|^code$/i],
+  ['reports_to', /report|manager|supervisor|^boss$|lead$/i],
+  ['mobile', /mobile|phone|contact[\s_.-]*(no|number)|whatsapp|^cell/i],
+  ['email', /e-?mail/i],
+  ['role', /role|designation|position|title|level/i],
+  ['city', /city|location|town|base|territory|region/i],
+  ['name', /name/i],
+];
+
+export function matchHeaders(headers: string[]): Record<string, number> {
+  const map: Record<string, number> = {};
+  headers.forEach((h, index) => {
+    const text = String(h ?? '').trim();
+    if (!text) return;
+    for (const [field, rule] of HEADER_RULES) {
+      if (map[field] === undefined && rule.test(text)) { map[field] = index; return; }
+    }
+  });
+  return map;
+}
+
+/** What the client wrote in the role column -> a role the product has. Unknown wording is a field executive. */
+export function mapRole(raw: string): { role: string; label: string } {
+  const t = raw.trim().toLowerCase();
+  if (!t) return { role: 'executive', label: 'Field executive' };
+  if (/admin|owner|director|head\b|founder/.test(t)) return { role: 'admin', label: 'Admin' };
+  if (/city[\s_-]*manager|area[\s_-]*manager|regional|zonal|asm|rsm|zsm|branch[\s_-]*manager|manager/.test(t)) return { role: 'city_manager', label: 'Manager' };
+  if (/supervisor|team[\s_-]*lead|\btl\b|\bso\b|sales[\s_-]*officer|coordinator/.test(t)) return { role: 'supervisor', label: 'Supervisor' };
+  return { role: 'executive', label: 'Field executive' };
+}
+
+const digits = (v: string) => v.replace(/\D/g, '');
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Indian mobiles arrive as "+91 98200 11001", "09820011001", "9820011001" — all the same ten digits. */
+export function normaliseMobile(raw: string): string {
+  const d = digits(raw);
+  if (d.length === 12 && d.startsWith('91')) return d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) return d.slice(1);
+  return d;
+}
+
+export function rowsToUsers(table: string[][]): ImportedUser[] {
+  const rows = table.filter((r) => r.some((c) => String(c ?? '').trim()));
+  if (rows.length < 2) return [];
+  const cols = matchHeaders(rows[0].map(String));
+  if (cols.name === undefined) return [];
+  const cell = (r: string[], k: string) => (cols[k] === undefined ? '' : String(r[cols[k]] ?? '').trim());
+  const seenMobile = new Set<string>();
+  const seenEmail = new Set<string>();
+  const out: ImportedUser[] = [];
+  for (const r of rows.slice(1)) {
+    const name = cell(r, 'name');
+    if (!name) continue;
+    const mobile = normaliseMobile(cell(r, 'mobile'));
+    const email = cell(r, 'email').toLowerCase();
+    const mapped = mapRole(cell(r, 'role'));
+    let problem = '';
+    if (!mobile && !email) problem = 'No mobile or email, so they could not sign in';
+    else if (mobile && mobile.length !== 10) problem = 'Mobile is not 10 digits';
+    else if (email && !EMAIL.test(email)) problem = 'Email does not look right';
+    else if (mobile && seenMobile.has(mobile)) problem = 'Same mobile as someone above';
+    else if (email && seenEmail.has(email)) problem = 'Same email as someone above';
+    if (mobile) seenMobile.add(mobile);
+    if (email) seenEmail.add(email);
+    out.push({
+      name, mobile, email, role: mapped.role, role_label: mapped.label, city: cell(r, 'city'),
+      employee_id: cell(r, 'employee_id'), reports_to: cell(r, 'reports_to'), problem,
+    });
+  }
+  return out;
+}
+
+/** CSV with quoted cells and embedded commas / newlines — what Excel and Google Sheets export. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cellText = '';
+  let quoted = false;
+  const src = text.replace(/^﻿/, '');
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') { cellText += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cellText += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cellText); cellText = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(cellText); rows.push(row); row = []; cellText = '';
+    } else cellText += ch;
+  }
+  if (cellText !== '' || row.length) { row.push(cellText); rows.push(row); }
+  return rows;
+}
+
+/** A dropped file as a table of strings. Excel is read with exceljs, loaded only when one is dropped. */
+export async function readTable(file: File): Promise<string[][]> {
+  if (/\.(xlsx|xlsm)$/i.test(file.name)) {
+    const ExcelJS = (await import('exceljs')).default;
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(await file.arrayBuffer());
+    const sheet = book.worksheets[0];
+    if (!sheet) return [];
+    const table: string[][] = [];
+    sheet.eachRow({ includeEmpty: false }, (r) => {
+      const values = (r.values as unknown[]).slice(1);
+      table.push(values.map((v) => {
+        if (v == null) return '';
+        if (typeof v === 'object') {
+          const o = v as { text?: unknown; result?: unknown; richText?: Array<{ text?: string }> };
+          if (typeof o.text === 'string') return o.text;
+          if (o.result != null) return String(o.result);
+          if (Array.isArray(o.richText)) return o.richText.map((t) => t.text ?? '').join('');
+          return '';
+        }
+        return String(v);
+      }));
+    });
+    return table;
+  }
+  return parseCsv(await file.text());
+}
+
+/**
+ * A first password for an imported person. Fourteen characters from an alphabet with the look-alikes
+ * (0/O, 1/l/I) removed, and re-rolled if it happens to contain a run the server's policy refuses.
+ */
+export function makePassword(random: () => number = Math.random): string {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 20; attempt++) {
+    let p = '';
+    for (let i = 0; i < 14; i++) p += alphabet[Math.floor(random() * alphabet.length)];
+    if (!/(.)\1{3,}/.test(p) && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p)) return p;
+  }
+  return 'Kn7mQx4vRt9pWz';
+}
+
+export interface ImportResult { name: string; login: string; password: string; ok: boolean; error: string }
+
+/**
+ * Add the people one at a time through the ordinary create-user endpoint, so the password policy, the
+ * seat cap, the duplicate check and the tenant stamp that guard a single user guard an import too.
+ */
+export async function importUsers(
+  users: ImportedUser[],
+  onProgress: (done: number, total: number, last: ImportResult) => void,
+): Promise<ImportResult[]> {
+  const ready = users.filter((u) => !u.problem);
+  const results: ImportResult[] = [];
+  for (let i = 0; i < ready.length; i++) {
+    const u = ready[i];
+    const password = makePassword();
+    const result: ImportResult = { name: u.name, login: u.email || u.mobile, password, ok: true, error: '' };
+    try {
+      await api.post('/api/v1/users', {
+        name: u.name, mobile: u.mobile || undefined, email: u.email || undefined, password,
+        role: u.role, city: u.city || undefined, employee_id: u.employee_id || undefined,
+      });
+    } catch (e) {
+      result.ok = false;
+      result.error = onboardingError(e, 'Could not add this person');
+      result.password = '';
+    }
+    results.push(result);
+    onProgress(i + 1, ready.length, result);
+  }
+  return results;
+}
+
+/** The sign-in sheet the admin hands out: who, what they sign in with, and their first password. */
+export function credentialsCsv(results: ImportResult[]): string {
+  const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  return ['Name,Sign in with,First password', ...results.filter((r) => r.ok).map((r) => [r.name, r.login, r.password].map(cell).join(','))].join('\n');
+}
+
+// ── Insight tiles: only widgets that really exist ────────────────────────────
+
+/** The lead-management tiles offered, by their real widget type. */
+export const CRM_TILE_TYPES = ['lead_velocity', 'stage_conversion', 'lead_source_performance', 'followup_compliance', 'lost_reasons', 'lead_aging', 'owner_workload', 'win_rate_trend', 'territory_conversion', 'stuck_leads'];
+/** The field-force tiles offered, by their real widget type. */
+export const FFM_TILE_TYPES = ['punctuality', 'beat_adherence', 'outlet_coverage', 'productive_calls', 'calls_per_day', 'form_completion', 'distance', 'top_performers'];
+
+export const crmTiles = () => CRM_TILE_TYPES.map((t) => WIDGET_CATALOG.find((w) => w.type === t)).filter((w): w is NonNullable<typeof w> => !!w);
+export const ffmTiles = () => FFM_TILE_TYPES.map((t) => FFM_WIDGET_CATALOG.find((w) => w.type === t)).filter((w): w is NonNullable<typeof w> => !!w);
+
+// ── Jobs ─────────────────────────────────────────────────────────────────────
+
+export interface Job {
+  id: string;
+  /** What the person watching sees, e.g. "Building your lead form". Several jobs may share a label. */
+  group: string;
+  run: (refs: Record<string, string>) => Promise<string | void>;
+}
+
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+const idOf = (r: unknown): string => {
+  const o = r as { data?: { id?: unknown }; id?: unknown } | null;
+  return String(o?.data?.id ?? o?.id ?? '');
+};
+
+const SOURCE_TYPE: Record<string, string> = {
+  'Field visits': 'manual', Referrals: 'referral', WhatsApp: 'social', Website: 'web_form', 'Google Ads': 'ads', 'Phone / IVR': 'manual', Events: 'event',
+};
+const EXPENSE_KEYS = ['travel', 'food', 'lodging', 'fuel', 'toll', 'misc'];
+
+/**
+ * Every setup job the answers call for, in the order they must run.
+ *
+ * `steps` is the server's verdict on what this client is asked — it follows the exact module each
+ * endpoint below is gated on — and nothing is planned for a step they were not given, whatever the
+ * answers say. So a job never reaches a route that would answer "Module not enabled for your account".
+ */
+export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 'steps' | 'client' | 'catalogue'>): Job[] {
+  const a = state.answers;
+  const m = state.modules;
+  const asked = (step: StepId): boolean => state.steps.includes(step);
+  const jobs: Job[] = [];
+  const company = state.client?.name || 'Company';
+
+  if (asked('leads') && a.leads) {
+    const L = a.leads;
+    for (const s of L.sources ?? []) {
+      jobs.push({ id: `lead.source.${slug(s)}`, group: 'Adding your lead sources', run: async () => {
+        await api.post('/api/v1/crm/lead-sources', { name: s, type: SOURCE_TYPE[s] ?? 'manual', is_active: true });
+      } });
+    }
+    (L.fields ?? []).filter((f) => f.enabled !== false).forEach((f, index) => {
+      jobs.push({ id: `lead.field.${f.field_key}`, group: 'Building your lead form', run: async () => {
+        const r = await api.post('/api/v1/crm/custom-fields', {
+          entity_type: 'lead', field_key: f.field_key, label: f.label, field_type: f.field_type,
+          ...(f.options?.length ? { options: f.options } : {}), position: 100 + index, is_active: true,
+        });
+        return idOf(r);
+      } });
+    });
+    const stages = L.stages ?? [];
+    if (stages.length) {
+      jobs.push({ id: 'lead.pipeline', group: 'Laying out your pipeline', run: async () => {
+        // A new client has no pipeline, so theirs becomes the default. If one already exists (a re-opened
+        // setup, or seeded defaults) it is left as the default and this one sits beside it.
+        const existing = data<unknown[]>(await api.get('/api/v1/crm/pipelines', FRESH));
+        const first = !Array.isArray(existing) || existing.length === 0;
+        return idOf(await api.post('/api/v1/crm/pipelines', { name: `${company} sales pipeline`, is_default: first, is_active: true }));
+      } });
+      stages.forEach((s, index) => {
+        jobs.push({ id: `lead.stage.${index}.${slug(s.name)}`, group: 'Laying out your pipeline', run: async (refs) => {
+          const pipeline_id = refs['lead.pipeline'];
+          if (!pipeline_id) throw new Error('The pipeline was not created, so its stages cannot be added.');
+          await api.post('/api/v1/crm/stages', { pipeline_id, name: s.name, position: index, probability: s.probability, stage_type: s.stage_type });
+        } });
+      });
+    }
+    if (typeof L.stagnant_days === 'number' && L.stagnant_days > 0) {
+      jobs.push({ id: 'lead.reminders', group: 'Setting your follow-up reminders', run: async () => {
+        await api.patch('/api/v1/org-settings/crm-reminder-thresholds', { stagnant_days: L.stagnant_days });
+      } });
+    }
+    if (a.business?.sell_to) {
+      jobs.push({ id: 'lead.business_type', group: 'Building your lead form', run: async () => {
+        await api.patch('/api/v1/crm/settings', { business_type: a.business!.sell_to });
+      } });
+    }
+  }
+
+  if (asked('activities') && a.activities?.selected?.length) {
+    const catalogueById = new Map(state.catalogue.activities.map((c) => [c.id, c] as const));
+    for (const id of a.activities.selected) {
+      const meta = catalogueById.get(id);
+      if (!meta) continue;
+      jobs.push({ id: `activity.${id}`, group: 'Setting up what your team does', run: async () => {
+        return idOf(await api.post('/api/v1/activities', {
+          name: meta.label, type: meta.type, description: meta.hint, icon: meta.icon, is_active: true,
+          is_geofenced: a.activities?.geofence === true,
+        }));
+      } });
+    }
+  }
+
+  if (asked('forms') && a.forms?.forms?.length) {
+    for (const f of a.forms.forms.filter((x) => x.enabled !== false)) {
+      const questions = f.questions.filter((q) => q.enabled !== false);
+      if (!questions.length) continue;
+      jobs.push({ id: `form.${f.activity}`, group: 'Building your forms', run: async (refs) => {
+        const formId = idOf(await api.post('/api/v1/builder/forms', {
+          title: f.title, description: f.description, activity_id: refs[`activity.${f.activity}`] || undefined,
+        }));
+        if (!formId) throw new Error('The form was not created.');
+        const pageId = idOf(await api.post(`/api/v1/builder/forms/${formId}/pages`, { title: f.title, page_order: 0 }));
+        for (let i = 0; i < questions.length; i++) {
+          const q = questions[i];
+          await api.post(`/api/v1/builder/forms/${formId}/questions`, {
+            page_id: pageId || undefined, qtype: q.qtype, label: q.label, is_required: q.is_required, q_order: i,
+            ...(q.options?.length ? { options: q.options } : {}),
+          });
+        }
+        // Published last: a form that failed half-way stays a harmless draft instead of reaching phones.
+        await api.patch(`/api/v1/builder/forms/${formId}`, {
+          status: 'published', requires_photo: a.forms?.require_photo === true, requires_gps: a.forms?.require_gps !== false,
+        });
+        return formId;
+      } });
+    }
+  }
+
+  if (asked('field') && a.field?.shift_start && a.field?.shift_end) {
+    const F = a.field;
+    jobs.push({ id: 'field.attendance', group: 'Setting attendance and shift rules', run: async () => {
+      await api.patch('/api/v1/org-settings/attendance-rules', {
+        shift_start: F.shift_start, shift_end: F.shift_end, grace_minutes: F.grace_minutes ?? 15,
+        weekly_off: [...(F.weekly_off ?? [0])].sort((x, y) => x - y),
+        selfie_required: F.selfie_required !== false, allow_offline_checkin: F.allow_offline_checkin === true,
+      });
+    } });
+  }
+
+  if (asked('expenses') && a.expenses) {
+    const E = a.expenses;
+    const picked = new Set(E.categories ?? []);
+    jobs.push({ id: 'expense.policy', group: 'Writing your expense policy', run: async () => {
+      const categories: Record<string, { enabled: boolean }> = {};
+      for (const key of EXPENSE_KEYS) categories[key] = { enabled: picked.has(key) };
+      categories.mileage = { enabled: (E.mileage_rate ?? 0) > 0 };
+      return idOf(await api.post('/api/v1/expenses/policies', {
+        name: `${company} expense policy`, description: 'Created during setup with KINI.', is_active: true,
+        applies_to: { everyone: true },
+        rules: {
+          mileage_rate: E.mileage_rate ?? 0, receipt_required_over: E.receipt_over ?? 0, auto_approve_under: E.auto_approve_under ?? 0,
+          escalate_over: E.escalate_over ?? null, submit_within_days: E.submit_within_days ?? null,
+          enforcement: E.enforcement ?? 'flag', categories,
+        },
+      }));
+    } });
+  }
+
+  if (asked('insights') && m.lead_management) {
+    for (const type of (a.insights?.crm ?? []).filter((t) => CRM_TILE_TYPES.includes(t))) {
+      const meta = WIDGET_CATALOG.find((w) => w.type === type);
+      if (!meta) continue;
+      jobs.push({ id: `insight.crm.${type}`, group: 'Arranging your dashboard', run: async () => {
+        await api.post('/api/v1/crm/dashboard-layouts/home/pin', { id: `onb-${type}`, widget_type: type, chart_type: meta.defaultChart });
+      } });
+    }
+  }
+  if (asked('insights') && m.field_force) {
+    for (const type of (a.insights?.ffm ?? []).filter((t) => FFM_TILE_TYPES.includes(t))) {
+      const meta = FFM_WIDGET_CATALOG.find((w) => w.type === type);
+      if (!meta) continue;
+      jobs.push({ id: `insight.ffm.${type}`, group: 'Arranging your dashboard', run: async () => {
+        await api.post('/api/v1/crm/dashboard-layouts/ffm/pin', { id: `onb-${type}`, widget_type: type, chart_type: meta.defaultChart });
+      } });
+    }
+  }
+  return jobs;
+}
+
+export interface RunProgress { group: string; done: number; total: number; failed: Array<{ id: string; group: string; error: string }> }
+
+/**
+ * Run the plan, skipping whatever the ledger says already succeeded. One failure does not stop the rest:
+ * a client whose expense policy was refused should still get their lead form, and is told exactly which
+ * part needs another look.
+ */
+export async function runJobs(
+  jobs: Job[],
+  applied: Record<string, AppliedEntry>,
+  onProgress: (p: RunProgress) => void,
+): Promise<RunProgress> {
+  const refs: Record<string, string> = {};
+  for (const [id, entry] of Object.entries(applied)) if (entry?.ok && entry.ref) refs[id] = entry.ref;
+  const progress: RunProgress = { group: '', done: 0, total: jobs.length, failed: [] };
+  for (const job of jobs) {
+    progress.group = job.group;
+    onProgress({ ...progress });
+    if (applied[job.id]?.ok) { progress.done++; continue; }
+    try {
+      const ref = await job.run(refs);
+      if (ref) refs[job.id] = ref;
+      await onboardingApi.applied(job.id, true, ref ? { ref } : {}).catch(() => undefined);
+    } catch (e) {
+      const error = onboardingError(e, 'This step could not be completed');
+      progress.failed.push({ id: job.id, group: job.group, error });
+      await onboardingApi.applied(job.id, false, { detail: error }).catch(() => undefined);
+    }
+    progress.done++;
+    onProgress({ ...progress });
+  }
+  return progress;
+}

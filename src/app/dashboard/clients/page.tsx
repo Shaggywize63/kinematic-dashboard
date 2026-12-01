@@ -11,6 +11,7 @@ import ClientNotificationsPanel from '../../../components/clients/ClientNotifica
 import ClientWhatsappAlertsPanel, { type WhatsappAlertsHandle } from '../../../components/clients/ClientWhatsappAlertsPanel';
 import ClientAccountPanel from '../../../components/clients/ClientAccountPanel';
 import ClientAdminsPanel from '../../../components/clients/ClientAdminsPanel';
+import ClientOnboardingPanel from '../../../components/clients/ClientOnboardingPanel';
 import ClientDocumentsPanel from '../../../components/clients/ClientDocumentsPanel';
 import AppLayoutEditor from '../../../components/clients/AppLayoutEditor';
 import api, { setActingAs } from '../../../lib/api';
@@ -855,6 +856,17 @@ export default function ClientManagement() {
                 : (
                   <div style={{ background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}`, fontSize: 12, color: C.grayd }}>
                     Seat usage (allocated vs active), the next payment date and the welcome / payment-reminder emails appear here once the client exists. Create the client, then reopen it.
+                  </div>
+                )}
+            </div>
+
+            <div style={{ marginBottom: 28 }}>
+              <Label t="Onboarding" />
+              {editing && !provisionMode
+                ? <ClientOnboardingPanel key={editing.id} clientId={editing.id} />
+                : (
+                  <div style={{ background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}`, fontSize: 12, color: C.grayd }}>
+                    A new client starts with KINI&apos;s setup waiting for their admin, asking only about the modules you tick here. Create the client, then reopen it to follow their progress.
                   </div>
                 )}
             </div>
