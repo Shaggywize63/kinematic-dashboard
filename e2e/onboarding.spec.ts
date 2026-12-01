@@ -36,6 +36,7 @@ interface Call { method: string; path: string; body?: Record<string, unknown> }
 async function serve(page: Page, opts: {
   modules?: Mods; available?: boolean; canRun?: boolean; status?: string; currentStep?: string | null;
   answers?: Record<string, unknown>; applied?: Record<string, unknown>; fail?: (c: Call) => string | null;
+  design?: 'classic' | 'new';
 } = {}) {
   const modules = opts.modules ?? ALL;
   const state = {
@@ -46,7 +47,7 @@ async function serve(page: Page, opts: {
   };
   const calls: Call[] = [];
   let n = 0;
-  await seedSession(page, ADMIN);
+  await seedSession(page, ADMIN, opts.design ? { design: opts.design } : {});
   await mockApi(page, {
     me: { success: true, data: ADMIN },
     onRequest: async (route: Route, url, method) => {
@@ -339,6 +340,38 @@ test.describe('Client onboarding', () => {
     expect(made(calls, 'POST', /\/crm\/pipelines$/).length).toBe(pipelinesBefore);
     expect(made(calls, 'POST', /\/expenses\/policies$/)).toHaveLength(2);
   });
+
+  // In the new design `--card` is translucent glass. Used as the TEXT colour of a selected chip (a solid
+  // pill in the text colour) it washed out to pale grey on white. The label must be a solid colour that
+  // contrasts with the pill it sits on, in both designs.
+  for (const design of ['classic', 'new'] as const) {
+    test(`a selected chip and a pipeline stage stay readable in the ${design} design`, async ({ page }) => {
+      await serve(page, {
+        design, modules: LEADS_ONLY, currentStep: 'leads', status: 'in_progress',
+        answers: { business: { industry: 'building', sell_to: 'b2b' }, leads: { fields: [], stages: [{ name: 'New', stage_type: 'open', probability: 50 }, { name: 'Won', stage_type: 'won', probability: 99 }], sources: ['Referrals'] } },
+      });
+      await page.goto('/dashboard/onboarding');
+      await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 45_000 });
+      const contrast = (el: Element) => {
+        // Read each colour through a canvas, so any CSS colour syntax (rgb, color(), color-mix) resolves to RGBA.
+        const rgb = (v: string) => {
+          const cv = document.createElement('canvas'); cv.width = cv.height = 1;
+          const cx = cv.getContext('2d')!; cx.clearRect(0, 0, 1, 1); cx.fillStyle = v; cx.fillRect(0, 0, 1, 1);
+          const d = cx.getImageData(0, 0, 1, 1).data; const a = d[3] / 255;
+          return { r: a ? d[0] : 0, g: a ? d[1] : 0, b: a ? d[2] : 0, a: Math.round(a * 100) / 100 };
+        };
+        const lum = (c: { r: number; g: number; b: number }) => { const f = (x: number) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+        const cs = getComputedStyle(el); const fg = rgb(cs.color), bg = rgb(cs.backgroundColor);
+        const [hi, lo] = [lum(fg), lum(bg)].sort((p, q) => q - p);
+        return { alpha: fg.a, ratio: (hi + 0.05) / (lo + 0.05) };
+      };
+      for (const loc of [page.getByRole('button', { name: 'Referrals', exact: true }), page.locator('span.kini-enter').filter({ hasText: /^New$/ }), page.locator('span.kini-enter').filter({ hasText: /^Won$/ })]) {
+        const c = await loc.evaluate(contrast);
+        expect(c.alpha).toBe(1);
+        expect(c.ratio).toBeGreaterThan(3);
+      }
+    });
+  }
 
   test('an account with no setup waiting is told so, and nothing is asked', async ({ page }) => {
     await serve(page, { available: false });

@@ -46,7 +46,7 @@ export function Q({ children, hint }: { children: ReactNode; hint?: string }) {
 export function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick} style={{
-      border: `1.5px solid ${on ? T.text : T.border}`, background: on ? T.text : T.card, color: on ? T.card : T.text,
+      border: `1.5px solid ${on ? T.text : T.border}`, background: on ? T.text : T.card, color: on ? 'var(--bg)' : T.text, fontWeight: on ? 600 : 400,
       fontFamily: 'inherit', fontSize: 13, padding: '6px 12px', borderRadius: T.radius.pill, cursor: 'pointer',
       transition: 'all .16s cubic-bezier(.3,1.5,.5,1)', transform: on ? 'scale(1.04)' : 'none',
     }}>{children}</button>
@@ -397,7 +397,7 @@ export function Leads({ answers, patch, say, setMood, setBusy }: StepProps) {
         {(L.stages ?? []).map((s, k) => (
           <span key={`${s.name}-${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {k > 0 && <span aria-hidden style={{ color: T.mute }}>→</span>}
-            <span className="kini-enter" style={{ background: s.stage_type === 'won' ? T.ok : T.text, color: T.card, fontSize: 12.5, fontWeight: 550, padding: '5px 11px', borderRadius: 7, animationDelay: `${k * 80}ms` }}>{s.name}</span>
+            <span className="kini-enter" style={{ background: s.stage_type === 'won' ? T.ok : T.text, color: s.stage_type === 'won' ? '#04180B' : 'var(--bg)', fontSize: 12.5, fontWeight: 600, padding: '5px 11px', borderRadius: 7, animationDelay: `${k * 80}ms` }}>{s.name}</span>
           </span>
         ))}
       </div>
