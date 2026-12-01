@@ -32,6 +32,10 @@ export interface CohortRow { cohort_month: string; total: number; cells: Array<{
 export interface EngagementComparison { won: { avg: number; count: number }; lost: { avg: number; count: number } }
 export interface ScoreBandRow { band: string; total: number; converted: number; rate: number }
 export interface TerritoryRow { territory: string; total: number; converted: number; rate: number }
+/** Hot/Warm/Cold lead temperature by AI score grade (A=Hot, B=Warm, C/D=Cold). */
+export interface LeadTemperatureRow { temperature: 'Hot' | 'Warm' | 'Cold'; total: number; converted: number; rate: number; share: number }
+/** One customer's field-visit history rollup. */
+export interface CustomerVisitRow { customer: string; account_id: string | null; visits: number; completed: number; last_visit: string | null; reps: number }
 export interface LeadAtRisk { lead_id: string; name: string; score: number; owner_id: string | null; days_idle: number }
 
 // ── Market Intelligence (competitor/market signals mined from lead updates) ──
@@ -58,6 +62,8 @@ export const crmAnalyticsExt = {
   daysSinceTouch: () => api.get<Wrapped<BucketCount[]>>(`${BASE}/days-since-touch`),
   scoreBandConversion: (range?: DateRangeParams) => api.get<Wrapped<ScoreBandRow[]>>(`${BASE}/score-band-conversion${qs({ ...range })}`),
   territoryConversion: (range?: DateRangeParams) => api.get<Wrapped<TerritoryRow[]>>(`${BASE}/territory-conversion${qs({ ...range })}`),
+  leadTemperature: (range?: DateRangeParams) => api.get<Wrapped<LeadTemperatureRow[]>>(`${BASE}/lead-temperature${qs({ ...range })}`),
+  customerVisits: (range?: DateRangeParams) => api.get<Wrapped<CustomerVisitRow[]>>(`${BASE}/customer-visits${qs({ ...range })}`),
   touchpointsToResponse: (range?: DateRangeParams) => api.get<Wrapped<BucketCount[]>>(`${BASE}/touchpoints-to-response${qs({ ...range })}`),
   leadsAtRisk: (score = 60, idle_days = 14) => api.get<Wrapped<LeadAtRisk[]>>(`${BASE}/leads-at-risk${qs({ score, idle_days })}`),
 };

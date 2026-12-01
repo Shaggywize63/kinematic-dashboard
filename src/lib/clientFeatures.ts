@@ -52,6 +52,12 @@ export const VANRAKSHAK_CLIENT_ID = '4413a585-cce9-473e-a7b0-793650427ace';
  * light up for this client only. Mirrors iOS/Android `isMaaMansha`. */
 export const MAA_MANSHA_CLIENT_ID = (process.env.NEXT_PUBLIC_MAA_MANSHA_CLIENT_ID || '40034845-5c91-4619-992e-473e07856059').trim();
 
+/** Aadinath Peripherals & Consumables — a field-force + CRM tenant under the
+ * Kinematic org. Runs the sales-target "won deals" achievement basis and the
+ * field-visit reports (Field Visits + Area-wise Leads). Env-overridable so the
+ * id can be corrected without a redeploy. Mirrors the backend client id. */
+export const AADINATH_CLIENT_ID = (process.env.NEXT_PUBLIC_AADINATH_CLIENT_ID || 'c8114586-86f5-446e-8944-287d6bdd273a').trim();
+
 /** The Kinematic tenant's ORG id. The "Kinematic" client above lives under
  * this org, but the tenant's own super-admin (e.g. s@kinematicapp.com) has
  * client_id = null and operates at org level — so a client-only check misses
@@ -219,14 +225,20 @@ export function isRajkamalActive(user: AnyUser): boolean {
   return activeClientId(user) === RAJKAMAL_CLIENT_ID;
 }
 
+/** True when the active tenant is Aadinath Peripherals & Consumables. */
+export function isAadinathActive(user: AnyUser): boolean {
+  return !!AADINATH_CLIENT_ID && activeClientId(user) === AADINATH_CLIENT_ID;
+}
+
 /**
  * Gate for the field-visit reports (Field Visits + Area-wise Leads). These are
- * generic, client-scoped exports; today only Rajkamal runs the Marketing Visit
- * flow that feeds them, so the dashboard surfaces the tiles for that tenant.
- * Widen this when another tenant adopts marketing visits.
+ * generic, client-scoped exports; Rajkamal was the first tenant to run the
+ * Marketing Visit flow that feeds them, and Aadinath has since adopted the
+ * field-force reports too. Widen this (add client ids) when another tenant
+ * adopts marketing visits.
  */
 export function canViewFieldVisits(user: AnyUser): boolean {
-  return isRajkamalActive(user);
+  return isRajkamalActive(user) || isAadinathActive(user);
 }
 
 /**

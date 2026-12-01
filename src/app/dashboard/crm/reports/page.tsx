@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {
   Activity, BarChart3, BellRing, CalendarDays, CalendarRange, ChevronRight, ClipboardList, Clock, Filter, FlaskConical, Footprints, Gauge, Hammer,
-  Hourglass, LayoutDashboard, Layers, LineChart, Mail, MapPin, Phone, PieChart, Route, Scale, Share2, Timer, TrendingUp, Trophy, UserCheck, Users, Zap,
+  Hourglass, LayoutDashboard, Layers, LineChart, Mail, MapPin, Phone, PieChart, Route, Scale, Share2, Thermometer, Timer, TrendingUp, Trophy, UserCheck, Users, Zap,
 } from 'lucide-react';
 import { useAuth } from '../../../../hooks/useAuth';
 import { isConsumerChampion, canDownloadSrsReport, canViewFieldVisits, canViewTelecallerReport, leadReportLabel, isManagerOrAdmin } from '../../../../lib/clientFeatures';
@@ -44,11 +44,14 @@ const REPORTS: ReportEntry[] = [
   { href: '/dashboard/crm/reports/daywise-report', title: 'Day-Wise Report', desc: 'Per-rep, per-day rollup: activity split, unique leads, deals and tonnage, with a grand total.', icon: <CalendarRange {...I} />, srsOnly: true },
   { href: '/dashboard/crm/reports/field-visits', title: 'Field Visits', desc: 'Per field-executive rollup of ad-hoc Marketing Visits — total, in-progress, completed, areas covered, last visit.', icon: <Footprints {...I} />, fieldVisitsOnly: true },
   { href: '/dashboard/crm/reports/area-leads', title: 'Area-wise Leads', desc: 'Lead distribution by area (fallback city): total, open and converted leads per area.', icon: <MapPin {...I} />, fieldVisitsOnly: true },
+  { href: '/dashboard/crm/reports/customer-visits', title: 'Customer Visit History', desc: 'Field visits grouped by customer — total and completed visits, last visit, and reps. Great for coverage and repeat-visit tracking.', icon: <Footprints {...I} />, fieldVisitsOnly: true },
   { href: '/dashboard/crm/reports/management', title: 'Management Dashboard', desc: 'A directors\' overview tying the scorecard and business report together — KPIs, top engineers, brands and accounts, saved questions and a CSV export.', icon: <LayoutDashboard {...I} />, b2bScorecardOnly: true },
   { href: '/dashboard/crm/reports/engineer-scorecard', title: 'Engineer Scorecard', desc: 'Per-engineer leads, orders, quoted and order value over a date range, with a day / week / month toggle.', icon: <Gauge {...I} />, b2bScorecardOnly: true },
   { href: '/dashboard/crm/reports/business', title: 'Business Report', desc: 'Deal value, orders and cost grouped by engineer, industry, brand, product or account — with scope and filters.', icon: <LineChart {...I} />, b2bScorecardOnly: true },
   { href: '/dashboard/crm/reports/lead-structure', title: 'Lead Structure', desc: 'Lead counts by group, company, plant, make and product — "how many from Tata Steel?", "how many for MAC?" — with click-to-drill-in filters.', icon: <Layers {...I} />, b2bScorecardOnly: true },
   { href: '/dashboard/crm/reports/team-performance', title: 'Team Performance', desc: 'Won volume, conversion rate, lead ageing and new leads per rep across your hierarchy subtree.', icon: <Users {...I} /> },
+  { href: '/dashboard/crm/reports/monthly-performance', title: 'Sales Monthly Performance', desc: 'One dashboard for a chosen month: field visits, customers approached, leads, hot/warm/cold, quotations, sales converted, revenue, pending follow-ups and conversion %.', icon: <LayoutDashboard {...I} />, championHidden: true },
+  { href: '/dashboard/crm/reports/hot-warm-cold', title: 'Hot / Warm / Cold Leads', desc: 'Lead temperature by AI score grade (Hot=A, Warm=B, Cold=C/D) with each bucket\'s share and conversion rate.', icon: <Thermometer {...I} />, championHidden: true },
   { href: '/dashboard/crm/reports/telecaller-performance', title: 'Telecaller Performance', desc: 'Per-telecaller calls, connected, interested, follow-ups and scheme ₹ — with a daily trend. Replaces the Excel Call Tracker.', icon: <Phone {...I} />, telecallerOnly: true },
   { href: '/dashboard/crm/reports/campaign-insights', title: 'Campaign Insights', desc: 'Per-campaign roll-up: DigiGold / gold-scheme enrolment, app ratings, after-sales satisfaction, complaints, next-purchase & referral.', icon: <TrendingUp {...I} />, telecallerOnly: true },
   { href: '/dashboard/crm/reports/lead-tracker', title: 'Lead Tracker', desc: 'Monthly new-lead bar chart plus today / week / month summaries for your team.', icon: <BarChart3 {...I} />, championHidden: true },
