@@ -79,8 +79,8 @@ function Bar({ done, total }: { done: number; total: number }) {
 function DatesModal({ stages, onClose }: { stages: CycleStage[]; onClose: () => void }) {
   const [d, setD] = useState<Record<string, { start: string; end: string }>>(Object.fromEntries(stages.map((s) => [s.key, { start: s.start, end: s.end }])));
   const [err, setErr] = useState<string | null>(null);
-  const save = () => {
-    const r = saveCycleDates(d);
+  const save = async () => {
+    const r = await saveCycleDates(d);
     if (!r.ok) { setErr(r.error); return; }
     toast.success('Dates saved.');
     onClose();

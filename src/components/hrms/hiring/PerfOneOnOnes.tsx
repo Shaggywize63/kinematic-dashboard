@@ -9,7 +9,8 @@ import { fmtDate } from '../../../lib/hrms/format';
 import { PREVIEW_TODAY } from '../../../lib/hrms/seed';
 import type { HrmsDb } from '../../../lib/hrms/types';
 import type { ActionItem, HiringState, OneThread, Role } from '../../../lib/hrms/hiring/types';
-import { hiddenNoteCount, isOverdue, visibleNotes } from '../../../lib/hrms/hiring/perfEngines';
+import { hiddenNotesFor, isOverdue, visibleNotes } from '../../../lib/hrms/hiring/perfEngines';
+import { setPerfRole } from '../../../lib/hrms/hiring/live/performanceSource';
 import { addActionItem, addNote, setActionStatus, setNextOn, startThread } from '../../../lib/hrms/hiring/store';
 import { Row, empName, report, subtle, toast } from './shared';
 
@@ -55,13 +56,17 @@ export default function PerfOneOnOnes({ db, st }: { db: HrmsDb; st: HiringState 
 }
 
 function Thread({ db, t }: { db: HrmsDb; t: OneThread }) {
-  const [role, setRole] = useState<Role>('manager');
+  const [role, setRoleLocal] = useState<Role>('manager');
+  // In live mode the server redacts its answer for the role that asked, so a role switch is a RE-READ, not a filter
+  // over what is already here. setPerfRole triggers that reload; in sample mode it is a no-op and the local state is
+  // the whole story.
+  const setRole = (next: Role) => { setRoleLocal(next); setPerfRole(next); };
   const [text, setText] = useState('');
   const [priv, setPriv] = useState(false);
   const [action, setAction] = useState({ text: '', owner: 'report' as 'manager' | 'report', due: '' });
   const [next, setNext] = useState(t.nextOn ?? '');
   const notes = visibleNotes(t.notes, role);
-  const hidden = hiddenNoteCount(t.notes, role);
+  const hidden = hiddenNotesFor(t, role);
   const author: 'manager' | 'report' | null = role === 'manager' ? 'manager' : role === 'employee' ? 'report' : null;
   const mgr = empName(db, t.managerId), rep = empName(db, t.reportId);
   return (
@@ -137,7 +142,7 @@ function PairModal({ db, st, onClose, onCreated }: { db: HrmsDb; st: HiringState
   const [c, setC] = useState<'weekly' | 'fortnightly' | 'monthly'>('fortnightly');
   const [err, setErr] = useState<string | null>(null);
   return (
-    <Modal title="Add a 1:1 pair" width={480} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!m || !r} onClick={() => { const x = startThread(m, r, c); if (x.ok) { toast.success('1:1 pair added.'); onCreated(x.value); onClose(); } else setErr(x.error); }}>Add pair</Button></>}>
+    <Modal title="Add a 1:1 pair" width={480} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!m || !r} onClick={async () => { const x = await startThread(m, r, c); if (x.ok) { toast.success('1:1 pair added.'); onCreated(x.value); onClose(); } else setErr(x.error); }}>Add pair</Button></>}>
       <Field label="Manager" required htmlFor="pr-m"><Select id="pr-m" value={m} onChange={(e) => { setM(e.target.value); setErr(null); }}><option value="">Choose</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</Select></Field>
       <Field label="Report" required htmlFor="pr-r"><Select id="pr-r" value={r} onChange={(e) => { setR(e.target.value); setErr(null); }}><option value="">Choose</option>{people.map((p) => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}</Select></Field>
       <Field label="How often" htmlFor="pr-c"><Select id="pr-c" value={c} onChange={(e) => setC(e.target.value as typeof c)}><option value="weekly">Weekly</option><option value="fortnightly">Every two weeks</option><option value="monthly">Monthly</option></Select></Field>

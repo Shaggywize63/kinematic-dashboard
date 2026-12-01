@@ -17,6 +17,11 @@ import {
   liveDeleteOpening, liveExtendOffer, liveHoldOpening, liveMoveCandidate, liveRemoveScorecard, liveResumeOpening,
   liveSaveOffer, liveSaveOpening, liveSetCandidateNotes, liveSubmitOpening, useLiveRecruitmentSnapshot,
 } from './live/recruitmentSource';
+import {
+  getLivePerformance, liveAddAction, liveAddNote, liveAddProgress, liveDeleteGoal, liveLogReminder, liveMoveRating,
+  liveRequestFeedback, liveRespondFeedback, liveSaveCycleDates, liveSaveGoal, liveSaveReviewDraft, liveSetActionStatus,
+  liveSetNextOn, liveStartThread, liveSubmitReview, useLivePerformanceSnapshot,
+} from './live/performanceSource';
 import { useLiveSource } from '../rewards/live/assetsSource';
 import type { PlanRoom } from './live/recruitmentWire';
 import { getDb } from '../db';
@@ -40,17 +45,41 @@ import { PERF_COMPETENCIES } from './types';
 
 const baseHiringStore = createAreaStore<HiringState>('hiring', 1, makeHiringSeed);
 
-/** In live mode the openings and candidates are the server's; everything else stays this browser's. */
-const mergeLive = (base: HiringState, openings: HiringState['openings'], candidates: HiringState['candidates']): HiringState =>
-  ({ ...base, openings, candidates });
+/**
+ * In live mode the RECRUITMENT slice (openings, candidates) and the PERFORMANCE slice (cycle, goals, reviews, threads)
+ * are the server's; the workforce plan and its scenarios stay this browser's until a later phase moves them.
+ *
+ * A null live cycle means the server has not answered yet (the skeleton is created on its first bootstrap), so the
+ * local one is kept rather than handing the screens a cycle with no stages to render.
+ */
+interface LiveSlices {
+  openings: HiringState['openings'];
+  candidates: HiringState['candidates'];
+  cycle: HiringState['cycle'] | null;
+  goals: HiringState['goals'];
+  reviews: HiringState['reviews'];
+  threads: HiringState['threads'];
+}
+const mergeLive = (base: HiringState, l: LiveSlices): HiringState => ({
+  ...base,
+  openings: l.openings,
+  candidates: l.candidates,
+  cycle: l.cycle ?? base.cycle,
+  goals: l.goals,
+  reviews: l.reviews,
+  threads: l.threads,
+});
 
 function useHiringState(): HiringState | null {
   const base = baseHiringStore.use();
   const source = useLiveSource();
   const { openings, candidates } = useLiveRecruitmentSnapshot();
+  const perf = useLivePerformanceSnapshot();
   return useMemo(
-    () => (base && source === 'live' ? mergeLive(base, openings, candidates) : base),
-    [base, source, openings, candidates],
+    () => (base && source === 'live'
+      ? mergeLive(base, { openings, candidates, cycle: perf.cycle, goals: perf.goals, reviews: perf.reviews, threads: perf.threads })
+      : base),
+    [base, source, openings, candidates, perf],
   );
 }
 
@@ -59,7 +88,10 @@ export const hiringStore: AreaStore<HiringState> = {
   get: () => {
     if (!isLive()) return baseHiringStore.get();
     const r = getLiveRecruitment();
-    return mergeLive(baseHiringStore.get(), r.openings, r.candidates);
+    const p = getLivePerformance();
+    return mergeLive(baseHiringStore.get(), {
+      openings: r.openings, candidates: r.candidates, cycle: p.cycle, goals: p.goals, reviews: p.reviews, threads: p.threads,
+    });
   },
   mutate: (fn) => baseHiringStore.mutate(fn),
   reset: () => baseHiringStore.reset(),
@@ -449,7 +481,7 @@ export function deleteScenario(id: Id): Result {
 
 // ═════════════════════════════ performance: cycle and goals ═════════════════════════════
 /** Saves the dates of every stage together, so stages can be moved past each other in one go. Stages must run in order without overlap. */
-export function saveCycleDates(dates: Record<string, { start: ISODate; end: ISODate }>): Result {
+export async function saveCycleDates(dates: Record<string, { start: ISODate; end: ISODate }>): Promise<Result> {
   const stages = hiringStore.get().cycle.stages;
   for (let i = 0; i < stages.length; i++) {
     const s = stages[i]!;
@@ -459,17 +491,30 @@ export function saveCycleDates(dates: Record<string, { start: ISODate; end: ISOD
     const prev = stages[i - 1];
     if (prev && d.start < dates[prev.key]!.end) return fail(`${s.label} cannot start before ${prev.label} ends.`);
   }
+  if (isLive()) {
+    const r = await liveSaveCycleDates(stages.map((s) => ({ key: s.key, start: dates[s.key]!.start, end: dates[s.key]!.end })));
+    return r.ok ? ok(undefined) : fail(r.error);
+  }
   hiringStore.mutate((d) => { for (const s of d.cycle.stages) { s.start = dates[s.key]!.start; s.end = dates[s.key]!.end; } });
   return ok(undefined);
 }
 /** SIMULATION: records that a reminder was meant to go out. This preview sends no e-mail or message. */
-export function logReminder(departmentId?: Id): void {
+export async function logReminder(departmentId?: Id): Promise<void> {
+  if (isLive()) { await liveLogReminder(departmentId); return; }
   hiringStore.mutate((d) => { d.cycle.reminders.unshift({ on: today(), departmentId, by: ACTOR }); });
 }
 
-export function saveGoal(input: Omit<Goal, 'id' | 'updates'> & { id?: Id }): Result<Id> {
+export async function saveGoal(input: Omit<Goal, 'id' | 'updates'> & { id?: Id }): Promise<Result<Id>> {
   const errs = validateGoal(input);
   if (errs.length) return fail(errs[0]!);
+  if (isLive()) {
+    const r = await liveSaveGoal({
+      id: input.id, employeeId: input.employeeId, title: input.title, weight: input.weight,
+      startDate: input.startDate, dueDate: input.dueDate, note: input.note,
+      keyResults: input.keyResults.map((k) => ({ ...k, title: k.title.trim() })),
+    });
+    return r.ok ? ok(r.id) : fail(r.error);
+  }
   const s = hiringStore.get();
   const existing = input.id ? s.goals.find((g) => g.id === input.id) : undefined;
   const id = existing?.id ?? uid('goal');
@@ -480,13 +525,15 @@ export function saveGoal(input: Omit<Goal, 'id' | 'updates'> & { id?: Id }): Res
   hiringStore.mutate((d) => { const i = d.goals.findIndex((g) => g.id === id); if (i >= 0) d.goals[i] = next; else d.goals.push(next); });
   return ok(id);
 }
-export function deleteGoal(id: Id): Result {
+export async function deleteGoal(id: Id): Promise<Result> {
+  if (isLive()) { const r = await liveDeleteGoal(id); return r.ok ? ok(undefined) : fail(r.error); }
   hiringStore.mutate((d) => { d.goals = d.goals.filter((g) => g.id !== id); });
   return ok(undefined);
 }
-export function addProgress(goalId: Id, krId: Id, value: number, comment: string): Result {
+export async function addProgress(goalId: Id, krId: Id, value: number, comment: string): Promise<Result> {
   const g = hiringStore.get().goals.find((x) => x.id === goalId);
   if (!g) return fail('That goal no longer exists.');
+  if (isLive()) { const res = await liveAddProgress(goalId, krId, value, comment); return res.ok ? ok(undefined) : fail(res.error); }
   const r = applyProgress(g, krId, value, comment, today(), ACTOR, uid('up'));
   if (!r.ok) return fail(r.error);
   hiringStore.mutate((d) => { const i = d.goals.findIndex((x) => x.id === goalId); d.goals[i] = r.goal; });
@@ -505,14 +552,20 @@ function withReview(id: Id, fn: (r: Review) => Result<Review>): Result {
 }
 const wrap = (x: { ok: true; review: Review } | { ok: false; error: string }): Result<Review> => (x.ok ? ok(x.review) : fail(x.error));
 
-export function saveReviewDraft(id: Id, which: 'self' | 'manager', role: Role, patch: Partial<Pick<ReviewForm, 'ratings' | 'strengths' | 'development' | 'overall'>>): Result {
+export async function saveReviewDraft(id: Id, which: 'self' | 'manager', role: Role, patch: Partial<Pick<ReviewForm, 'ratings' | 'strengths' | 'development' | 'overall'>>): Promise<Result> {
+  if (isLive()) {
+    const r = await liveSaveReviewDraft(id, which, role, patch);
+    return r.ok ? ok(undefined) : fail(r.error);
+  }
   return withReview(id, (r) => wrap(applyDraft(r, which, role, patch)));
 }
-export function submitReview(id: Id, which: 'self' | 'manager', role: Role): Result {
+export async function submitReview(id: Id, which: 'self' | 'manager', role: Role): Promise<Result> {
+  if (isLive()) { const r = await liveSubmitReview(id, which, role); return r.ok ? ok(undefined) : fail(r.error); }
   return withReview(id, (r) => wrap(submitReviewForm(r, which, role, today())));
 }
 
-export function requestFeedback(reviewId: Id, reviewerIds: Id[]): Result {
+export async function requestFeedback(reviewId: Id, reviewerIds: Id[]): Promise<Result> {
+  if (isLive()) { const r = await liveRequestFeedback(reviewId, reviewerIds); return r.ok ? ok(undefined) : fail(r.error); }
   return withReview(reviewId, (r) => {
     const fresh = reviewerIds.filter((x) => !r.feedback.some((f) => f.reviewerId === x));
     const err = validateFeedbackRequest(r.feedback, fresh, r.employeeId);
@@ -521,7 +574,8 @@ export function requestFeedback(reviewId: Id, reviewerIds: Id[]): Result {
   });
 }
 /** SIMULATION of the peer's own screen: in the real product each peer answers from their own login. */
-export function respondFeedback(reviewId: Id, requestId: Id, ratings: Record<string, number>, comment: string): Result {
+export async function respondFeedback(reviewId: Id, requestId: Id, ratings: Record<string, number>, comment: string): Promise<Result> {
+  if (isLive()) { const r = await liveRespondFeedback(reviewId, requestId, ratings, comment); return r.ok ? ok(undefined) : fail(r.error); }
   return withReview(reviewId, (r) => {
     const req = r.feedback.find((f) => f.id === requestId);
     if (!req) return fail('That request no longer exists.');
@@ -532,7 +586,8 @@ export function respondFeedback(reviewId: Id, requestId: Id, ratings: Record<str
   });
 }
 
-export function moveRating(reviewId: Id, to: number, reason: string): Result {
+export async function moveRating(reviewId: Id, to: number, reason: string): Promise<Result> {
+  if (isLive()) { const r = await liveMoveRating(reviewId, to, reason); return r.ok ? ok(undefined) : fail(r.error); }
   return withReview(reviewId, (r) => wrap(applyMove(r, to, reason, ACTOR, today(), uid('mv'))));
 }
 
@@ -542,24 +597,29 @@ function withThread(id: Id, fn: (t: HiringState['threads'][number]) => void): Re
   hiringStore.mutate((d) => { fn(d.threads.find((t) => t.id === id)!); });
   return ok(undefined);
 }
-export function addNote(threadId: Id, authorRole: 'manager' | 'report', text: string, isPrivate: boolean): Result {
+export async function addNote(threadId: Id, authorRole: 'manager' | 'report', text: string, isPrivate: boolean): Promise<Result> {
   if (!text.trim()) return fail('Write the note first.');
+  if (isLive()) { const r = await liveAddNote(threadId, authorRole, text, isPrivate); return r.ok ? ok(undefined) : fail(r.error); }
   return withThread(threadId, (t) => { t.notes.unshift({ id: uid('n'), on: today(), authorRole, text: text.trim(), private: isPrivate }); });
 }
-export function addActionItem(threadId: Id, input: { text: string; owner: 'manager' | 'report'; due?: ISODate }): Result {
+export async function addActionItem(threadId: Id, input: { text: string; owner: 'manager' | 'report'; due?: ISODate }): Promise<Result> {
   if (!input.text.trim()) return fail('Write the action first.');
+  if (isLive()) { const r = await liveAddAction(threadId, input); return r.ok ? ok(undefined) : fail(r.error); }
   return withThread(threadId, (t) => { t.actions.push({ id: uid('a'), text: input.text.trim(), owner: input.owner, due: input.due || undefined, status: 'open', createdOn: today() }); });
 }
-export function setActionStatus(threadId: Id, actionId: Id, status: 'open' | 'in_progress' | 'done'): Result {
+export async function setActionStatus(threadId: Id, actionId: Id, status: 'open' | 'in_progress' | 'done'): Promise<Result> {
+  if (isLive()) { const r = await liveSetActionStatus(threadId, actionId, status); return r.ok ? ok(undefined) : fail(r.error); }
   return withThread(threadId, (t) => { const a = t.actions.find((x) => x.id === actionId); if (a) a.status = status; });
 }
-export function setNextOn(threadId: Id, date: ISODate): Result {
+export async function setNextOn(threadId: Id, date: ISODate): Promise<Result> {
   if (date && date < today()) return fail('The next 1:1 cannot be in the past.');
+  if (isLive()) { const r = await liveSetNextOn(threadId, date); return r.ok ? ok(undefined) : fail(r.error); }
   return withThread(threadId, (t) => { t.nextOn = date || undefined; });
 }
-export function startThread(managerId: Id, reportId: Id, cadence: 'weekly' | 'fortnightly' | 'monthly'): Result<Id> {
+export async function startThread(managerId: Id, reportId: Id, cadence: 'weekly' | 'fortnightly' | 'monthly'): Promise<Result<Id>> {
   if (managerId === reportId) return fail('A person cannot hold a 1:1 with themselves.');
   if (hiringStore.get().threads.some((t) => t.managerId === managerId && t.reportId === reportId)) return fail('These two already have a 1:1 thread.');
+  if (isLive()) { const r = await liveStartThread(managerId, reportId, cadence); return r.ok ? ok(r.id) : fail(r.error); }
   const id = uid('oo');
   hiringStore.mutate((d) => { d.threads.push({ id, managerId, reportId, cadence, nextOn: addDays(today(), cadence === 'weekly' ? 7 : cadence === 'fortnightly' ? 14 : 30), notes: [], actions: [] }); });
   return ok(id);

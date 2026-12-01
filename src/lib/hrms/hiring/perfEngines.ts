@@ -4,7 +4,7 @@
 //   - nothing about a person's rating is shown to a group smaller than five, and 360 answers appear only at three or more.
 // Ratings never change pay. Nothing in this file touches compensation.
 
-import type { ActionItem, CalibrationMove, CycleStage, FeedbackRequest, Goal, Id, ISODate, KeyResult, OneNote, ProgressUpdate, Review, ReviewForm, Role } from './types';
+import type { ActionItem, CalibrationMove, CycleStage, FeedbackRequest, Goal, Id, ISODate, KeyResult, OneNote, OneThread, ProgressUpdate, Review, ReviewForm, Role } from './types';
 import { PERF_COMPETENCIES } from './types';
 import { diffDays } from '../format';
 
@@ -165,6 +165,18 @@ export function feedbackSummary(reqs: FeedbackRequest[]): FeedbackSummary {
   const comments = done.map((d) => (d.comment ?? '').trim()).filter(Boolean).sort((a, b) => a.localeCompare(b));
   return { ...base, averages, comments };
 }
+/**
+ * The 360 aggregate for a review, from whichever side actually holds the answers.
+ *
+ * In SAMPLE mode the answers are in this browser, so it is computed here. In LIVE mode the server never sends what any
+ * one reviewer said — that is the whole point of the threshold — so the per-row ratings are absent and computing from
+ * them would report "0 responded" however many people had replied. The server sends its own aggregate instead, and
+ * this prefers it. Every screen that shows 360 numbers must call THIS, not feedbackSummary directly.
+ */
+export function summaryFor(review: Pick<Review, 'feedback'> & { serverFeedback?: FeedbackSummary }): FeedbackSummary {
+  return review.serverFeedback ?? feedbackSummary(review.feedback);
+}
+
 export function validateFeedbackRequest(existing: FeedbackRequest[], add: Id[], employeeId: Id): string | null {
   if (add.includes(employeeId)) return 'You cannot ask for feedback from the person being reviewed.';
   const total = new Set([...existing.map((x) => x.reviewerId), ...add]).size;
@@ -221,4 +233,11 @@ export function visibleNotes(notes: OneNote[], role: Role): OneNote[] {
   return notes.filter((n) => !n.private || (role === 'manager' && n.authorRole === 'manager') || (role === 'employee' && n.authorRole === 'report'));
 }
 export const hiddenNoteCount = (notes: OneNote[], role: Role): number => notes.length - visibleNotes(notes, role).length;
+/**
+ * How many notes this role may not read, from whichever side holds them. In LIVE mode the server filters the private
+ * notes out of the response rather than sending them to be hidden, so counting what arrived would always say zero; the
+ * server sends the count instead. Screens must call this, not hiddenNoteCount directly.
+ */
+export const hiddenNotesFor = (thread: Pick<OneThread, 'notes'> & { hiddenNotes?: number }, role: Role): number =>
+  (thread.hiddenNotes ?? hiddenNoteCount(thread.notes, role));
 export const isOverdue = (a: ActionItem, today: ISODate): boolean => a.status !== 'done' && !!a.due && a.due < today;
