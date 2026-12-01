@@ -141,7 +141,7 @@ function GoalModal({ employeeId, initial, onClose }: { employeeId: string; initi
       footer={<>
         {initial && <Button variant="danger" onClick={async () => { if (await report(deleteGoal(initial.id), 'Goal deleted.')) onClose(); }} style={{ marginRight: 'auto' }}>Delete goal</Button>}
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={problems.length > 0} title={problems[0]} onClick={() => { const r = saveGoal(build()); if (r.ok) { toast.success('Goal saved.'); onClose(); } else setErr(r.error); }}>Save goal</Button>
+        <Button variant="primary" disabled={problems.length > 0} title={problems[0]} onClick={async () => { const r = await saveGoal(build()); if (r.ok) { toast.success('Goal saved.'); onClose(); } else setErr(r.error); }}>Save goal</Button>
       </>}>
       <FormGrid narrow={false} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
         <Field label="Objective" required htmlFor="gl-title" style={{ gridColumn: '1 / -1' }}><Input id="gl-title" value={f.title} onChange={(e) => { setF({ ...f, title: e.target.value }); setErr(null); }} /></Field>
@@ -176,7 +176,7 @@ function ProgressModal({ goal, kr, onClose }: { goal: Goal; kr: KeyResult; onClo
   const [err, setErr] = useState<string | null>(null);
   return (
     <Modal title="Update progress" width={480} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!comment.trim() || value.trim() === ''} onClick={() => { const r = addProgress(goal.id, kr.id, Number(value), comment); if (r.ok) { toast.success('Progress saved.'); onClose(); } else setErr(r.error); }}>Save update</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!comment.trim() || value.trim() === ''} onClick={async () => { const r = await addProgress(goal.id, kr.id, Number(value), comment); if (r.ok) { toast.success('Progress saved.'); onClose(); } else setErr(r.error); }}>Save update</Button></>}>
       <div style={{ fontSize: 13.5, color: T.dim }}>{goal.title}: <b style={{ color: T.text }}>{kr.title}</b>. Now {fmtVal(kr.current, kr.unit)}, target {fmtVal(kr.target, kr.unit)}.</div>
       <Field label={`New value (${kr.unit})`} required htmlFor="pg-value"><Input id="pg-value" inputMode="decimal" value={value} onChange={(e) => { setValue(e.target.value); setErr(null); }} /></Field>
       <Field label="Comment" required htmlFor="pg-comment" hint="What changed since the last update?"><Textarea id="pg-comment" rows={3} value={comment} onChange={(e) => { setComment(e.target.value); setErr(null); }} /></Field>

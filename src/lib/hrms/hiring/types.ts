@@ -103,11 +103,27 @@ export const RATING_LABEL: Record<number, string> = { 1: 'Needs improvement', 2:
 export interface ReviewForm { ratings: Record<string, number>; strengths: string; development: string; overall?: number; submittedOn?: ISODate }
 export interface FeedbackRequest { id: Id; reviewerId: Id; requestedOn: ISODate; status: 'requested' | 'submitted'; ratings?: Record<string, number>; comment?: string; submittedOn?: ISODate }
 export interface CalibrationMove { id: Id; from: number; to: number; reason: string; by: string; on: ISODate }
-export interface Review { id: Id; employeeId: Id; managerId: Id; self: ReviewForm; manager: ReviewForm; feedback: FeedbackRequest[]; moves: CalibrationMove[] }
+export interface Review {
+  id: Id; employeeId: Id; managerId: Id; self: ReviewForm; manager: ReviewForm; feedback: FeedbackRequest[]; moves: CalibrationMove[];
+  /**
+   * LIVE MODE ONLY: the server's anonymous 360 aggregate. The server never sends what any one reviewer said, so the
+   * browser cannot recompute it — `perfEngines.summaryFor()` prefers this and falls back to the local computation in
+   * sample mode. Absent in sample mode, where the answers are in this browser and the aggregate is computed here.
+   */
+  serverFeedback?: import('./perfEngines').FeedbackSummary;
+}
 
 export interface OneNote { id: Id; on: ISODate; authorRole: 'manager' | 'report'; text: string; private: boolean }
 export interface ActionItem { id: Id; text: string; owner: 'manager' | 'report'; due?: ISODate; status: 'open' | 'in_progress' | 'done'; createdOn: ISODate }
-export interface OneThread { id: Id; managerId: Id; reportId: Id; cadence: 'weekly' | 'fortnightly' | 'monthly'; nextOn?: ISODate; notes: OneNote[]; actions: ActionItem[] }
+export interface OneThread {
+  id: Id; managerId: Id; reportId: Id; cadence: 'weekly' | 'fortnightly' | 'monthly'; nextOn?: ISODate; notes: OneNote[]; actions: ActionItem[];
+  /**
+   * LIVE MODE ONLY: how many notes the asking role may not read. The server filters the private notes out of the
+   * response rather than sending them to be hidden, so the count is the only thing left to show. In sample mode every
+   * note is in this browser and `hiddenNoteCount()` works it out from them.
+   */
+  hiddenNotes?: number;
+}
 
 // ───────────────────────────── the store ─────────────────────────────
 export interface HiringState {

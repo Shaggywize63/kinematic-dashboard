@@ -8,7 +8,8 @@ import { Field, Input, Segmented, Select, Textarea } from '../../ui';
 import { fmtDate } from '../../../lib/hrms/format';
 import type { HrmsDb } from '../../../lib/hrms/types';
 import { PERF_COMPETENCIES, RATING_LABEL, type HiringState, type Review, type ReviewForm, type Role } from '../../../lib/hrms/hiring/types';
-import { MIN_FEEDBACK, canEditForm, canSeeManagerReview, canSeeSelf, feedbackSummary, isSubmitted, submitProblems } from '../../../lib/hrms/hiring/perfEngines';
+import { MIN_FEEDBACK, canEditForm, canSeeManagerReview, canSeeSelf, isSubmitted, submitProblems, summaryFor } from '../../../lib/hrms/hiring/perfEngines';
+import { setPerfRole } from '../../../lib/hrms/hiring/live/performanceSource';
 import { requestFeedback, respondFeedback, saveReviewDraft, submitReview } from '../../../lib/hrms/hiring/store';
 import { RatingInput, Row, Simulation, deptName, empName, report, subtle, toast, mono } from './shared';
 import { participants } from './perfShared';
@@ -29,7 +30,7 @@ export default function PerfReviews({ db, st }: { db: HrmsDb; st: HiringState })
     { key: 'm', label: 'Manager', sortValue: (r) => empName(db, r.review.managerId), render: (r) => empName(db, r.review.managerId) },
     { key: 's', label: 'Self review', nowrap: true, sortValue: (r) => formState(r.review.self), render: (r) => <Badge tone={FORM_BADGE[formState(r.review.self)].tone} dot>{FORM_BADGE[formState(r.review.self)].label}</Badge> },
     { key: 'mg', label: 'Manager review', nowrap: true, sortValue: (r) => formState(r.review.manager), render: (r) => <Badge tone={FORM_BADGE[formState(r.review.manager)].tone} dot>{FORM_BADGE[formState(r.review.manager)].label}</Badge> },
-    { key: 'f', label: '360 feedback', align: 'right', nowrap: true, render: (r) => { const f = feedbackSummary(r.review.feedback); return f.requested ? `${f.responded} of ${f.requested}` : <span style={{ color: T.mute }}>None asked</span>; } },
+    { key: 'f', label: '360 feedback', align: 'right', nowrap: true, render: (r) => { const f = summaryFor(r.review); return f.requested ? `${f.responded} of ${f.requested}` : <span style={{ color: T.mute }}>None asked</span>; } },
     { key: 'a', label: '', align: 'right', render: (r) => <Button size="sm" aria-label={`Open review for ${empName(db, r.review.employeeId)}`} onClick={(e) => { e.stopPropagation(); setOpenId(r.review.id); }}>Open</Button> },
   ];
   return (
@@ -48,7 +49,11 @@ export default function PerfReviews({ db, st }: { db: HrmsDb; st: HiringState })
 // ───────────────────────────── one review ─────────────────────────────
 function ReviewModal({ db, st, id, onClose }: { db: HrmsDb; st: HiringState; id: string; onClose: () => void }) {
   const r = st.reviews.find((x) => x.id === id);
-  const [role, setRole] = useState<Role>('hr');
+  const [role, setRoleLocal] = useState<Role>('hr');
+  // In live mode the server redacts its answer for the role that asked, so a role switch is a RE-READ, not a filter
+  // over what is already here. setPerfRole triggers that reload; in sample mode it is a no-op and the local state is
+  // the whole story.
+  const setRole = (next: Role) => { setRoleLocal(next); setPerfRole(next); };
   if (!r) return null;
   const emp = empName(db, r.employeeId), mgr = empName(db, r.managerId);
   return (
@@ -113,10 +118,12 @@ function FormPanel({ review, which, role }: { review: Review; which: 'self' | 'm
       {err && <Note tone="red">{err}</Note>}
       {editable && (
         <Row>
-          <Button disabled={!dirty} onClick={() => report(save(), 'Draft saved.')}>Save draft</Button>
-          <Button variant="primary" disabled={problems.length > 0} title={problems[0]} onClick={() => {
-            if (dirty) { const s = save(); if (!s.ok) { setErr(s.error); return; } }
-            const r = submitReview(review.id, which, role);
+          <Button disabled={!dirty} onClick={() => void report(save(), 'Draft saved.')}>Save draft</Button>
+          <Button variant="primary" disabled={problems.length > 0} title={problems[0]} onClick={async () => {
+            // The draft has to LAND before the submit: in live mode both are server calls, and submitting first would
+            // ask the server to check a form it has not been told about yet.
+            if (dirty) { const s = await save(); if (!s.ok) { setErr(s.error); return; } }
+            const r = await submitReview(review.id, which, role);
             if (r.ok) toast.success('Submitted. The review is now locked.'); else setErr(r.error);
           }}>Submit and lock</Button>
           {problems.length > 0 && <span data-testid={`${which}-problems`} style={subtle}>{problems[0]}</span>}
@@ -128,7 +135,7 @@ function FormPanel({ review, which, role }: { review: Review; which: 'self' | 'm
 
 // ───────────────────────────── 360 feedback ─────────────────────────────
 function Feedback360({ db, st, r, role }: { db: HrmsDb; st: HiringState; r: Review; role: Role }) {
-  const sum = feedbackSummary(r.feedback);
+  const sum = summaryFor(r);
   const [pick, setPick] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [as, setAs] = useState('');
@@ -164,7 +171,7 @@ function Feedback360({ db, st, r, role }: { db: HrmsDb; st: HiringState; r: Revi
             ))}
           </div>
           {err && <Note tone="red">{err}</Note>}
-          <div><Button disabled={pick.length === 0} onClick={() => { const x = requestFeedback(r.id, pick); if (x.ok) { toast.success(`Feedback requested from ${pick.length} people (simulation, nothing was sent).`); setPick([]); } else setErr(x.error); }}>Request feedback</Button></div>
+          <div><Button disabled={pick.length === 0} onClick={async () => { const x = await requestFeedback(r.id, pick); if (x.ok) { toast.success(`Feedback requested from ${pick.length} people (simulation, nothing was sent).`); setPick([]); } else setErr(x.error); }}>Request feedback</Button></div>
           <Simulation>Requests are recorded here. This preview sends no message to the peers.</Simulation>
         </div>
       )}
@@ -190,7 +197,7 @@ function RespondForm({ reviewId, requestId, onDone }: { reviewId: string; reques
       {PERF_COMPETENCIES.map((c) => <Row key={c} style={{ justifyContent: 'space-between' }}><span style={{ fontSize: 13.5 }}>{c}</span><RatingInput label={`Peer rating, ${c}`} value={ratings[c]} labels={RATING_LABEL} onChange={(n) => setRatings((x) => ({ ...x, [c]: n }))} /></Row>)}
       <Field label="One comment (optional)" htmlFor="peer-comment"><Input id="peer-comment" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
       {err && <Note tone="red">{err}</Note>}
-      <div><Button variant="primary" disabled={!complete} onClick={() => { const x = respondFeedback(reviewId, requestId, ratings, comment); if (x.ok) { toast.success('Feedback submitted and locked.'); onDone(); } else setErr(x.error); }}>Submit feedback</Button></div>
+      <div><Button variant="primary" disabled={!complete} onClick={async () => { const x = await respondFeedback(reviewId, requestId, ratings, comment); if (x.ok) { toast.success('Feedback submitted and locked.'); onDone(); } else setErr(x.error); }}>Submit feedback</Button></div>
     </div>
   );
 }

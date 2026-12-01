@@ -106,8 +106,8 @@ function MoveDialog({ db, review, onClose }: { db: HrmsDb; review: Review; onClo
   const problem = to ? validateMove(review, Number(to), reason) : 'Choose the new rating.';
   return (
     <Modal title={`Move the rating of ${empName(db, review.employeeId)}`} width={500} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!!problem} title={problem ?? undefined} onClick={() => {
-        const r = moveRating(review.id, Number(to), reason);
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!!problem} title={problem ?? undefined} onClick={async () => {
+        const r = await moveRating(review.id, Number(to), reason);
         if (r.ok) { toast.success('Rating moved and logged.'); onClose(); } else setErr(r.error);
       }}>Move and log</Button></>}>
       <div style={{ fontSize: 13.5, color: T.dim, lineHeight: 1.55 }}>The manager rated {review.manager.overall}. The rating that stands is <b style={{ color: T.text }}>{current}</b> ({RATING_LABEL[current]}). A change is a decision by people, with a reason anyone can read later. It does not change pay.</div>
