@@ -7,6 +7,8 @@ import api, { getActingAs, setActingAs, getImpersonateUser, stopImpersonation, t
 import { webChatsApi } from '../../lib/webChatsApi';
 import { crmLeads } from '../../lib/crmApi';
 import { WHATS_NEW, markSectionSeen } from '../../lib/whatsNew';
+import { SUPPORT_INTRO_ID, hasSeenIntro, markIntroSeen } from '../../lib/intros';
+import SupportIntroModal from '../../components/support/SupportIntroModal';
 import StagingBoot from './StagingBoot';
 import NewDesignBoot from '../../components/shared/NewDesignBoot';
 import AuroraSky from '../../components/shared/AuroraSky';
@@ -320,6 +322,28 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   })();
 
   const isSuperAdmin = (userRole || '').toLowerCase().replace(/-/g, '_') === 'super_admin';
+
+  // ── Help & Support introduction ─────────────────────────────────────────────
+  // Shown once per browser, a beat after the first dashboard page settles so it never lands on a
+  // half-painted screen. Suppressed for the Kinematic team (an operator gets the cross-customer
+  // inbox, and this copy is written for a customer) and while a super admin is viewing AS a client
+  // or user, so that view stays a faithful picture of theirs.
+  //
+  // The operator test is deliberately a touch broader than the API's own allow-list
+  // (`isPlatformOperator`: named emails): a stray super admin who sees nothing is a non-event,
+  // whereas an operator shown "tell us what's wrong" reads as a bug.
+  const introSuppressed = isMasterAdmin(user) || (isSuperAdmin && !((user as any)?.client_id || (user as any)?.clientId));
+  const [supportIntroOpen, setSupportIntroOpen] = useState(false);
+  useEffect(() => {
+    if (!user || actingAs || impersonate || introSuppressed) return;
+    if (hasSeenIntro(SUPPORT_INTRO_ID)) return;
+    const t = setTimeout(() => setSupportIntroOpen(true), 1000);
+    return () => clearTimeout(t);
+  }, [user, actingAs, impersonate, introSuppressed]);
+  const closeSupportIntro = useCallback(() => {
+    markIntroSeen(SUPPORT_INTRO_ID);
+    setSupportIntroOpen(false);
+  }, []);
 
   // A scoped, read-only cross-tenant VIEWER (e.g. the SRS + BMW "Lead Viewer"
   // account). Such a user IS treated as a platform admin for the client picker
@@ -1036,6 +1060,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             {children}
           </div>
         </main>
+        {supportIntroOpen && <SupportIntroModal onClose={closeSupportIntro} />}
         {/* KINI AI assistant — removed entirely for BMW (no KINI surfaces). */}
         {token && !bmwActive && <KinematicAI token={token} />}
         {token && (
