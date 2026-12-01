@@ -32,6 +32,23 @@ interface Health {
   agent_last_error: string | null;
   agent_last_error_at: string | null;
 }
+// Which Tally ledger / voucher type each kind of entry posts to. Blank GST ledgers = not used (exempt goods).
+const MAPPING_FIELDS: Array<{ key: string; label: string; placeholder: string; group: 'ledger' | 'voucher' }> = [
+  { key: 'sales_ledger_name',        label: 'Sales',          placeholder: 'Sales Account', group: 'ledger' },
+  { key: 'credit_note_ledger_name',  label: 'Sales returns',  placeholder: 'Sales Returns', group: 'ledger' },
+  { key: 'cash_ledger_name',         label: 'Cash',           placeholder: 'Cash',          group: 'ledger' },
+  { key: 'bank_ledger_name',         label: 'Bank',           placeholder: 'Bank',          group: 'ledger' },
+  { key: 'round_off_ledger_name',    label: 'Round off',      placeholder: 'Round Off',     group: 'ledger' },
+  { key: 'cgst_ledger_name',         label: 'CGST',           placeholder: 'blank = not used', group: 'ledger' },
+  { key: 'sgst_ledger_name',         label: 'SGST',           placeholder: 'blank = not used', group: 'ledger' },
+  { key: 'igst_ledger_name',         label: 'IGST',           placeholder: 'blank = not used', group: 'ledger' },
+  { key: 'cess_ledger_name',         label: 'Cess',           placeholder: 'blank = not used', group: 'ledger' },
+  { key: 'sales_voucher_type',       label: 'Invoice',        placeholder: 'Sales',         group: 'voucher' },
+  { key: 'sales_order_voucher_type', label: 'Order',          placeholder: 'Sales Order',   group: 'voucher' },
+  { key: 'receipt_voucher_type',     label: 'Payment',        placeholder: 'Receipt',       group: 'voucher' },
+  { key: 'credit_note_voucher_type', label: 'Return',         placeholder: 'Credit Note',   group: 'voucher' },
+];
+
 interface PushCounts { queued: number; retried: number; already: number }
 interface PushResult { dealers: PushCounts; products: PushCounts }
 interface Master {
@@ -115,6 +132,9 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
   });
   const [orderTrigger, setOrderTrigger] = useState<'approved' | 'placed'>(integration.config?.order_sync_trigger === 'placed' ? 'placed' : 'approved');
   const [pushed, setPushed] = useState<PushResult | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>(() =>
+    Object.fromEntries(MAPPING_FIELDS.map(f => [f.key, typeof integration.config?.[f.key] === 'string' ? String(integration.config[f.key]) : ''])));
+  const [showMapping, setShowMapping] = useState(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refresh = useCallback(async () => {
@@ -159,6 +179,22 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
     setOrderTrigger(value);
     onChanged();
   }, value === 'placed' ? 'Orders now go to Tally as soon as they are placed' : 'Orders now go to Tally once approved');
+
+  const saveMapping = () => act('mapping', async () => {
+    // Blank ledger / voucher type fields fall back to Tally's standard names, except GST and cess
+    // ledgers, where blank means "not used" (a company that only sells exempt goods has none).
+    const next: Record<string, unknown> = { ...integration.config };
+    for (const f of MAPPING_FIELDS) {
+      const v = (mapping[f.key] ?? '').trim();
+      const optionalTax = /^(cgst|sgst|igst|cess)_ledger_name$/.test(f.key);
+      if (v) next[f.key] = v;
+      else if (optionalTax) next[f.key] = '';
+      else delete next[f.key];
+    }
+    await api.patch(`${BASE}/${integration.id}`, { config: next });
+    integration.config = next;
+    onChanged();
+  }, 'Saved. The checklist re-checks these names in Tally.');
 
   const pushAll = () => act('push-all', async () => {
     const r = await api.post<{ data: PushResult }>(`${BASE}/${integration.id}/push-masters`, { dealers: true, products: true });
@@ -253,16 +289,47 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
           </section>
 
           <section>
+            <div style={sectionTitle}><InlineIcon icon={Settings2} size={13} />Tally ledgers &amp; voucher types</div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
+              Use the exact names from your Tally company (spaces and case matter). Leave a GST ledger blank if you only sell exempt goods.
+            </div>
+            <button style={{ ...miniBtn, ...iconBtn, gap: 4 }} onClick={() => setShowMapping(v => !v)}>
+              <InlineIcon icon={Settings2} size={12} />{showMapping ? 'Hide' : 'Edit ledger and voucher type names'}
+            </button>
+            {showMapping && (
+              <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {(['ledger', 'voucher'] as const).map(group => (
+                  <div key={group}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 6 }}>{group === 'ledger' ? 'Ledgers' : 'Voucher types'}</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8 }}>
+                      {MAPPING_FIELDS.filter(f => f.group === group).map(f => (
+                        <label key={f.key} htmlFor={`tally-map-${f.key}`} style={{ fontSize: 11, color: 'var(--text-dim)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          {f.label}
+                          <input id={`tally-map-${f.key}`} value={mapping[f.key] ?? ''} placeholder={f.placeholder}
+                            onChange={e => setMapping(m => ({ ...m, [f.key]: e.target.value }))} style={{ ...input, padding: '6px 10px', fontSize: 12 }} />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <div><button style={{ ...primaryBtn, ...iconBtn }} disabled={busy === 'mapping'} onClick={saveMapping}><InlineIcon icon={Check} size={14} />{busy === 'mapping' ? 'Saving…' : 'Save names'}</button></div>
+              </div>
+            )}
+          </section>
+
+          <section>
             <div style={sectionTitle}><InlineIcon icon={Upload} size={13} />Send Kinematic dealers &amp; products to Tally</div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
               Creates every active dealer as a Sundry Debtor ledger and every product as a stock item, so orders and invoices find them.
               Anything already in Tally (sent before, or linked by Pull from Tally) is skipped, and nothing is duplicated.
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button style={{ ...primaryBtn, ...iconBtn }} disabled={!health.ready || busy === 'push-all'} onClick={pushAll}>
+              <button style={{ ...primaryBtn, ...iconBtn }} disabled={!health.ready || !health.last_master_sync_at || busy === 'push-all'} onClick={pushAll}>
                 <InlineIcon icon={Upload} size={14} />{busy === 'push-all' ? 'Queuing…' : 'Send all dealers & products'}
               </button>
-              {!health.ready && <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Fix the checklist first</span>}
+              {!health.ready
+                ? <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Fix the checklist first</span>
+                : !health.last_master_sync_at && <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Pull from Tally first, so dealers and products Tally already has are matched instead of duplicated</span>}
             </div>
             {pushed && (
               <div style={{ fontSize: 12, color: 'var(--text)', marginTop: 8 }}>
