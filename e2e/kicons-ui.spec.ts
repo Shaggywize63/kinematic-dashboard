@@ -2,16 +2,19 @@ import { test, expect, type Page } from '@playwright/test';
 import { mockApi, seedSession, SEED_USER } from './utils';
 
 /**
- * The designed icon family in the real app (src/lib/kicons): the demo account gets the Kinematic glyphs across the
- * page and the sidebar; flipping the header toggle swaps them back and forth IN PLACE (no reload); the active nav
- * item's signature node turns brand red; every other account keeps lucide's icons untouched.
+ * The designed icon family in the real app (src/lib/kicons). The new design is rolled out to every account, so the
+ * Kinematic glyphs are what ANY signed-in user sees across the page and the sidebar; flipping the header toggle
+ * swaps them back and forth IN PLACE (no reload); the active nav item's signature node turns brand red; and
+ * choosing Classic gives lucide's icons back.
+ *
+ * `open(page, user, design)` pins the choice, because it is a per-user preference — see seedSession in utils.ts.
  */
 
 const DEMO_USER = { ...SEED_USER, id: 'u-demo', name: 'Demo Rep', email: 'demo@kinematicapp.com' };
 const OTHER_USER = { ...SEED_USER, id: 'u-other', name: 'Other Rep', email: 'rep@tata.com' };
 
-async function open(page: Page, user: Record<string, unknown>) {
-  await seedSession(page, user);
+async function open(page: Page, user: Record<string, unknown>, design: 'classic' | 'new' = 'new') {
+  await seedSession(page, user, { design });
   await mockApi(page, { me: { success: true, data: user } });
   await page.goto('/dashboard');
   await expect(page.getByText('Total forms filled').first()).toBeVisible({ timeout: 30_000 });
@@ -21,7 +24,7 @@ const kicons = (page: Page) => page.locator('svg.kicon');
 const lucideOnly = (page: Page) => page.locator('svg.lucide:not(.kicon)');
 const toggle = (page: Page, name: 'Classic' | 'New') => page.getByTestId('design-toggle').getByRole('button', { name, exact: true });
 
-test.describe('Designed icons — demo account', () => {
+test.describe('Designed icons — any account with the new design on', () => {
   test('the page and the sidebar draw the Kinematic glyphs', async ({ page }) => {
     await open(page, DEMO_USER);
     await expect.poll(() => kicons(page).count()).toBeGreaterThan(15);
@@ -80,11 +83,19 @@ test.describe('Designed icons — demo account', () => {
   });
 });
 
-test.describe('Designed icons — everyone else', () => {
-  test('keep lucide: no Kinematic glyph anywhere', async ({ page }) => {
+test.describe('Designed icons — an ordinary customer account', () => {
+  /** The rollout: this is a plain tenant login, not the demo one, and it gets the glyphs and the toggle too. */
+  test('gets the Kinematic glyphs and the toggle, same as any other account', async ({ page }) => {
     await open(page, OTHER_USER);
+    await expect.poll(() => kicons(page).count()).toBeGreaterThan(15);
+    await expect(page.getByTestId('design-toggle')).toBeVisible();
+  });
+
+  test('choosing Classic gives lucide back, with no Kinematic glyph anywhere', async ({ page }) => {
+    await open(page, OTHER_USER, 'classic');
     await expect.poll(() => lucideOnly(page).count()).toBeGreaterThan(15);
     expect(await kicons(page).count()).toBe(0);
-    await expect(page.getByTestId('design-toggle')).toHaveCount(0);
+    // The toggle is still there, so they can come back to the new design.
+    await expect(page.getByTestId('design-toggle')).toBeVisible();
   });
 });

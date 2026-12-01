@@ -2,6 +2,9 @@ import type { Page, Route } from '@playwright/test';
 // The real id, not a copy: bumping it to re-announce an intro must never silently stop the harness
 // from suppressing the popup (which would flake every other spec).
 import { SUPPORT_INTRO_ID } from '../src/lib/intros';
+// Likewise the real key function: the Classic/New choice is a per-user preference, so the harness pins one
+// rather than inheriting whatever the rollout currently defaults to (see seedSession's `design` option).
+import { designPrefKey } from '../src/lib/newDesign';
 
 /**
  * Shared helpers for the Kinematic dashboard E2E suite.
@@ -64,21 +67,38 @@ export async function demoLogin(page: Page): Promise<void> {
  * the clicks of every other spec, as a timing-dependent failure that looks like a flake. Only the
  * spec that tests the popup itself passes `false`.
  */
+/**
+ * Seeds a signed-in session.
+ *
+ * `design` PINS THE CLASSIC/NEW CHOICE, and defaults to 'classic'. The new design is rolled out to every
+ * account (src/lib/newDesign.ts) and is the default for anyone who has never chosen, so without pinning it
+ * every spec here would silently start testing the new design the day that rollout flag moved. These specs
+ * were written against Classic; the ones that are about the new design ask for it explicitly, and the
+ * demo-login spec goes through the real login screen instead of this helper.
+ *
+ * It pins only the STARTING choice: if the spec then clicks the header toggle, that click survives a reload,
+ * because this seeds the key only when nothing is stored for that user yet.
+ */
 export async function seedSession(
   page: Page,
   user: Record<string, unknown> = SEED_USER,
-  opts: { seenIntros?: boolean } = {},
+  opts: { seenIntros?: boolean; design?: 'classic' | 'new' } = {},
 ): Promise<void> {
   const seenIntros = opts.seenIntros !== false;
+  const designKey = designPrefKey(String((user as { email?: unknown }).email ?? ''));
+  const designValue = opts.design === 'new' ? '1' : '0';
   await page.addInitScript(
-    ([u, seen, introId]) => {
+    ([u, seen, introId, dKey, dValue]) => {
       const w = window as unknown as { localStorage: Storage };
       w.localStorage.setItem('kinematic_token', 'e2e-token');
       w.localStorage.setItem('kinematic_user', JSON.stringify(u));
       w.localStorage.setItem('kinematic_expiry', String(Math.floor(Date.now() / 1000) + 86_400));
       if (seen) w.localStorage.setItem('kinematic_seen_intros', JSON.stringify({ [introId as string]: '2026-01-01T00:00:00.000Z' }));
+      // Only when nothing is stored yet. This script runs on EVERY navigation, so writing unconditionally would
+      // undo a toggle click on the next reload — which is exactly what a spec about the choice sticking checks.
+      if (w.localStorage.getItem(dKey as string) === null) w.localStorage.setItem(dKey as string, dValue as string);
     },
-    [user, seenIntros, SUPPORT_INTRO_ID] as [Record<string, unknown>, boolean, string],
+    [user, seenIntros, SUPPORT_INTRO_ID, designKey, designValue] as [Record<string, unknown>, boolean, string, string, string],
   );
 }
 
