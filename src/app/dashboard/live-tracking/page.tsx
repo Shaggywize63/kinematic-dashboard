@@ -64,8 +64,26 @@ interface Warehouse {
 interface Zone { id: string; name: string; city?: string; }
 interface TrailPoint { lat: number; lng: number; battery_percentage?: number; captured_at: string; activity_type?: string; }
 
-/* Live Trailing is field-executive-only: Supervisors / Outlets / Warehouses
- * layers were removed on request, so the map + side list show FEs alone. */
+/* Who lands on which layer.
+ *
+ * The map has two people layers: field reps, and the manager tier above them.
+ * `admin` / `main-admin` sit in the manager bucket rather than being dropped,
+ * because a tenant can opt its managers into live tracking via the backend's
+ * `clients.settings.live_tracking_includes_managers` flag (e.g. an Operation
+ * Head who runs their own visits alongside the team). For every other tenant
+ * the API never returns an admin here, so bucketing them is a no-op.
+ *
+ * `client` / `super-admin` are portal + platform logins that are never in the
+ * field, so they stay off the map entirely.
+ */
+const SUPERVISOR_ROLES = ['supervisor', 'city-manager', 'program-manager', 'hr', 'admin', 'main-admin'];
+const NEVER_TRACKED_ROLES = ['client', 'super-admin'];
+const roleKey = (l: { role?: string | null }): string => (l.role || '').toLowerCase().replace(/_/g, '-');
+const isSupervisorLoc = (l: FELoc): boolean => SUPERVISOR_ROLES.includes(roleKey(l));
+const isFieldRepLoc = (l: FELoc): boolean => {
+  const r = roleKey(l);
+  return !NEVER_TRACKED_ROLES.includes(r) && !SUPERVISOR_ROLES.includes(r);
+};
 
 const STATUS_COLOR: Record<string, string> = {
   active:      C.green,
@@ -1070,16 +1088,8 @@ export default function LiveTrackingPage() {
       if (isDemo) {
         const locData = demoMocks.mockLocations();
         const locs: FELoc[] = locData.data.locations as FELoc[];
-        setFEs(locs.filter((l: FELoc) => {
-          const r = (l.role || '').toLowerCase().replace(/_/g, '-');
-          const isRestricted = ['admin', 'main-admin', 'client', 'super-admin'].includes(r);
-          const isSupervisor = ['supervisor', 'city-manager', 'program-manager', 'hr'].includes(r);
-          return !isRestricted && !isSupervisor;
-        }));
-        setSupervisors(locs.filter((l: FELoc) => {
-          const r = (l.role || '').toLowerCase().replace(/_/g, '-');
-          return ['supervisor', 'city-manager', 'program-manager', 'hr'].includes(r);
-        }));
+        setFEs(locs.filter(isFieldRepLoc));
+        setSupervisors(locs.filter(isSupervisorLoc));
         setOutlets([]);
         setWarehouses([]);
         setZones([]);
@@ -1093,16 +1103,8 @@ export default function LiveTrackingPage() {
 
         if (locRes.status === 'fulfilled') {
           const locs: FELoc[] = (locRes.value?.data ?? locRes.value)?.locations || (locRes.value?.data ?? locRes.value) || [];
-          setFEs(locs.filter((l: FELoc) => {
-            const r = (l.role || '').toLowerCase().replace(/_/g, '-');
-            const isRestricted = ['admin', 'main-admin', 'client', 'super-admin'].includes(r);
-            const isSupervisor = ['supervisor', 'city-manager', 'program-manager', 'hr'].includes(r);
-            return !isRestricted && !isSupervisor;
-          }));
-          setSupervisors(locs.filter((l: FELoc) => {
-            const r = (l.role || '').toLowerCase().replace(/_/g, '-');
-            return ['supervisor', 'city-manager', 'program-manager', 'hr'].includes(r);
-          }));
+          setFEs(locs.filter(isFieldRepLoc));
+          setSupervisors(locs.filter(isSupervisorLoc));
         } else {
           setError(`Failed to load live locations: ${(locRes as PromiseRejectedResult).reason?.message || 'Unknown error'}`);
         }
