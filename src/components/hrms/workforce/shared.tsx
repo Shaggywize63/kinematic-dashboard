@@ -2,8 +2,10 @@
 // Small pieces shared by the four workforce pages.
 
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { Badge, Button, Card, CardTitle, Modal, T } from '../ui';
 import { Field, Textarea } from '../../ui';
+import type { Result as ActionResult } from '../../../lib/hrms/workforce/store';
 import type { WageRequest } from '../../../lib/hrms/workforce/types';
 
 /** A card with a title row. */
@@ -62,22 +64,40 @@ export function RiskMeter({ level, label }: { level: 'low' | 'medium' | 'high'; 
  * should be able to look back on: a hold, a rejection, a decline, an accepted mismatch. `onSubmit` returns an error
  * message to show, or null when it worked.
  */
+/**
+ * Awaits an action and toasts the outcome. Returns true when it worked, so a caller can clear its own state. Every
+ * workforce action is async since phase 16, because in live mode each one is a server call.
+ */
+export async function report<T>(r: ActionResult<T> | Promise<ActionResult<T>>, success?: string): Promise<boolean> {
+  const res = await r;
+  if (res.ok) { if (success) toast.success(success); return true; }
+  toast.error(res.error);
+  return false;
+}
+
 export function ReasonModal({ title, intro, label, placeholder, confirmLabel, danger, second, onSubmit, onClose, width = 520 }: {
   title: string; intro?: ReactNode; label: string; placeholder?: string; confirmLabel: string; danger?: boolean;
   second?: { label: string; placeholder?: string };
-  onSubmit: (text: string, second: string) => string | null; onClose: () => void; width?: number;
+  /** Returns the refusal to show, or null when it worked. May be async: in live mode this is a server call. */
+  onSubmit: (text: string, second: string) => string | null | Promise<string | null>; onClose: () => void; width?: number;
 }) {
   const id = useId();
   const [text, setText] = useState('');
   const [other, setOther] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const submit = () => { const err = onSubmit(text, other); if (err) setError(err); else onClose(); };
+  const [busy, setBusy] = useState(false);
+  const submit = () => {
+    setBusy(true);
+    void Promise.resolve(onSubmit(text, other))
+      .then((err) => { if (err) setError(err); else onClose(); })
+      .finally(() => setBusy(false));
+  };
   return (
     <Modal title={title} width={width} onClose={onClose}
       footer={(
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={submit}>{confirmLabel}</Button>
+          <Button variant={danger ? 'danger' : 'primary'} disabled={busy} onClick={submit}>{busy ? 'Saving…' : confirmLabel}</Button>
         </>
       )}>
       {intro && <div style={{ fontSize: 13.5, color: T.dim, lineHeight: 1.55 }}>{intro}</div>}
