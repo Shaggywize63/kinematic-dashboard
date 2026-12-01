@@ -3,12 +3,13 @@ import { mockApi, seedSession, SEED_USER } from './utils';
 import { apiPath, ok } from './spark';
 
 /**
- * The staged "Recent updates" redesign on the lead's Timeline tab (lib/recentUpdatesDesign.ts).
+ * The "Recent updates" redesign on the lead's Timeline tab, part of the new design (lib/newDesign.ts).
  *
- * Drives the REAL UI against mocked APIs: the demo account gets the redesign (with a Classic ⇄ New
- * toggle that sticks), everyone else keeps the classic notes with no toggle. Posting a note in the
- * new design shows the "Posted · log it as" strip, highlights the new note, and a "log as" chip
- * opens the activity form pre-filled from that note.
+ * Drives the REAL UI against mocked APIs. The new design is rolled out to EVERY account now, so the
+ * redesign and its Classic ⇄ New toggle are what any signed-in rep gets, demo or customer; choosing
+ * Classic brings the old notes back and sticks. Posting a note in the new design shows the
+ * "Posted · log it as" strip, highlights the new note, and a "log as" chip opens the activity form
+ * pre-filled from that note.
  */
 
 const LEAD = {
@@ -26,9 +27,13 @@ const EXISTING = {
 const DEMO_USER = { ...SEED_USER, id: 'u-demo', name: 'Demo Rep', email: 'demo@kinematicapp.com' };
 const OTHER_USER = { ...SEED_USER, id: 'u-other', name: 'Other Rep', email: 'rep@tata.com' };
 
-async function setup(page: Page, user: Record<string, unknown>) {
+/**
+ * `design` is what the account starts on. 'unset' stores no preference, so the rollout's own default
+ * applies — the one test here that is about that default asks for it; the rest pin what they test.
+ */
+async function setup(page: Page, user: Record<string, unknown>, design: 'classic' | 'new' | 'unset' = 'new') {
   const updates: Array<Record<string, unknown>> = [EXISTING];
-  await seedSession(page, user);
+  await seedSession(page, user, { design });
   await mockApi(page, {
     settings: { success: true, data: { business_type: 'b2b', config: { field_overrides: {} } } },
     me: { success: true, data: user },
@@ -65,9 +70,9 @@ const postNote = async (page: Page, text: string) => {
   await page.getByRole('button', { name: 'Add update' }).click();
 };
 
-test.describe('Recent updates redesign — demo account', () => {
+test.describe('Recent updates redesign — an account on the new design', () => {
   test('sees the toggle, defaults to the new design, and the note card shows the IST stamp', async ({ page }) => {
-    await setup(page, DEMO_USER);
+    await setup(page, DEMO_USER, 'unset');   // nothing stored: this is the rollout's own default
     await openTimeline(page);
 
     await expect(page.getByTestId('design-toggle')).toBeVisible();
@@ -144,12 +149,22 @@ test.describe('Recent updates redesign — demo account', () => {
   });
 });
 
-test.describe('Recent updates redesign — everyone else', () => {
-  test('keeps the classic notes: no toggle, no new cards, no Posted strip', async ({ page }) => {
-    await setup(page, OTHER_USER);
+test.describe('Recent updates redesign — an ordinary customer account', () => {
+  test('gets the redesign too, with the same toggle', async ({ page }) => {
+    await setup(page, OTHER_USER, 'unset');   // a customer rep, nothing stored: same default as anyone else
     await openTimeline(page);
 
-    await expect(page.getByTestId('design-toggle')).toHaveCount(0);
+    await expect(page.getByTestId('design-toggle')).toBeVisible();
+    await expect(toggle(page, 'New')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('note-card')).toHaveCount(1);
+    await expect(page.getByText(/20\/11\/2026, 9:44 AM IST/)).toBeVisible();
+  });
+
+  test('on Classic keeps the old notes: no new cards, no Posted strip — and the toggle is still there', async ({ page }) => {
+    await setup(page, OTHER_USER, 'classic');
+    await openTimeline(page);
+
+    await expect(page.getByTestId('design-toggle')).toBeVisible();
     await expect(page.getByTestId('note-card')).toHaveCount(0);
 
     await postNote(page, 'Sent the brochure');

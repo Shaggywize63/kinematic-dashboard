@@ -78,15 +78,18 @@ export async function demoLogin(page: Page): Promise<void> {
  *
  * It pins only the STARTING choice: if the spec then clicks the header toggle, that click survives a reload,
  * because this seeds the key only when nothing is stored for that user yet.
+ *
+ * `design: 'unset'` stores nothing, so the account lands on whatever the rollout itself defaults to. Use it
+ * only in a spec that is ABOUT that default — any other spec would then move with the rollout.
  */
 export async function seedSession(
   page: Page,
   user: Record<string, unknown> = SEED_USER,
-  opts: { seenIntros?: boolean; design?: 'classic' | 'new' } = {},
+  opts: { seenIntros?: boolean; design?: 'classic' | 'new' | 'unset' } = {},
 ): Promise<void> {
   const seenIntros = opts.seenIntros !== false;
   const designKey = designPrefKey(String((user as { email?: unknown }).email ?? ''));
-  const designValue = opts.design === 'new' ? '1' : '0';
+  const designValue = opts.design === 'unset' ? '' : opts.design === 'new' ? '1' : '0';
   await page.addInitScript(
     ([u, seen, introId, dKey, dValue]) => {
       const w = window as unknown as { localStorage: Storage };
@@ -96,7 +99,8 @@ export async function seedSession(
       if (seen) w.localStorage.setItem('kinematic_seen_intros', JSON.stringify({ [introId as string]: '2026-01-01T00:00:00.000Z' }));
       // Only when nothing is stored yet. This script runs on EVERY navigation, so writing unconditionally would
       // undo a toggle click on the next reload — which is exactly what a spec about the choice sticking checks.
-      if (w.localStorage.getItem(dKey as string) === null) w.localStorage.setItem(dKey as string, dValue as string);
+      // An empty value means 'unset': leave the key alone so the rollout's own default applies.
+      if (dValue && w.localStorage.getItem(dKey as string) === null) w.localStorage.setItem(dKey as string, dValue as string);
     },
     [user, seenIntros, SUPPORT_INTRO_ID, designKey, designValue] as [Record<string, unknown>, boolean, string, string, string],
   );

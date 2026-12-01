@@ -272,7 +272,9 @@ test.describe('Distribution payments — who, where, and what it settled', () =>
     const seen = await setup(page, serve);
     await page.goto('/dashboard/distribution/payments');
     await expect(row(page, 'PAY-001')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^(Add|New|Edit|Delete|Approve)/ })).toHaveCount(0);
+    // Scoped to the page, not the whole document: the header's Classic ⇄ New design toggle is app chrome on
+    // every page and its "New" button is not a write affordance on this one.
+    await expect(page.getByTestId('page-content').getByRole('button', { name: /^(Add|New|Edit|Delete|Approve)/ })).toHaveCount(0);
 
     await page.getByLabel('Filter by mode').selectOption('upi');
     await expect(row(page, 'PAY-002')).toBeVisible();
