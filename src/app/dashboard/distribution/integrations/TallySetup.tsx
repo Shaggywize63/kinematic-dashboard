@@ -6,7 +6,7 @@ import api, { API_BASE_URL } from '../../../../lib/api';
 import { Modal, input, primaryBtn, ghostBtn, miniBtn, codeStyle, th, td } from './ui';
 import {
   AlertTriangle, Building2, Check, CheckCircle2, Copy, EyeOff, Inbox, KeyRound, ListChecks, Package, Plug, Plus, RefreshCw,
-  Send, Settings2, ShoppingCart, Upload, XCircle,
+  Send, Settings2, ShoppingCart, Upload, XCircle, Download,
 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -20,6 +20,8 @@ interface Health {
   ready: boolean;
   checks: HealthCheck[];
   agent_version: string | null;
+  latest_agent_version?: string;
+  agent_update_available?: boolean;
   last_seen_at: string | null;
   profile: { companies: string[]; current_company: string | null; party_count: number | null } | null;
   master_counts: Record<string, Record<string, number>>;
@@ -68,7 +70,16 @@ const ICON = {
   warn: { icon: AlertTriangle, color: 'var(--warn)' },
   fail: { icon: XCircle, color: 'var(--red)' },
 } as const;
-const DOWNLOAD_URL = `${API_BASE_URL}/api/v1/integrations/tally/agent/download`;
+export const DOWNLOAD_URL = `${API_BASE_URL}/api/v1/integrations/tally/agent/download`;
+
+/** "Download connector" as a button-styled link (a real link, so it also works from the Tally PC's browser). */
+export function DownloadConnectorButton({ label = 'Download connector', primary }: { label?: string; primary?: boolean }) {
+  return (
+    <a href={DOWNLOAD_URL} style={{ ...(primary ? primaryBtn : ghostBtn), ...iconBtn, textDecoration: 'none' }}>
+      <InlineIcon icon={Download} size={14} />{label}
+    </a>
+  );
+}
 
 // ── Pairing ─────────────────────────────────────────────────────────────────
 export function PairingPanel({ integrationId, autoGenerate }: { integrationId: string; autoGenerate?: boolean }) {
@@ -119,6 +130,78 @@ export function PairingPanel({ integrationId, autoGenerate }: { integrationId: s
 }
 
 // ── Setup & sync ────────────────────────────────────────────────────────────
+// ── Setup guide ──────────────────────────────────────────────────────────────
+const GUIDE: Array<{ title: string; steps: React.ReactNode[] }> = [
+  { title: '1. Prepare Tally (on the PC where Tally runs)', steps: [
+    <>Open TallyPrime and load the company (for example &quot;SOLAR SEEDS - (2024 To 2027)&quot;). Keep it open while syncing.</>,
+    <>Press <strong>F1 → Settings → Connectivity → Client/Server configuration</strong>: set <em>TallyPrime acts as</em> = <strong>Both</strong>, port <strong>9000</strong>, then save.</>,
+  ] },
+  { title: '2. Install the connector (on the same PC)', steps: [
+    <>Sign in to this dashboard on that PC, open <strong>Set up &amp; sync</strong> and click <strong>Download connector</strong>.</>,
+    <>Click <strong>Connect / re-connect a Tally PC → Generate pairing code</strong> (6 characters, valid 24 hours, single use).</>,
+    <>Double-click the downloaded file. If Windows shows &quot;Windows protected your PC&quot;, choose <strong>More info → Run anyway</strong>, and allow the permission prompt.</>,
+    <>Type the pairing code when asked. It pairs, starts itself with Windows from now on, and reports here. Press Enter to close the window.</>,
+  ] },
+  { title: '3. Check readiness (here, within a minute)', steps: [
+    <>The <strong>Readiness</strong> list above turns green: connector running, Tally reachable, company selected, ledgers present.</>,
+    <>A short company name is matched to Tally&apos;s full name automatically. Missing ledgers are listed with a fix button.</>,
+  ] },
+  { title: '4. Configure', steps: [
+    <><strong>Tally ledgers &amp; voucher types</strong>: enter your company&apos;s exact names (sales, returns, cash, bank, round off; leave GST blank for exempt goods; voucher types such as Sales-Seeds).</>,
+    <><strong>Pull from Tally</strong>: brings in your Tally dealers and stock items and links them to Kinematic by GSTIN or exact name. Use <strong>Review &amp; import</strong> to link the rest.</>,
+    <><strong>Send all dealers &amp; products</strong>: only for records Tally does not have yet. Nothing already linked is sent twice.</>,
+    <><strong>Automatic sending</strong>: switch on orders (choose <em>approved</em> or <em>placed</em>), and dealer / product sync if Kinematic is your master list.</>,
+  ] },
+  { title: '5. Every day', steps: [
+    <>Keep the Tally PC on with Tally open; the connector works in the background every 30 seconds.</>,
+    <>Open <strong>Sync log</strong> to see each document&apos;s Tally voucher and status; fix the cause of a failure, then <strong>Retry failed</strong>.</>,
+    <>When this page says an update is available, download the connector again and repeat step 2 with a new pairing code; your settings are kept.</>,
+  ] },
+];
+const TROUBLE: Array<[string, string]> = [
+  ['Cannot connect to Tally', 'Tally is closed or its port is off: repeat step 1.'],
+  ['Pairing code invalid or expired', 'Generate a new code and enter it again.'],
+  ["Ledger '…' does not exist", 'Fix the name under Tally ledgers & voucher types, or create the ledger in Tally.'],
+  ['Connector last seen long ago', 'The PC is off or asleep. Turn it on; the connector starts with Windows.'],
+];
+
+function SetupGuide() {
+  const [open, setOpen] = useState(false);
+  return (
+    <section style={{ background: 'var(--s3)', border: '1px solid var(--border)', borderRadius: 10, padding: 12 }}>
+      <button onClick={() => setOpen(o => !o)} aria-expanded={open}
+        style={{ ...miniBtn, ...iconBtn, gap: 4, background: 'transparent', border: 'none', padding: 0, fontSize: 12 }}>
+        <InlineIcon icon={ListChecks} size={14} />{open ? 'Hide the setup steps' : 'How to install and configure the Tally connector'}
+      </button>
+      {open && (
+        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {GUIDE.map(g => (
+            <div key={g.title}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>{g.title}</div>
+              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text)', lineHeight: 1.5 }}>
+                {g.steps.map((st, i) => <li key={i}>{st}</li>)}
+              </ul>
+            </div>
+          ))}
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>If something goes wrong</div>
+            <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+              <tbody>
+                {TROUBLE.map(([p, f]) => (
+                  <tr key={p} style={{ borderTop: '1px solid var(--border)' }}>
+                    <td style={{ ...td, fontWeight: 600, width: '40%' }}>{p}</td><td style={td}>{f}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div><DownloadConnectorButton /></div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function SetupModal({ integration, onClose, onChanged }: { integration: TallyIntegrationLite; onClose: () => void; onChanged: () => void }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [showPair, setShowPair] = useState(false);
@@ -215,6 +298,7 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
         <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-dim)' }}>Checking…</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <SetupGuide />
           <section>
             <div style={sectionTitle}><InlineIcon icon={ListChecks} size={13} />Readiness {health.ready ? '— all set' : ''}{health.ready && <InlineIcon icon={CheckCircle2} size={13} style={{ color: 'var(--ok)' }} />}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -243,7 +327,18 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
                 {health.agent_last_error_at && ` (${new Date(health.agent_last_error_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })})`}
               </div>
             )}
-            {health.agent_version && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 8 }}>Connector v{health.agent_version}</div>}
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                {health.agent_version ? <>Connector on the Tally PC: <strong style={{ color: 'var(--text)' }}>v{health.agent_version}</strong></> : 'No connector has reported yet'}
+                {health.latest_agent_version && <> · latest v{health.latest_agent_version}</>}
+              </span>
+              <DownloadConnectorButton label={health.agent_update_available ? `Download v${health.latest_agent_version} (update)` : 'Download connector'} primary={!!health.agent_update_available} />
+            </div>
+            {health.agent_update_available && (
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
+                Update needed for newer features such as Pull order status. On the Tally PC: download, double-click, and enter the pairing code from Connect / re-connect a Tally PC below. Settings are kept.
+              </div>
+            )}
           </section>
 
           {companyCheck && companyCheck.status === 'fail' && (health.profile?.companies?.length ?? 0) > 0 && (

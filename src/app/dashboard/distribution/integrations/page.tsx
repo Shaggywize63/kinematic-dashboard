@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import api, { API_BASE_URL } from '../../../../lib/api';
 import { Modal, Field, input, primaryBtn, ghostBtn, ghostBtnDanger, miniBtn, codeStyle, th, td } from './ui';
-import { PairingPanel, SetupModal } from './TallySetup';
+import { PairingPanel, SetupModal, DownloadConnectorButton } from './TallySetup';
 import { AlertTriangle, BookOpen, CheckCircle2, Copy, Download, Eye, History, Lightbulb, Link2, Plug, Plus, RotateCcw, Settings2, Unplug } from 'lucide-react';
 import { IconTile, InlineIcon, PageIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -177,6 +177,7 @@ export default function DistributionIntegrationsPage() {
                 <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
                   {i.provider === 'tally' && <button onClick={() => setSetupFor(i)} style={{ ...primaryBtn, ...iconBtn }}><InlineIcon icon={Settings2} size={14} />Set up &amp; sync</button>}
                   <button onClick={() => setEventsFor(i)} style={{ ...ghostBtn, ...iconBtn }}><InlineIcon icon={History} size={14} />Sync log</button>
+                  {i.provider === 'tally' && <DownloadConnectorButton />}
                   <button onClick={() => disconnect(i)} style={{ ...ghostBtnDanger, ...iconBtn }}><InlineIcon icon={Unplug} size={14} />Disconnect</button>
                 </div>
               </div>
