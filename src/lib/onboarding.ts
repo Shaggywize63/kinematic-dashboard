@@ -21,7 +21,16 @@ export type StepId =
 
 export interface OnboardingModules {
   field_force: boolean; lead_management: boolean; supply_chain: boolean; expenses: boolean; forms: boolean; activities: boolean; users: boolean;
+  /** The `analytics` module (the Field Force analytics page). Absent from an API that predates it. */
+  analytics?: boolean;
 }
+
+/**
+ * Whether field-force dashboard tiles can be offered and pinned. They are saved through
+ * /crm/dashboard-layouts/ffm, which the server admits on `crm` or `analytics` (its `canPinFieldTiles`
+ * is the same rule), so a field-force client without either is never sent there.
+ */
+export const canPinFieldTiles = (m: OnboardingModules): boolean => m.field_force && (m.lead_management || m.analytics === true);
 
 export interface ActivityOption { id: string; label: string; hint: string; type: string; icon: string }
 export interface IndustryOption { id: string; label: string }
@@ -79,7 +88,7 @@ const data = <T,>(r: unknown): T => ((r as { data?: T } | null)?.data ?? (r as T
 
 const EMPTY: OnboardingState = {
   available: false, status: 'not_started', can_run: false, client: null, user: { name: '' },
-  modules: { field_force: false, lead_management: false, supply_chain: false, expenses: false, forms: false, activities: false, users: false },
+  modules: { field_force: false, lead_management: false, supply_chain: false, expenses: false, forms: false, activities: false, users: false, analytics: false },
   steps: [], current_step: null, answers: {}, applied: {}, catalogue: { activities: [], industries: [] },
 };
 
@@ -484,7 +493,7 @@ export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 's
       } });
     }
   }
-  if (asked('insights') && m.field_force) {
+  if (asked('insights') && canPinFieldTiles(m)) {
     for (const type of (a.insights?.ffm ?? []).filter((t) => FFM_TILE_TYPES.includes(t))) {
       const meta = FFM_WIDGET_CATALOG.find((w) => w.type === type);
       if (!meta) continue;

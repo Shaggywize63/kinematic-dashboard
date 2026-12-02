@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type R
 import { T } from '../ui';
 import { KiniWorking, type KiniMood } from './Kini';
 import {
-  credentialsCsv, crmTiles, ffmTiles, importUsers, onboardingApi, onboardingError, readTable, rowsToUsers,
+  canPinFieldTiles, credentialsCsv, crmTiles, ffmTiles, importUsers, onboardingApi, onboardingError, readTable, rowsToUsers,
   type Answers, type DraftField, type DraftForm, type ImportResult, type ImportedUser, type OnboardingState, type StepId,
 } from '../../lib/onboarding';
 
@@ -637,7 +637,7 @@ export function Insights({ state, answers, patch, say, setMood }: StepProps) {
   const I = answers.insights ?? {};
   const groups = [
     state.modules.lead_management ? { key: 'crm' as const, label: 'Lead management', tiles: crmTiles().map((w) => ({ id: w.type as string, title: w.title, description: w.description })) } : null,
-    state.modules.field_force ? { key: 'ffm' as const, label: 'Field force', tiles: ffmTiles().map((w) => ({ id: w.type as string, title: w.title, description: w.description })) } : null,
+    canPinFieldTiles(state.modules) ? { key: 'ffm' as const, label: 'Field force', tiles: ffmTiles().map((w) => ({ id: w.type as string, title: w.title, description: w.description })) } : null,
   ].filter((g): g is NonNullable<typeof g> => !!g);
   const chosen = [...(I.crm ?? []).map((id) => ({ id, group: 'crm' })), ...(I.ffm ?? []).map((id) => ({ id, group: 'ffm' }))];
   const titleOf = (id: string) => groups.flatMap((g) => g.tiles).find((t) => t.id === id)?.title ?? id;
