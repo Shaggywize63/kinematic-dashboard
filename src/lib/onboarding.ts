@@ -35,6 +35,9 @@ export const canPinFieldTiles = (m: OnboardingModules): boolean => m.field_force
 export interface ActivityOption { id: string; label: string; hint: string; type: string; icon: string }
 export interface IndustryOption { id: string; label: string }
 
+/** 'as_is' shows what will be built, read-only; 'edit' opens every field for changing. */
+export type DraftMode = 'as_is' | 'edit';
+
 export interface DraftField { label: string; field_key: string; field_type: string; options?: string[]; enabled?: boolean }
 export interface DraftStage { name: string; stage_type: 'open' | 'won' | 'lost'; probability: number }
 export interface DraftQuestion { label: string; qtype: string; options?: string[]; is_required: boolean; enabled?: boolean }
@@ -46,9 +49,11 @@ export interface Answers {
   leads?: {
     fields?: DraftField[]; stages?: DraftStage[]; sources?: string[]; stagnant_days?: number; qualified?: string;
     draft_source?: 'ai' | 'template';
+    /** How the admin is looking at the draft. It is a view, not a fork: switching back never discards an edit. */
+    mode?: DraftMode;
   };
   activities?: { selected?: string[]; geofence?: boolean };
-  forms?: { forms?: DraftForm[]; require_photo?: boolean; require_gps?: boolean; draft_source?: 'ai' | 'template' };
+  forms?: { forms?: DraftForm[]; require_photo?: boolean; require_gps?: boolean; draft_source?: 'ai' | 'template'; mode?: DraftMode };
   field?: {
     shift_start?: string; shift_end?: string; grace_minutes?: number; weekly_off?: number[];
     selfie_required?: boolean; allow_offline_checkin?: boolean; work_style?: 'beats' | 'free' | 'mixed';
@@ -221,6 +226,43 @@ export function rowsToUsers(table: string[][]): ImportedUser[] {
   return out;
 }
 
+/** One row of the "type them in" table: a name, what they sign in with, and a role. */
+export interface ManualRow { name: string; login: string; role: string }
+export const MANUAL_ROLES = ['Field executive', 'Supervisor', 'Manager'] as const;
+
+/**
+ * People typed into the table, checked by exactly the rules a dropped file goes through (rowsToUsers), so
+ * a login made here is no different from one made from a list. The single "email or mobile" cell is read
+ * as an email when it has an @, and as a mobile otherwise. Rows with nothing in them are ignored.
+ */
+export function manualUsers(rows: ManualRow[]): ImportedUser[] {
+  const filled = rows.filter((r) => r.name.trim() || r.login.trim());
+  if (!filled.length) return [];
+  const table = [['Name', 'Mobile', 'Email', 'Role'], ...filled.map((r) => {
+    const login = r.login.trim();
+    return [r.name.trim() || '(no name)', login.includes('@') ? '' : login, login.includes('@') ? login : '', r.role];
+  })];
+  return rowsToUsers(table).map((u, i) => {
+    if (u.name === '(no name)') return { ...u, name: '', problem: 'Add their name' };
+    // Someone typing gets told what to type, not the wording written for a spreadsheet row.
+    if (!u.mobile && !u.email) return { ...u, problem: filled[i].login.trim() ? 'Enter an email or a 10-digit mobile' : 'Add an email or mobile so they can sign in' };
+    return u;
+  });
+}
+
+/** The key a lead field is stored under: lower-case words joined by underscores, starting with a letter. */
+export function fieldKey(label: string): string {
+  const key = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
+  return /^[a-z]/.test(key) ? key : '';
+}
+
+const CHOICE_FIELD = new Set(['select', 'multiselect']);
+const CHOICE_QUESTION = new Set(['dropdown', 'radio', 'checkbox']);
+const cleanOptions = (o: string[] | undefined): string[] => Array.from(new Set((o ?? []).map((x) => String(x).trim()).filter(Boolean))).slice(0, 20);
+/** A choice with fewer than two options is not a choice. True when this field or question needs more. */
+export const needsOptions = (type: string, options: string[] | undefined): boolean =>
+  (CHOICE_FIELD.has(type) || CHOICE_QUESTION.has(type)) && cleanOptions(options).length < 2;
+
 /** CSV with quoted cells and embedded commas / newlines — what Excel and Google Sheets export. */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -376,11 +418,15 @@ export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 's
         await api.post('/api/v1/crm/lead-sources', { name: s, type: SOURCE_TYPE[s] ?? 'manual', is_active: true });
       } });
     }
-    (L.fields ?? []).filter((f) => f.enabled !== false).forEach((f, index) => {
+    (L.fields ?? []).filter((f) => f.enabled !== false && f.label.trim() && f.field_key).forEach((f, index) => {
       jobs.push({ id: `lead.field.${f.field_key}`, group: 'Building your lead form', run: async () => {
+        // An edited field can be left as "pick one" with no options yet. Rather than refuse the whole
+        // build over it, it is created as plain text, which the admin can turn into a list in Settings.
+        const options = cleanOptions(f.options);
+        const type = needsOptions(f.field_type, options) ? 'text' : f.field_type;
         const r = await api.post('/api/v1/crm/custom-fields', {
-          entity_type: 'lead', field_key: f.field_key, label: f.label, field_type: f.field_type,
-          ...(f.options?.length ? { options: f.options } : {}), position: 100 + index, is_active: true,
+          entity_type: 'lead', field_key: f.field_key, label: f.label.trim(), field_type: type,
+          ...(CHOICE_FIELD.has(type) ? { options } : {}), position: 100 + index, is_active: true,
         });
         return idOf(r);
       } });
@@ -430,19 +476,22 @@ export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 's
 
   if (asked('forms') && a.forms?.forms?.length) {
     for (const f of a.forms.forms.filter((x) => x.enabled !== false)) {
-      const questions = f.questions.filter((q) => q.enabled !== false);
+      const questions = f.questions.filter((q) => q.enabled !== false && q.label.trim());
       if (!questions.length) continue;
       jobs.push({ id: `form.${f.activity}`, group: 'Building your forms', run: async (refs) => {
         const formId = idOf(await api.post('/api/v1/builder/forms', {
-          title: f.title, description: f.description, activity_id: refs[`activity.${f.activity}`] || undefined,
+          title: f.title.trim() || 'Form', description: f.description, activity_id: refs[`activity.${f.activity}`] || undefined,
         }));
         if (!formId) throw new Error('The form was not created.');
         const pageId = idOf(await api.post(`/api/v1/builder/forms/${formId}/pages`, { title: f.title, page_order: 0 }));
         for (let i = 0; i < questions.length; i++) {
           const q = questions[i];
+          // Same rule as a lead field: a list question with no list yet becomes a short answer.
+          const options = cleanOptions(q.options);
+          const qtype = needsOptions(q.qtype, options) ? 'short_text' : q.qtype;
           await api.post(`/api/v1/builder/forms/${formId}/questions`, {
-            page_id: pageId || undefined, qtype: q.qtype, label: q.label, is_required: q.is_required, q_order: i,
-            ...(q.options?.length ? { options: q.options } : {}),
+            page_id: pageId || undefined, qtype, label: q.label.trim(), is_required: q.is_required, q_order: i,
+            ...(CHOICE_QUESTION.has(qtype) ? { options } : {}),
           });
         }
         // Published last: a form that failed half-way stays a harmless draft instead of reaching phones.

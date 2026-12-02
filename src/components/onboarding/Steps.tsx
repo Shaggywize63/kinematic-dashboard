@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type R
 import { T } from '../ui';
 import { KiniWorking, type KiniMood } from './Kini';
 import {
-  canPinFieldTiles, credentialsCsv, crmTiles, ffmTiles, importUsers, onboardingApi, onboardingError, readTable, rowsToUsers,
-  type Answers, type DraftField, type DraftForm, type ImportResult, type ImportedUser, type OnboardingState, type StepId,
+  MANUAL_ROLES, canPinFieldTiles, credentialsCsv, crmTiles, ffmTiles, fieldKey, importUsers, manualUsers, needsOptions, onboardingApi, onboardingError, readTable, rowsToUsers,
+  type Answers, type DraftField, type DraftForm, type DraftMode, type DraftQuestion, type DraftStage, type ImportResult, type ImportedUser, type ManualRow, type OnboardingState, type StepId,
 } from '../../lib/onboarding';
 
 /**
@@ -99,6 +99,44 @@ export function Explain({ title, children }: { title: string; children: ReactNod
   );
 }
 
+// ── Editing a draft ──────────────────────────────────────────────────────────
+
+/**
+ * The choice on every step KINI drafts for the client: go with it, or open it up.
+ * It is a view, not a fork — switching back to "as it is" keeps whatever was edited.
+ */
+function DraftChoice({ mode, onChange, noun }: { mode: DraftMode; onChange: (m: DraftMode) => void; noun: string }) {
+  return (
+    <div role="group" aria-label={`How to use the drafted ${noun}`} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 9, marginBottom: 14 }}>
+      <OptionCard on={mode === 'as_is'} onClick={() => onChange('as_is')} title="Use it as it is" hint={`Go with the ${noun} shown below. You can change it later.`} />
+      <OptionCard on={mode === 'edit'} onClick={() => onChange('edit')} title="Let me edit it" hint="Rename, change the type, add your own or remove." />
+    </div>
+  );
+}
+
+/** A comma-separated list of options. Keeps the text as typed, so a trailing comma or space is not eaten mid-word. */
+function OptionsInput({ value, onChange, label }: { value: string[] | undefined; onChange: (o: string[]) => void; label: string }) {
+  const [text, setText] = useState(() => (value ?? []).join(', '));
+  return (
+    <input aria-label={label} value={text} placeholder="Options, separated by commas — e.g. Hot, Warm, Cold"
+      onChange={(e) => { setText(e.target.value); onChange(e.target.value.split(',').map((x) => x.trim()).filter(Boolean)); }}
+      style={{ ...inputStyle, flex: '1 1 100%', fontSize: 13, padding: '7px 9px' }} />
+  );
+}
+
+function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} style={{
+      width: 30, height: 30, flexShrink: 0, borderRadius: T.radius.md, border: `1.5px solid ${T.border}`, background: T.card, color: T.dim,
+      cursor: 'pointer', fontSize: 16, lineHeight: 1, display: 'inline-grid', placeItems: 'center', fontFamily: 'inherit',
+    }}>×</button>
+  );
+}
+
+const editRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: `1px solid ${T.border}` };
+const tick: CSSProperties = { accentColor: 'var(--red)', width: 16, height: 16, flexShrink: 0 };
+const hintLine: CSSProperties = { flex: '1 1 100%', fontSize: 12, color: T.warn };
+
 function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
     <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', padding: '7px 0' }}>
@@ -151,17 +189,23 @@ export function Welcome({ state, say }: StepProps) {
 // ── Team ─────────────────────────────────────────────────────────────────────
 
 export function Team({ answers, patch, say, setMood, setBusy }: StepProps) {
+  const [how, setHow] = useState<'upload' | 'type'>('upload');
   const [users, setUsers] = useState<ImportedUser[]>([]);
   const [reading, setReading] = useState(false);
   const [over, setOver] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [results, setResults] = useState<ImportResult[]>([]);
+  // The "type them in" table. Three empty rows to start, so it reads as a table and not a single field.
+  const blank = (): ManualRow => ({ name: '', login: '', role: MANUAL_ROLES[0] });
+  const [rows, setRows] = useState<ManualRow[]>(() => [blank(), blank(), blank()]);
+  const [typedResults, setTypedResults] = useState<ImportResult[]>([]);
+  const [tried, setTried] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const already = answers.team?.imported ?? 0;
 
   useEffect(() => {
-    say(already ? `You already added <b>${already} people</b>. Drop another list to add more, or carry on.` : "Drag the list you already have into the box. No template needed — I'll match your column names myself.");
+    say(already ? `You already added <b>${already} people</b>. Add more, or carry on.` : "Drag the list you already have into the box, or type people in. No template needed — I'll match your column names myself.");
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const take = async (file: File | undefined | null) => {
@@ -190,30 +234,114 @@ export function Team({ answers, patch, say, setMood, setBusy }: StepProps) {
   const onDrop = (e: DragEvent) => { e.preventDefault(); setOver(false); void take(e.dataTransfer?.files?.[0]); };
   const ready = users.filter((u) => !u.problem);
 
-  const add = async () => {
-    if (!ready.length || progress) return;
-    setBusy(true); setMood('think'); say(`Adding ${ready.length} people. Each one goes through the same checks as adding them by hand.`);
-    const out = await importUsers(users, (done, total) => setProgress({ done, total }));
+  // One path for both ways in: a typed row and a row from a file are created by the same call.
+  const create = async (list: ImportedUser[], keep: (out: ImportResult[]) => void) => {
+    const good = list.filter((u) => !u.problem);
+    if (!good.length || progress) return;
+    setBusy(true); setMood('think'); say(`Adding ${good.length} ${good.length === 1 ? 'person' : 'people'}. Each one goes through the same checks as adding them by hand.`);
+    const out = await importUsers(list, (done, total) => setProgress({ done, total }));
     const ok = out.filter((r) => r.ok).length;
     const failed = out.length - ok;
-    setResults(out); setProgress(null); setBusy(false);
-    patch('team', { imported: already + ok, failed, skipped: users.length - ready.length });
+    keep(out); setProgress(null); setBusy(false);
+    patch('team', { imported: already + ok, failed, skipped: list.length - good.length });
     await onboardingApi.applied('users.import', failed === 0, { detail: `${ok} added, ${failed} failed` }).catch(() => undefined);
     setMood(ok ? 'cheer' : 'idle', 1600);
-    say(ok ? `<b>${ok} people added.</b>${failed ? ` ${failed} could not be added — the reason is beside each name.` : ''} Download their sign-in details before you move on.` : 'None of them could be added. The reason is beside each name.');
+    say(ok ? `<b>${ok} ${ok === 1 ? 'login' : 'logins'} created.</b>${failed ? ` ${failed} could not be added — the reason is beside each name.` : ''} Download their sign-in details before you move on.` : 'None of them could be added. The reason is beside each name.');
   };
 
-  const download = () => {
-    const blob = new Blob([credentialsCsv(results)], { type: 'text/csv;charset=utf-8' });
+  const download = (list: ImportResult[]) => {
+    const blob = new Blob([credentialsCsv(list)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = 'kinematic-sign-in-details.csv'; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  // Typed rows -> the same checked shape a file gives. `at[i]` is where row i landed in that list (or -1 if empty).
+  const typed = manualUsers(rows);
+  const at: number[] = []; { let k = 0; rows.forEach((r) => { at.push(r.name.trim() || r.login.trim() ? k++ : -1); }); }
+  const typedReady = typed.filter((u) => !u.problem);
+  const typedDone = typedResults.length > 0;
+  const setRow = (i: number, next: Partial<ManualRow>) => setRows((all) => all.map((r, k) => (k === i ? { ...r, ...next } : r)));
+  const switchTo = (next: 'upload' | 'type') => {
+    setHow(next);
+    say(next === 'type' ? 'Type a name and an email or mobile for each person. I will create their logins and give you a first password for each.' : "Drag the list you already have into the box. I'll match your column names myself.");
+  };
+  const submitTyped = () => { setTried(true); if (typedReady.length) void create(typed, setTypedResults); else say('Each person needs a name and an email or a 10-digit mobile before I can create their login.'); };
+  const cell: CSSProperties = { padding: '6px 8px', borderTop: `1px solid ${T.border}`, verticalAlign: 'top' };
+
   return (
     <>
-      <Heading title="Who is on your team?">Drag in the list you already have — an Excel sheet or a CSV. I will work out the columns.</Heading>
+      <Heading title="Who is on your team?">Drag in the list you already have, or type people in. Either way I create their logins.</Heading>
+      <div role="group" aria-label="How to add your team" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 9, marginBottom: 12 }}>
+        <OptionCard on={how === 'upload'} onClick={() => switchTo('upload')} title="Upload a list" hint="An Excel sheet or a CSV, columns in any order." />
+        <OptionCard on={how === 'type'} onClick={() => switchTo('type')} title="Type them in" hint="A name and an email or mobile for each person." />
+      </div>
+
+      {how === 'type' && (
+        <div className="kini-enter">
+          <div style={{ overflowX: 'auto', border: `1px solid ${T.border}`, borderRadius: T.radius.lg }}>
+            <table data-testid="team-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead><tr>{['Name', 'Email or mobile', 'Role', ''].map((h, k) => (
+                <th key={k} style={{ textAlign: 'left', fontFamily: T.mono, fontSize: 10, letterSpacing: '.08em', textTransform: 'uppercase', color: T.mute, padding: '7px 10px', background: T.panel, whiteSpace: 'nowrap' }}>{h}</th>
+              ))}</tr></thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const u = at[i] >= 0 ? typed[at[i]] : undefined;
+                  // A result belongs to the k-th row that was good enough to send.
+                  const sent = u && !u.problem ? typedReady.indexOf(u) : -1;
+                  const res = typedDone && sent >= 0 ? typedResults[sent] : undefined;
+                  const showProblem = !typedDone && u?.problem && (tried || r.login.trim().length > 0);
+                  return (
+                    <tr key={i}>
+                      <td style={{ ...cell, minWidth: 170 }}>
+                        <input aria-label={`Person ${i + 1} name`} value={r.name} disabled={typedDone} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="Full name" style={{ ...inputStyle, width: '100%', fontSize: 13.5, padding: '7px 9px' }} />
+                        {showProblem && <div role="alert" style={{ fontSize: 11.5, marginTop: 3, color: T.red }}>{u!.problem}</div>}
+                        {res && <div style={{ fontSize: 11.5, marginTop: 3, color: res.ok ? T.ok : T.red }}>{res.ok ? 'Login created' : res.error}</div>}
+                      </td>
+                      <td style={{ ...cell, minWidth: 190 }}>
+                        <input aria-label={`Person ${i + 1} email or mobile`} value={r.login} disabled={typedDone} onChange={(e) => setRow(i, { login: e.target.value })} placeholder="name@company.com or 98XXXXXXXX" inputMode="email" autoCapitalize="none" style={{ ...inputStyle, width: '100%', fontSize: 13.5, padding: '7px 9px' }} />
+                      </td>
+                      <td style={{ ...cell, minWidth: 150 }}>
+                        <select aria-label={`Person ${i + 1} role`} value={r.role} disabled={typedDone} onChange={(e) => setRow(i, { role: e.target.value })} style={{ ...inputStyle, width: '100%', fontSize: 13.5, padding: '7px 9px' }}>
+                          {MANUAL_ROLES.map((x) => <option key={x} value={x}>{x}</option>)}
+                        </select>
+                      </td>
+                      <td style={{ ...cell, width: 40 }}>
+                        {!typedDone && rows.length > 1 && <RemoveButton label={`Remove person ${i + 1}`} onClick={() => setRows((all) => all.filter((_, k) => k !== i))} />}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {progress && (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontSize: 13, color: T.dim }}>Adding {progress.done} of {progress.total}…</div>
+              <div style={{ height: 6, borderRadius: 4, background: T.border, overflow: 'hidden', marginTop: 5 }}>
+                <i style={{ display: 'block', height: '100%', width: `${(progress.done / progress.total) * 100}%`, background: T.red, borderRadius: 4, transition: 'width .3s ease' }} />
+              </div>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+            {!typedDone && <button type="button" onClick={() => setRows((all) => [...all, blank()])} style={btnGhost}>Add another person</button>}
+            {!typedDone && <button type="button" onClick={submitTyped} disabled={!typed.length || !!progress} style={{ ...btnPrimary, opacity: !typed.length || progress ? 0.5 : 1 }}>Create {typedReady.length || ''} {typedReady.length === 1 ? 'login' : 'logins'}</button>}
+            {typedResults.some((x) => x.ok) && <button type="button" onClick={() => download(typedResults)} style={btnPrimary}>Download sign-in details</button>}
+            {typedDone && <button type="button" onClick={() => { setRows([blank(), blank(), blank()]); setTypedResults([]); setTried(false); }} style={btnGhost}>Add more people</button>}
+          </div>
+          {typedResults.some((x) => x.ok) ? (
+            <p style={{ fontSize: 12.5, color: T.dim, marginTop: 8, maxWidth: '62ch' }}>
+              Each person has a first password in that file. It is shown once and not kept anywhere — download it now and share each line privately.
+            </p>
+          ) : (
+            <p style={{ fontSize: 12.5, color: T.mute, marginTop: 8, maxWidth: '62ch' }}>I make a first password for each person and hand you the list. They sign in with the email or mobile you typed.</p>
+          )}
+        </div>
+      )}
+
+      {how === 'upload' && (
+      <>
       <div onDragEnter={(e) => { e.preventDefault(); setOver(true); }} onDragOver={(e) => { e.preventDefault(); setOver(true); }}
         onDragLeave={() => setOver(false)} onDrop={onDrop} data-testid="team-drop" style={{
           border: `2px dashed ${over ? T.red : T.border}`, borderRadius: 16, padding: '24px 16px', textAlign: 'center',
@@ -274,8 +402,8 @@ export function Team({ answers, patch, say, setMood, setBusy }: StepProps) {
             </div>
           )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-            {!results.length && <button type="button" onClick={add} disabled={!ready.length || !!progress} style={{ ...btnPrimary, opacity: !ready.length || progress ? 0.5 : 1 }}>Add {ready.length} {ready.length === 1 ? 'person' : 'people'}</button>}
-            {results.some((r) => r.ok) && <button type="button" onClick={download} style={btnPrimary}>Download sign-in details</button>}
+            {!results.length && <button type="button" onClick={() => void create(users, setResults)} disabled={!ready.length || !!progress} style={{ ...btnPrimary, opacity: !ready.length || progress ? 0.5 : 1 }}>Add {ready.length} {ready.length === 1 ? 'person' : 'people'}</button>}
+            {results.some((r) => r.ok) && <button type="button" onClick={() => download(results)} style={btnPrimary}>Download sign-in details</button>}
           </div>
           {results.some((r) => r.ok) && (
             <p style={{ fontSize: 12.5, color: T.dim, marginTop: 8, maxWidth: '62ch' }}>
@@ -284,7 +412,9 @@ export function Team({ answers, patch, say, setMood, setBusy }: StepProps) {
           )}
         </div>
       )}
-      {!users.length && already === 0 && <p style={{ fontSize: 12.5, color: T.mute, marginTop: 12 }}>No list to hand? Carry on — you can add people from Manpower any time.</p>}
+      </>
+      )}
+      {!users.length && !typed.length && already === 0 && <p style={{ fontSize: 12.5, color: T.mute, marginTop: 12 }}>No one to add right now? Carry on — you can add people from Manpower any time.</p>}
     </>
   );
 }
@@ -352,7 +482,7 @@ export function Leads({ answers, patch, say, setMood, setBusy }: StepProps) {
           sources: L.sources ?? ['Field visits', 'Referrals'], stagnant_days: L.stagnant_days ?? 7,
         });
         setMood('cheer', 1800);
-        say(`Here is my draft: <b>${d.fields.length} fields</b> specific to your business, and a ${d.stages.length}-stage pipeline. Untick anything your team does not need.`);
+        say(`Here is my draft: <b>${d.fields.length} fields</b> specific to your business, and a ${d.stages.length}-stage pipeline. Use it as it is, or edit it.`);
       })
       .catch((e) => { if (alive) say(onboardingError(e, 'I could not draft the form just now. You can carry on and build it in Settings later.')); })
       .finally(() => { if (alive) { setDrafting(false); setBusy(false); } });
@@ -361,46 +491,104 @@ export function Leads({ answers, patch, say, setMood, setBusy }: StepProps) {
 
   if (drafting) return <KiniWorking lines={['Reading about your business', 'Working out what your team needs to capture', 'Drafting the fields', 'Laying out your pipeline']} />;
 
+  const mode: DraftMode = L.mode ?? 'as_is';
   const fields = L.fields ?? [];
+  const stages = L.stages ?? [];
   const setField = (i: number, next: Partial<DraftField>) => patch('leads', { fields: fields.map((f, k) => (k === i ? { ...f, ...next } : f)) });
+  // Renaming a field renames its key too, unless that would be empty or collide — then the old key stays.
+  const rename = (i: number, label: string) => {
+    const key = fieldKey(label);
+    const free = key && !fields.some((f, k) => k !== i && f.field_key === key);
+    setField(i, { label, field_key: free ? key : fields[i].field_key });
+  };
   const addField = () => {
     const label = newField.trim();
-    const key = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    if (!label || !/^[a-z]/.test(key) || fields.some((f) => f.field_key === key)) return;
+    const key = fieldKey(label);
+    if (!label || !key || fields.some((f) => f.field_key === key)) return;
     patch('leads', { fields: [...fields, { label, field_key: key, field_type: 'text', enabled: true }] });
     setNewField('');
   };
+  const setStages = (next: DraftStage[]) => patch('leads', { stages: next });
+  const addStage = () => {
+    // A new step goes in before the closing ones (Won / Lost), where an open stage belongs.
+    const at = stages.findIndex((s) => s.stage_type !== 'open');
+    const stage: DraftStage = { name: 'New stage', stage_type: 'open', probability: 50 };
+    setStages(at < 0 ? [...stages, stage] : [...stages.slice(0, at), stage, ...stages.slice(at)]);
+  };
+  const choose = (m: DraftMode) => {
+    patch('leads', { mode: m });
+    say(m === 'edit' ? 'Go ahead. Rename a field, change what kind of answer it takes, add your own or remove one. Nothing is built until the end.' : 'Good. I will build it exactly as shown. You can still change any of it later in Settings.');
+  };
+  const shown = fields.filter((f) => f.enabled !== false && f.label.trim());
 
   return (
     <>
-      <Heading title="Your lead form, drafted.">This is what your team fills in when they find a new customer. Fewer fields means more leads actually get logged — untick anything you would not read.</Heading>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 7 }}>
-        {STANDARD_FIELDS.map((f) => (
-          <div key={f} style={{ ...rowBox, color: T.dim }}><input type="checkbox" checked readOnly disabled style={{ accentColor: 'var(--red)' }} /> {f}<span style={tag}>Standard</span></div>
-        ))}
-        {fields.map((f, i) => (
-          <label key={f.field_key} className="kini-enter" style={{ ...rowBox, animationDelay: `${i * 50}ms` }}>
-            <input type="checkbox" checked={f.enabled !== false} onChange={(e) => setField(i, { enabled: e.target.checked })} style={{ accentColor: 'var(--red)', width: 15, height: 15 }} />
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.label}</span>
-            <span style={{ ...tag, background: T.redWash, color: T.red }}>{FIELD_TYPE_LABEL[f.field_type] ?? f.field_type}</span>
-          </label>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 9, flexWrap: 'wrap' }}>
-        <input aria-label="Add a field" value={newField} onChange={(e) => setNewField(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addField(); } }}
-          placeholder="Something missing? Type a field name" style={{ ...inputStyle, flex: 1, minWidth: 200 }} />
-        <button type="button" onClick={addField} style={btnGhost}>Add field</button>
-      </div>
+      <Heading title="Your lead form, drafted.">This is what your team fills in when they find a new customer. Fewer fields means more leads actually get logged.</Heading>
+      <DraftChoice mode={mode} onChange={choose} noun="lead form" />
 
-      <Q hint="The steps a lead moves through. You can rename and reorder these any time in Settings.">Your pipeline</Q>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-        {(L.stages ?? []).map((s, k) => (
-          <span key={`${s.name}-${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {k > 0 && <span aria-hidden style={{ color: T.mute }}>→</span>}
-            <span className="kini-enter" style={{ background: s.stage_type === 'won' ? T.ok : T.text, color: s.stage_type === 'won' ? '#04180B' : 'var(--bg)', fontSize: 12.5, fontWeight: 600, padding: '5px 11px', borderRadius: 7, animationDelay: `${k * 80}ms` }}>{s.name}</span>
-          </span>
-        ))}
-      </div>
+      {mode === 'as_is' ? (
+        <div data-testid="lead-form-preview" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 7 }}>
+          {STANDARD_FIELDS.map((f) => (<div key={f} style={{ ...rowBox, color: T.dim }}>{f}<span style={tag}>Standard</span></div>))}
+          {shown.map((f, i) => (
+            <div key={f.field_key} className="kini-enter" style={{ ...rowBox, animationDelay: `${i * 50}ms` }}>
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.label}</span>
+              <span style={{ ...tag, background: T.redWash, color: T.red }}>{FIELD_TYPE_LABEL[needsOptions(f.field_type, f.options) ? 'text' : f.field_type] ?? f.field_type}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div data-testid="lead-form-editor" className="kini-enter">
+          <p style={{ fontSize: 12.5, color: T.dim, margin: '0 0 8px' }}>
+            {STANDARD_FIELDS.join(', ')} are always on the form. These are the fields I added for your business:
+          </p>
+          {fields.map((f, i) => {
+            const choice = f.field_type === 'select' || f.field_type === 'multiselect';
+            return (
+              <div key={i} data-testid="lead-field-row" style={{ ...editRow, opacity: f.enabled !== false ? 1 : 0.55 }}>
+                <input type="checkbox" aria-label={`Include ${f.label || `field ${i + 1}`}`} checked={f.enabled !== false} onChange={(e) => setField(i, { enabled: e.target.checked })} style={tick} />
+                <input aria-label={`Field ${i + 1} name`} value={f.label} onChange={(e) => rename(i, e.target.value)} placeholder="Field name" style={{ ...inputStyle, flex: '2 1 130px', fontSize: 13.5, padding: '7px 9px' }} />
+                <select aria-label={`Field ${i + 1} type`} value={f.field_type} onChange={(e) => setField(i, { field_type: e.target.value })} style={{ ...inputStyle, flex: '1 1 104px', fontSize: 13.5, padding: '7px 9px' }}>
+                  {Object.entries(FIELD_TYPE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+                <RemoveButton label={`Remove ${f.label || `field ${i + 1}`}`} onClick={() => patch('leads', { fields: fields.filter((_, k) => k !== i) })} />
+                {choice && <OptionsInput label={`Field ${i + 1} options`} value={f.options} onChange={(o) => setField(i, { options: o })} />}
+                {choice && needsOptions(f.field_type, f.options) && <small style={hintLine}>Add at least two options, separated by commas. Until then this is built as a plain text field.</small>}
+              </div>
+            );
+          })}
+          {!fields.length && <p style={{ fontSize: 13, color: T.mute }}>No extra fields. Add one below, or carry on with the standard form.</p>}
+          <div style={{ display: 'flex', gap: 8, marginTop: 9, flexWrap: 'wrap' }}>
+            <input aria-label="Add a field" value={newField} onChange={(e) => setNewField(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addField(); } }}
+              placeholder="Something missing? Type a field name" style={{ ...inputStyle, flex: 1, minWidth: 200 }} />
+            <button type="button" onClick={addField} style={btnGhost}>Add field</button>
+          </div>
+        </div>
+      )}
+
+      <Q hint={mode === 'edit' ? 'The steps a lead moves through. Rename them in your own words; the last ones close the lead.' : 'The steps a lead moves through. You can rename and reorder these any time in Settings.'}>Your pipeline</Q>
+      {mode === 'as_is' ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          {stages.map((s, k) => (
+            <span key={`${s.name}-${k}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {k > 0 && <span aria-hidden style={{ color: T.mute }}>→</span>}
+              <span className="kini-enter" style={{ background: s.stage_type === 'won' ? T.ok : T.text, color: s.stage_type === 'won' ? '#04180B' : 'var(--bg)', fontSize: 12.5, fontWeight: 600, padding: '5px 11px', borderRadius: 7, animationDelay: `${k * 80}ms` }}>{s.name}</span>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div data-testid="pipeline-editor">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
+            {stages.map((s, k) => (
+              <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <input aria-label={`Stage ${k + 1} name`} value={s.name} onChange={(e) => setStages(stages.map((x, n) => (n === k ? { ...x, name: e.target.value } : x)))}
+                  style={{ ...inputStyle, width: 132, fontSize: 13, padding: '6px 9px', borderColor: s.stage_type === 'won' ? T.ok : T.border }} />
+                {s.stage_type === 'open' && stages.filter((x) => x.stage_type === 'open').length > 1 && <RemoveButton label={`Remove stage ${s.name || k + 1}`} onClick={() => setStages(stages.filter((_, n) => n !== k))} />}
+              </span>
+            ))}
+            {stages.length < 7 && <button type="button" onClick={addStage} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 12px' }}>Add a stage</button>}
+          </div>
+        </div>
+      )}
 
       <Q>Where do your leads come from?</Q>
       <Chips>{['Field visits', 'Referrals', 'WhatsApp', 'Website', 'Google Ads', 'Phone / IVR', 'Events'].map((s) => (
@@ -473,16 +661,24 @@ export function Forms({ state, answers, patch, say, setMood, setBusy }: StepProp
         if (!alive) return;
         patch('forms', { forms: d.forms.map((f) => ({ ...f, enabled: true, questions: f.questions.map((q) => ({ ...q, enabled: true })) })), draft_source: d.source, require_gps: F.require_gps ?? true, require_photo: F.require_photo ?? false });
         setMood('cheer', 1800);
-        say(`<b>${d.forms.length} ${d.forms.length === 1 ? 'form' : 'forms'}</b> drafted, one for each activity. Each should take your team under a minute.`);
+        say(`<b>${d.forms.length} ${d.forms.length === 1 ? 'form' : 'forms'}</b> drafted, one for each activity. Use them as they are, or edit the questions.`);
       })
       .catch((e) => { if (alive) say(onboardingError(e, 'I could not draft the forms just now. You can build them in Form Builder later.')); })
       .finally(() => { if (alive) { setDrafting(false); setBusy(false); } });
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const mode: DraftMode = F.mode ?? 'as_is';
+  const editing = mode === 'edit';
   const forms = F.forms ?? [];
   const setForm = (i: number, next: Partial<DraftForm>) => patch('forms', { forms: forms.map((f, k) => (k === i ? { ...f, ...next } : f)) });
+  const setQuestion = (i: number, k: number, next: Partial<DraftQuestion>) => setForm(i, { questions: forms[i].questions.map((q, n) => (n === k ? { ...q, ...next } : q)) });
   const activityLabel = (id: string) => state.catalogue.activities.find((a) => a.id === id)?.label ?? id;
+  const choose = (m: DraftMode) => {
+    patch('forms', { mode: m });
+    say(m === 'edit' ? 'Open a form and change what it asks: reword a question, pick the kind of answer, mark it required, add your own or remove one.' : 'Good. I will publish them exactly as shown. You can change any form later in Form Builder.');
+  };
+  const count = (f: DraftForm) => f.questions.filter((q) => q.enabled !== false && q.label.trim()).length;
 
   return (
     <>
@@ -497,28 +693,60 @@ export function Forms({ state, answers, patch, say, setMood, setBusy }: StepProp
       </Explain>
       {drafting && <KiniWorking lines={['Looking at what your team does', 'Writing the questions', 'Keeping each one under a minute']} />}
       {!drafting && !picked.length && <p style={{ fontSize: 13.5, color: T.dim }}>No activities picked, so nothing to build here. Go back a step to choose some, or carry on.</p>}
+      {!drafting && forms.length > 0 && <DraftChoice mode={mode} onChange={choose} noun="forms" />}
       {!drafting && forms.map((f, i) => {
         const isOpen = open === i;
         const on = f.enabled !== false;
+        // "As it is" shows what will be published, so a form the admin switched off is not listed.
+        if (!editing && !on) return null;
         return (
-          <div key={f.activity} className="kini-enter" style={{ border: `1.5px solid ${isOpen ? T.red : T.border}`, borderRadius: T.radius.lg, marginBottom: 9, background: T.card, overflow: 'hidden', opacity: on ? 1 : 0.55 }}>
+          <div key={f.activity} data-testid="form-card" className="kini-enter" style={{ border: `1.5px solid ${isOpen ? T.red : T.border}`, borderRadius: T.radius.lg, marginBottom: 9, background: T.card, overflow: 'hidden', opacity: on ? 1 : 0.55 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 13px' }}>
-              <input type="checkbox" aria-label={`Use the ${f.title} form`} checked={on} onChange={(e) => setForm(i, { enabled: e.target.checked })} style={{ accentColor: 'var(--red)', width: 16, height: 16 }} />
+              {editing && <input type="checkbox" aria-label={`Use the ${f.title} form`} checked={on} onChange={(e) => setForm(i, { enabled: e.target.checked })} style={{ accentColor: 'var(--red)', width: 16, height: 16 }} />}
               <button type="button" onClick={() => setOpen(isOpen ? -1 : i)} aria-expanded={isOpen} style={{ flex: 1, textAlign: 'left', background: 'none', border: 0, cursor: 'pointer', fontFamily: 'inherit', color: T.text, minWidth: 0 }}>
-                <b style={{ fontFamily: T.heading, fontSize: 14.5 }}>{f.title}</b>
-                <span style={{ display: 'block', fontSize: 12.5, color: T.dim }}>For {activityLabel(f.activity).toLowerCase()} · {f.questions.filter((q) => q.enabled !== false).length} questions · {f.description}</span>
+                <b style={{ fontFamily: T.heading, fontSize: 14.5 }}>{f.title || 'Untitled form'}</b>
+                <span style={{ display: 'block', fontSize: 12.5, color: T.dim }}>For {activityLabel(f.activity).toLowerCase()} · {count(f)} {count(f) === 1 ? 'question' : 'questions'} · {f.description}</span>
               </button>
               <span aria-hidden style={{ color: T.mute, fontSize: 12 }}>{isOpen ? 'Hide' : 'Show'}</span>
             </div>
-            {isOpen && (
+            {isOpen && !editing && (
               <div style={{ borderTop: `1px solid ${T.border}`, padding: '10px 13px', background: T.panel }}>
-                {f.questions.map((q, k) => (
-                  <label key={`${q.label}-${k}`} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '5px 0', fontSize: 13.5 }}>
-                    <input type="checkbox" checked={q.enabled !== false} onChange={(e) => setForm(i, { questions: f.questions.map((x, n) => (n === k ? { ...x, enabled: e.target.checked } : x)) })} style={{ accentColor: 'var(--red)' }} />
+                {f.questions.filter((q) => q.enabled !== false && q.label.trim()).map((q, k) => (
+                  <div key={`${q.label}-${k}`} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '5px 0', fontSize: 13.5 }}>
+                    <span style={{ color: T.mute, fontFamily: T.mono, fontSize: 11, width: 16 }}>{k + 1}</span>
                     <span style={{ minWidth: 0 }}>{q.label}{q.is_required ? <span style={{ color: T.red }}> *</span> : null}</span>
-                    <span style={tag}>{QTYPE_LABEL[q.qtype] ?? q.qtype}</span>
-                  </label>
+                    <span style={tag}>{QTYPE_LABEL[needsOptions(q.qtype, q.options) ? 'short_text' : q.qtype] ?? q.qtype}</span>
+                  </div>
                 ))}
+              </div>
+            )}
+            {isOpen && editing && (
+              <div data-testid="form-editor" style={{ borderTop: `1px solid ${T.border}`, padding: '10px 13px', background: T.panel }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 12.5, color: T.dim, marginBottom: 8, flexWrap: 'wrap' }}>
+                  Form name
+                  <input aria-label={`Name of form ${i + 1}`} value={f.title} onChange={(e) => setForm(i, { title: e.target.value })} style={{ ...inputStyle, flex: '1 1 200px', fontSize: 13.5, padding: '7px 9px' }} />
+                </label>
+                {f.questions.map((q, k) => {
+                  const choice = q.qtype === 'dropdown' || q.qtype === 'radio' || q.qtype === 'checkbox';
+                  return (
+                    <div key={k} data-testid="question-row" style={{ ...editRow, opacity: q.enabled !== false ? 1 : 0.55 }}>
+                      <input type="checkbox" aria-label={`Ask: ${q.label || `question ${k + 1}`}`} checked={q.enabled !== false} onChange={(e) => setQuestion(i, k, { enabled: e.target.checked })} style={tick} />
+                      <input aria-label={`Question ${k + 1}`} value={q.label} onChange={(e) => setQuestion(i, k, { label: e.target.value })} placeholder="What do you want to ask?" style={{ ...inputStyle, flex: '2 1 200px', fontSize: 13.5, padding: '7px 9px' }} />
+                      <select aria-label={`Question ${k + 1} answer type`} value={q.qtype} onChange={(e) => setQuestion(i, k, { qtype: e.target.value })} style={{ ...inputStyle, flex: '1 1 140px', fontSize: 13.5, padding: '7px 9px' }}>
+                        {Object.entries(QTYPE_LABEL).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                      </select>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: T.dim, whiteSpace: 'nowrap' }}>
+                        <input type="checkbox" aria-label={`Question ${k + 1} is required`} checked={q.is_required} onChange={(e) => setQuestion(i, k, { is_required: e.target.checked })} style={{ accentColor: 'var(--red)' }} /> Required
+                      </label>
+                      <RemoveButton label={`Remove question ${k + 1}`} onClick={() => setForm(i, { questions: f.questions.filter((_, n) => n !== k) })} />
+                      {choice && <OptionsInput label={`Question ${k + 1} options`} value={q.options} onChange={(o) => setQuestion(i, k, { options: o })} />}
+                      {choice && needsOptions(q.qtype, q.options) && <small style={hintLine}>Add at least two options, separated by commas. Until then this is asked as a short answer.</small>}
+                    </div>
+                  );
+                })}
+                {f.questions.length < 12 && (
+                  <button type="button" onClick={() => setForm(i, { questions: [...f.questions, { label: '', qtype: 'short_text', is_required: false, enabled: true }] })} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 12px', marginTop: 4 }}>Add a question</button>
+                )}
               </div>
             )}
           </div>
