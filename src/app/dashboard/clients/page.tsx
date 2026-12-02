@@ -138,7 +138,7 @@ const Label = ({ t, req }: { t: string; req?: boolean }) => <div style={{ fontSi
 const inp: React.CSSProperties = { width: '100%', background: C.s3, border: `1.5px solid ${C.border}`, color: C.white, borderRadius: 11, padding: '10px 13px', fontSize: 13, outline: 'none', fontFamily: "'DM Sans', sans-serif", transition: 'border-color .15s' };
 
 const Overlay = ({ onClose, children }: { onClose: () => void; children: React.ReactNode }) => (
-  <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.78)', zIndex: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(6px)' }}>
+  <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(6px)' }}>
     {children}
   </div>
 );
@@ -1021,7 +1021,17 @@ export default function ClientManagement() {
         onClose={() => setDeleteConfirm({show:false, item:null})}
         onConfirm={handleDelete}
         title="Delete Client"
-        message="Remove this client from the list? Its data (leads, deals, activities, users) is preserved and can be restored"
+        /**
+         * The message must END where the dialog slots the name in: it renders
+         * `{message} "{itemName}"? {undo}`. The previous copy was a whole sentence, so it came out as
+         * "…and can be restored "Aadinath Peripherals & Consumables"? This action cannot be undone."
+         * — broken mid-sentence, and claiming both that the data is restorable and that nothing can be
+         * undone. `irreversible={false}` drops that contradiction; the restore note goes in `note`,
+         * after the name, where it reads as the reassurance it is.
+         */
+        message="Remove this client from the list:"
+        note="Its leads, deals, activities and users are kept and can be restored."
+        irreversible={false}
         itemName={deleteConfirm.item?.name}
         loading={deleting}
       />

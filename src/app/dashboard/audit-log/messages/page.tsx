@@ -201,7 +201,7 @@ function ThreadModal({ seed, onClose }: { seed: AuditMessageRow; onClose: () => 
     <div
       onClick={onClose}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
+        position: 'fixed', inset: 0, background: 'var(--scrim)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: 20, zIndex: 100,
       }}

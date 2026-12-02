@@ -1047,7 +1047,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
         {isMobile && drawerOpen && (
           <div onClick={() => setDrawerOpen(false)} style={{
-            position:'fixed', inset:0, background:'rgba(10,14,26,0.45)', zIndex:998,
+            position:'fixed', inset:0, background: 'var(--scrim)', zIndex:998,
           }}/>
         )}
 

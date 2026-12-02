@@ -166,7 +166,7 @@ export default function TicketDrawer({ ticketId, initial, isOperator, onClose, o
 
   return (
     <>
-      <div onClick={onClose} aria-hidden style={{ position: 'fixed', inset: 0, background: 'rgba(10,14,26,0.5)', zIndex: 1100 }} />
+      <div onClick={onClose} aria-hidden style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1100 }} />
       <aside role="dialog" aria-modal="true" aria-label={ticket ? `Ticket ${ticket.ref}` : 'Ticket'}
         style={{
           position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(600px, 100vw)', zIndex: 1101,

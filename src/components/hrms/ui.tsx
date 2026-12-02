@@ -120,7 +120,7 @@ export function Modal({ title, onClose, children, footer, width = 560 }: { title
     };
   }, []);
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(10,14,26,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+    <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} tabIndex={-1}
         style={{ width: '100%', maxWidth: width, maxHeight: '90vh', display: 'flex', flexDirection: 'column', background: T.card, border: `1px solid ${T.border}`, borderRadius: T.radius.lg, outline: 'none', boxShadow: '0 24px 60px -20px rgba(0,0,0,.5)' }}>

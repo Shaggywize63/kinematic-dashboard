@@ -368,7 +368,7 @@ function ConversationDrawer({ id, isCompact, onClose }: { id: string; isCompact:
   return (
     <div
       onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }}
+      style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', justifyContent: 'flex-end' }}
     >
       <div
         onClick={(e) => e.stopPropagation()}

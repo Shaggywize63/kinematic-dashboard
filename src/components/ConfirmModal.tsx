@@ -30,6 +30,12 @@ interface ConfirmModalProps {
   /** Appends "This action cannot be undone." — on by default (matches the
    *  original behaviour). Set false for reversible-but-still-major actions. */
   irreversible?: boolean;
+  /**
+   * A sentence shown AFTER the name, on its own line — for what happens to the data, which cannot go
+   * in `message` because that is cut off mid-sentence by the name: the body renders as
+   * `{message} "{itemName}"? {undo}`. Putting a full sentence in `message` reads as a broken one.
+   */
+  note?: string;
   icon?: React.ReactNode;
 }
 
@@ -46,7 +52,7 @@ const Spinner = () => (
 
 export default function ConfirmModal({
   show, onClose, onConfirm, title, message, itemName, loading,
-  confirmLabel, confirmingLabel, tone = 'danger', irreversible = true, icon,
+  confirmLabel, confirmingLabel, tone = 'danger', irreversible = true, icon, note,
 }: ConfirmModalProps) {
   if (!show) return null;
   const accent = tone === 'danger' ? C.red : 'var(--info)';
@@ -58,7 +64,7 @@ export default function ConfirmModal({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.78)',
+        background: 'var(--scrim)',
         zIndex: 1000,
         display: 'flex',
         alignItems: 'center',
@@ -130,6 +136,7 @@ export default function ConfirmModal({
         <div style={{ fontSize: 14, color: C.gray, lineHeight: 1.5, marginBottom: 32 }}>
           {message} {itemName && <span style={{ fontWeight: 700, color: C.white }}>&quot;{itemName}&quot;</span>}
           {irreversible ? '? This action cannot be undone.' : '?'}
+          {note && <div style={{ marginTop: 8 }}>{note}</div>}
         </div>
 
         {/* Actions */}

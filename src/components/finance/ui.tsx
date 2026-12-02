@@ -136,7 +136,7 @@ export function Modal({ title, onClose, children, footer, width = 520 }: {
   }, [onClose]);
   return (
     <div role="dialog" aria-modal="true" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div style={{ width: '100%', maxWidth: width, maxHeight: '92vh', display: 'flex', flexDirection: 'column', background: T.card, border: `1px solid ${T.border}`, borderRadius: T.radius.lg, boxShadow: 'var(--shadow-pop)' }}>
         <div style={{ padding: '16px 20px', borderBottom: `1px solid ${T.border}`, fontFamily: T.heading, fontWeight: 700, fontSize: 16, color: T.text }}>{title}</div>
         <div style={{ padding: 20, overflowY: 'auto' }}>{children}</div>
