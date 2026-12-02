@@ -127,7 +127,7 @@ export default function SidebarEditor({
     <div
       onClick={onClose}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1100,
+        position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1100,
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
       }}
     >

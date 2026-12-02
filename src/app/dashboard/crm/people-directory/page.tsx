@@ -495,7 +495,7 @@ function Modal({ children, title, onClose }: { children: React.ReactNode; title:
     <div
       onClick={onClose}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)',
+        position: 'fixed', inset: 0, background: 'var(--scrim)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16,
       }}
     >

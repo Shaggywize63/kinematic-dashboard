@@ -171,7 +171,7 @@ export default function ProductImportModal({ onClose, onImported }: { onClose: (
 
   return (
     <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.55)', zIndex: 1000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', overflowY: 'auto' }}>
+      style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', overflowY: 'auto' }}>
       <div role="dialog" aria-modal="true" aria-label="Import products from a file" data-testid="product-import"
         style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: T.radius.lg, width: '100%', maxWidth: 820, padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>

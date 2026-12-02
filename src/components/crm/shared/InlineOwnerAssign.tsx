@@ -79,7 +79,7 @@ export default function InlineOwnerAssign({ currentOwnerId, currentOwnerName, on
         <div
           onClick={() => !busy && setOpen(false)}
           style={{
-            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)',
+            position: 'fixed', inset: 0, background: 'var(--scrim)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             zIndex: 1000, padding: 20,
           }}

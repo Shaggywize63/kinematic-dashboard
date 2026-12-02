@@ -118,7 +118,7 @@ export default function ProposalBuilder(props: {
   };
 
   const card: React.CSSProperties = { background: 'var(--surface, #fff)', color: 'var(--text, #111)', borderRadius: 12, width: 'min(720px, 96vw)', maxHeight: '92vh', overflow: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' };
-  const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 };
+  const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 };
   const th: React.CSSProperties = { textAlign: 'left', fontSize: 11, color: 'var(--text-dim,#6b7280)', fontWeight: 700, textTransform: 'uppercase', padding: '6px 8px' };
   const td: React.CSSProperties = { padding: '4px 8px', fontSize: 13 };
   const num: React.CSSProperties = { width: 72, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border,#e5e7eb)', textAlign: 'right' };

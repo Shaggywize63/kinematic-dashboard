@@ -199,7 +199,7 @@ function cryptoRandomId(): string {
 }
 
 const overlay: React.CSSProperties = {
-  position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)',
+  position: 'fixed', inset: 0, background: 'var(--scrim)',
   zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
 };
 const dialog: React.CSSProperties = {

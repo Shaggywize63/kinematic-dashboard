@@ -201,7 +201,7 @@ export default function GrievancesPage() {
       {/* Manage modal */}
       {selected && (
         <div onClick={e => { if (e.target === e.currentTarget) setSelected(null); }}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.75)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
+          style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
           <div style={{ background:'var(--s1)', border:`1px solid ${C.border}`, borderRadius:22, width:'100%', maxWidth:520, padding:28, position:'relative' }}>
             <button onClick={() => setSelected(null)}
               style={{ position:'absolute', top:16, right:16, background:C.s2, border:`1px solid ${C.border}`, borderRadius:9, width:32, height:32, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', color:C.gray, fontSize:16 }}>✕</button>

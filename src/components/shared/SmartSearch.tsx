@@ -232,7 +232,7 @@ export default function SmartSearch({ open, onClose, navGroups, userId, hideKini
     <div
       onClick={onClose}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1200,
+        position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1200,
         display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '72px 20px 20px', overflowY: 'auto',
         backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)',
         // fadeIn / fadeUp keyframes are the shared ones in globals.css.

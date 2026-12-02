@@ -464,7 +464,7 @@ export default function OutletManagementPage() {
     outline:'none', colorScheme:'dark' as any,
   };
   const overlay: React.CSSProperties = {
-    position:'fixed', inset:0, background:'rgba(0,0,0,.76)', zIndex:200,
+    position:'fixed', inset:0, background: 'var(--scrim)', zIndex:200,
     display:'flex', alignItems:'center', justifyContent:'center', padding:24,
   };
   const mbox: React.CSSProperties = {
@@ -655,7 +655,7 @@ export default function OutletManagementPage() {
         )}
 
         {rejectTarget && (
-          <div onClick={() => setRejectTarget(null)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.6)', zIndex:999,
+          <div onClick={() => setRejectTarget(null)} style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:999,
             display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}>
             <div onClick={e => e.stopPropagation()} style={{ background:C.s2, border:`1px solid ${C.border}`, borderRadius:16,
               padding:22, maxWidth:420, width:'100%' }}>

@@ -85,7 +85,7 @@ const unwrap = (r: any) => r?.data ?? r;
 ═══════════════════════════════════════════════════════════ */
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
       <div style={{ background: C.s2, border: `1px solid ${C.borderL}`, borderRadius: 16, padding: '28px', width: '100%', maxWidth: 520, maxHeight: '90vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
           <span style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: 18, color: C.white }}>{title}</span>
@@ -102,7 +102,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 ═══════════════════════════════════════════════════════════ */
 function Confirm({ msg, onConfirm, onCancel, danger = true }: { msg: string; onConfirm: () => void; onCancel: () => void; danger?: boolean }) {
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.80)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+    <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
       <div style={{ background: C.s2, border: `1px solid ${C.borderL}`, borderRadius: 14, padding: 28, maxWidth: 400, width: '100%' }}>
         <p style={{ color: C.white, fontSize: 15, marginBottom: 24, lineHeight: 1.6 }}>{msg}</p>
         <div style={{ display: 'flex', gap: 10 }}>

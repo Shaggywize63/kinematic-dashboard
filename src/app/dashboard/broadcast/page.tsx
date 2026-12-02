@@ -358,7 +358,7 @@ export default function BroadcastPage() {
 
       {/* Delete confirm modal */}
       {deleteId && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <div style={{ background: C.s2, border: `1px solid ${C.border}`, borderRadius: 20, width: '100%', maxWidth: 400, padding: 28 }}>
             <div style={{ fontFamily: "'Syne',sans-serif", fontSize: 17, fontWeight: 800, marginBottom: 8 }}>Delete Question?</div>
             <div style={{ fontSize: 13, color: C.gray, marginBottom: 24, lineHeight: 1.6 }}>This will permanently delete the question and all its responses. This cannot be undone.</div>
@@ -374,7 +374,7 @@ export default function BroadcastPage() {
       {showCreate && (
         <div
           onClick={e => { if (e.target === e.currentTarget) { setShowCreate(false); } }}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+          style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
         >
           <div style={{ background: C.s2, border: `1px solid ${C.border}`, borderRadius: 22, width: '100%', maxWidth: 560, padding: 28, maxHeight: '92vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>

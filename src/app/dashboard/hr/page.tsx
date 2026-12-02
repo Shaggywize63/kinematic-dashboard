@@ -309,7 +309,7 @@ function CandidateDetail({ candidate, zones, onClose, onRefresh, token }:{
   const customDocs    = docs.filter(d => !DEFAULT_DOC_TYPES.find(dt => dt.type === d.doc_type));
 
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.7)', zIndex:300,
+    <div style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:300,
       display:'flex', alignItems:'center', justifyContent:'flex-end', padding:16 }}
       onClick={e=>e.target===e.currentTarget&&onClose()}>
       <div style={{ width:460, height:'calc(100vh - 32px)', background:C.s2,
@@ -913,7 +913,7 @@ function ATSSection({ token, zones }:{ token:string; zones:Zone[] }) {
 
       {/* Add Candidate Modal */}
       {showAdd && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.72)', zIndex:200,
+        <div style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:200,
           display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}>
           <div style={{ background:C.s2, border:`1px solid ${C.borderL}`, borderRadius:20, padding:28,
             width:'100%', maxWidth:520, boxShadow:'0 32px 80px rgba(0,0,0,.8)', animation:'km-fadein .2s ease' }}>
@@ -1008,7 +1008,7 @@ function ATSSection({ token, zones }:{ token:string; zones:Zone[] }) {
 
       {/* Edit Candidate Modal */}
       {showEdit && editTarget && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.72)', zIndex:200,
+        <div style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:200,
           display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}
           onClick={e=>e.target===e.currentTarget&&setShowEdit(false)}>
           <div style={{ background:C.s2, border:`1px solid ${C.borderL}`, borderRadius:20, padding:28,
@@ -1201,7 +1201,7 @@ function TeamSection({ users, zones, loading, error, onRefresh }:{
     </div>
   );
 
-  const modalOverlay: React.CSSProperties = { position:'fixed', inset:0, background:'rgba(0,0,0,.72)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', padding:24 };
+  const modalOverlay: React.CSSProperties = { position:'fixed', inset:0, background: 'var(--scrim)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', padding:24 };
   const modalBox: React.CSSProperties = { background:C.s2, border:`1px solid ${C.borderL}`, borderRadius:20, padding:28, width:'100%', maxWidth:540, maxHeight:'85vh', overflowY:'auto', boxShadow:'0 32px 80px rgba(0,0,0,.8)', animation:'km-fadein .2s ease' };
   const btnPrimary: React.CSSProperties = { flex:1, padding:'10px 0', borderRadius:11, border:'none', background:C.red, color:'#fff', fontWeight:700, fontSize:13, fontFamily:"'DM Sans',sans-serif", cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:6 };
   const btnSecondary: React.CSSProperties = { flex:1, padding:'10px 0', borderRadius:11, border:`1px solid ${C.border}`, background:'transparent', color:C.gray, fontWeight:600, fontSize:13, fontFamily:"'DM Sans',sans-serif", cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' };
@@ -1537,7 +1537,7 @@ function TrainingSection({ token }:{ token:string }) {
 
       {/* Upload Modal */}
       {showUpload && (
-        <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.72)', zIndex:200,
+        <div style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:200,
           display:'flex', alignItems:'center', justifyContent:'center', padding:24 }}
           onClick={e=>e.target===e.currentTarget&&setShowUpload(false)}>
           <div style={{ background:C.s2, border:`1px solid ${C.borderL}`, borderRadius:20, padding:28,
