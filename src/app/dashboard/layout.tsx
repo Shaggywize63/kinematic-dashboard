@@ -749,7 +749,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/dashboard/crm/accounts',         label: 'Accounts',       icon: 'building', module: 'crm_accounts', hiddenForTata: true },
       { href: '/dashboard/crm/deals',            label: 'Deals',          icon: 'rupee', module: 'crm_deals' },
       { href: '/dashboard/crm/pipeline',         label: 'Pipeline',       icon: 'kanban', module: 'crm_pipeline', hiddenForBmw: true },
-      { href: '/dashboard/crm/incentives',       label: 'Daily Incentive', icon: 'rupee', module: 'crm_deals' },
+      { href: '/dashboard/crm/incentives',       label: 'Daily Incentive', icon: 'rupee', module: 'crm_incentives' },
       { href: '/dashboard/crm/products',         label: 'Products',       icon: 'package', module: 'crm_products', hiddenForKinematic: true },
       { href: '/dashboard/crm/activities',       label: 'Activities',     icon: 'clipboardCheck', module: 'crm_activities' },
       // Core CRM surface for EVERY tenant (no Spark gate): each signed-in user's

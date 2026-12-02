@@ -85,6 +85,10 @@ export const ALL_MODULES: ModuleEntry[] = [
   { id: 'crm_deals',          l: 'Deals',            group: 'CRM', package: 'crm' },
   { id: 'crm_pipeline',       l: 'Pipeline',         group: 'CRM', package: 'crm' },
   { id: 'crm_products',       l: 'CRM Products',     group: 'CRM', package: 'crm' },
+  // Daily unit-slab incentive (rep's own earnings + a manager's team referral,
+  // plus the admin rate editor). NOT 'distribution_incentives', which is the
+  // flat-percentage-of-order-value engine in the Distribution package.
+  { id: 'crm_incentives',     l: 'Daily Incentive',  group: 'CRM', package: 'crm' },
   { id: 'crm_activities',     l: 'CRM Activities',   group: 'CRM', package: 'crm' },
   { id: 'crm_conversation_intel', l: 'Call Insights', group: 'CRM', package: 'crm' },
   // Per-client toggle (OFF by default): the "IVR Call" button (recorded click-to-call
