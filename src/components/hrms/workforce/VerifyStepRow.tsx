@@ -23,10 +23,15 @@ export default function VerifyStepRow({ c, k, sampleSeed }: { c: VerifyCase; k: 
   const locked = !!c.cleared;
   const lockTitle = locked ? 'This person is already cleared to join.' : undefined;
   const required = MANDATORY.includes(k);
+  /** A live step carries the server's own word on whether the result was simulated; a sample one always is. */
+  const simulated = (s as { simulated?: boolean }).simulated !== false;
 
-  const recheck = () => {
-    const r = runVerifyStep({ caseId: c.id, key: k, consent: true });
-    if (!r.ok) toast.error(r.error); else toast.message(`${meta.label}: ${r.value.status.replace('_', ' ')}. ${SIMULATION_LABEL}`);
+  const recheck = async () => {
+    const r = await runVerifyStep({ caseId: c.id, key: k, consent: true });
+    if (!r.ok) toast.error(r.error);
+    // Only say "simulated" when this result actually was. In live mode the server tells us per step, so the wording
+    // stops claiming it the moment a real vendor is wired in.
+    else toast.message(`${meta.label}: ${r.value.status.replace('_', ' ')}.${simulated ? ` ${SIMULATION_LABEL}` : ''}`);
   };
 
   return (
@@ -67,7 +72,7 @@ export default function VerifyStepRow({ c, k, sampleSeed }: { c: VerifyCase; k: 
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {s.status === 'not_started' && <Button size="sm" variant="primary" disabled={locked} title={lockTitle} aria-label={`Run ${meta.label}`} onClick={() => setRunning(true)}>Run check</Button>}
-          {s.status === 'in_progress' && <Button size="sm" variant="primary" disabled={locked} title={lockTitle} aria-label={`Check for a reply: ${meta.label}`} onClick={recheck}>Check for a reply</Button>}
+          {s.status === 'in_progress' && <Button size="sm" variant="primary" disabled={locked} title={lockTitle} aria-label={`Check for a reply: ${meta.label}`} onClick={() => { void recheck(); }}>Check for a reply</Button>}
           {s.status === 'mismatch' && !s.accepted && (
             <>
               <Button size="sm" disabled={locked} title={lockTitle} aria-label={`Accept the mismatch: ${meta.label}`} onClick={() => setAccepting(true)}>Accept with a reason</Button>
@@ -83,12 +88,12 @@ export default function VerifyStepRow({ c, k, sampleSeed }: { c: VerifyCase; k: 
       {accepting && s.compare && (
         <ReasonModal title={`Accept the mismatch: ${meta.label}`} intro={<>Our record says <b>{s.compare.ours}</b>. The registry says <b>{s.compare.theirs}</b>. Accepting means HR is satisfied they are the same person. The reason is kept on the record.</>}
           label="Why is this acceptable?" placeholder="For example: spelling differs on the PAN card, ID proof shows the same person" confirmLabel="Accept"
-          onSubmit={(t) => { const r = acceptMismatch(c.id, k, t); if (!r.ok) return r.error; toast.success('Mismatch accepted with your reason.'); return null; }} onClose={() => setAccepting(false)} />
+          onSubmit={async (t) => { const r = await acceptMismatch(c.id, k, t); if (!r.ok) return r.error; toast.success('Mismatch accepted with your reason.'); return null; }} onClose={() => setAccepting(false)} />
       )}
       {correcting && (
         <ReasonModal title={`Request a correction: ${meta.label}`} intro={`${c.name} is asked to fix this and send the corrected detail. Run the check again once it arrives. In this preview no message is sent.`}
           label="What should be corrected?" placeholder="For example: ask NSDL to correct the spelling on the PAN, or send the new PAN card" confirmLabel="Record request"
-          onSubmit={(t) => { const r = requestCorrection(c.id, k, t); if (!r.ok) return r.error; toast.success('Correction request recorded.'); return null; }} onClose={() => setCorrecting(false)} />
+          onSubmit={async (t) => { const r = await requestCorrection(c.id, k, t); if (!r.ok) return r.error; toast.success('Correction request recorded.'); return null; }} onClose={() => setCorrecting(false)} />
       )}
     </Row>
   );

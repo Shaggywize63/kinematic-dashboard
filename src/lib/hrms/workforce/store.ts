@@ -3,9 +3,9 @@
 // functions only. Changes to the core HRMS data (a wage access advance, a cleared joiner) go through
 // lib/hrms/actions (`addLoan`, `updateEmployee`).
 //
-// In live mode the CONTRACT LABOUR slice (phase 16, live/contractSource.ts) and the WAGE ACCESS slice (phase 17,
-// live/wageSource.ts) come from, and are saved to, the server; the site kiosk and verified onboarding stay in this
-// browser-local store until later phases move them. The contract actions never
+// In live mode the CONTRACT LABOUR slice (phase 16, live/contractSource.ts), the WAGE ACCESS slice (phase 17,
+// live/wageSource.ts) and VERIFIED ONBOARDING (phase 18, live/verifySource.ts) come from, and are saved to, the
+// server; the site kiosk stays in this browser-local store until a later phase moves it. The contract actions never
 // call mutate in live mode, so the local copies are ignored there and the live data is never written to browser
 // storage. They return a promise so the screens can await the server; sample mode resolves at once, and the checks
 // that need no server run first in both modes with the same words.
@@ -27,6 +27,9 @@ import {
   getLiveWage, liveApproveRequest, liveCancelRequest, liveDeclineRequest, liveSavePolicy, liveSubmitRequest,
   useLiveWageSnapshot,
 } from './live/wageSource';
+import {
+  getLiveVerify, liveAcceptMismatch, liveClearToJoin, liveRequestCorrection, liveRunStep, useLiveVerifySnapshot,
+} from './live/verifySource';
 import { useLiveSource } from '../rewards/live/assetsSource';
 import { getDb } from '../db';
 import { ACTOR, addLoan, updateEmployee } from '../actions';
@@ -46,18 +49,25 @@ import { readiness, runCheck } from './verifyEngine';
 
 const baseWorkforceStore = createAreaStore<WorkforceData>('workforce', WORKFORCE_AREA_VERSION, makeWorkforceSeed);
 
-/** In live mode the contract and wage slices are the server's; the kiosk and verified onboarding are still this browser's. */
-const mergeLive = (base: WorkforceData, contract: WorkforceData['contract'], wage: WorkforceData['wage']): WorkforceData =>
-  ({ ...base, contract, wage });
+/** In live mode the contract, wage and verified-onboarding slices are the server's; only the kiosk is still this browser's. */
+const mergeLive = (
+  base: WorkforceData,
+  contract: WorkforceData['contract'],
+  wage: WorkforceData['wage'],
+  verify: WorkforceData['verify'],
+): WorkforceData => ({ ...base, contract, wage, verify });
 
 function useWorkforceState(): WorkforceData | null {
   const base = baseWorkforceStore.use();
   const source = useLiveSource();
   const { contract } = useLiveContractSnapshot();
   const w = useLiveWageSnapshot();
+  const v = useLiveVerifySnapshot();
   return useMemo(
-    () => (base && source === 'live' ? mergeLive(base, contract, { policy: w.policy, requests: w.requests }) : base),
-    [base, source, contract, w],
+    () => (base && source === 'live'
+      ? mergeLive(base, contract, { policy: w.policy, requests: w.requests }, { cases: v.cases })
+      : base),
+    [base, source, contract, w, v],
   );
 }
 
@@ -66,7 +76,10 @@ export const workforceStore: AreaStore<WorkforceData> = {
   get: () => {
     if (!isLive()) return baseWorkforceStore.get();
     const w = getLiveWage();
-    return mergeLive(baseWorkforceStore.get(), getLiveContract().contract, { policy: w.policy, requests: w.requests });
+    return mergeLive(
+      baseWorkforceStore.get(), getLiveContract().contract,
+      { policy: w.policy, requests: w.requests }, { cases: getLiveVerify().cases },
+    );
   },
   mutate: (fn) => baseWorkforceStore.mutate(fn),
   reset: () => baseWorkforceStore.reset(),
@@ -436,9 +449,18 @@ export function resolveException(id: string, note: string, correctedOutMin?: num
 export function peopleForKiosk() { return kioskPeople(getDb()); }
 
 // ═════════════════════════════ verified onboarding ═════════════════════════════
-/** Run one simulated check. `consent` must be true: the person has agreed to this check. */
-export function runVerifyStep(i: { caseId: string; key: StepKey; inputs?: Partial<VerifyInputs>; aadhaar?: string; consent: boolean }): Result<{ status: string; evidence: string }> {
+/**
+ * Run one check. `consent` must be true: the person has agreed to this check.
+ *
+ * The consent refusal runs FIRST in both modes, in the same words, so nothing reaches a server without it. In live
+ * mode the server checks consent again — it is the one that holds the identity documents.
+ */
+export async function runVerifyStep(i: { caseId: string; key: StepKey; inputs?: Partial<VerifyInputs>; aadhaar?: string; consent: boolean }): Promise<Result<{ status: string; evidence: string }>> {
   if (!i.consent) return bad('Tick the consent box first. The check runs only with the person’s consent.');
+  if (isLive()) {
+    const r = await liveRunStep(i.caseId, i.key, i.consent, { ...(i.inputs ?? {}), aadhaar: i.aadhaar });
+    return r.ok ? okay({ status: r.status, evidence: r.evidence }) : bad(r.error);
+  }
   const c0 = workforceStore.get().verify.cases.find((x) => x.id === i.caseId);
   if (!c0) return bad('This case was not found.');
   if (c0.cleared) return bad('This person is already cleared to join.');
@@ -455,8 +477,12 @@ export function runVerifyStep(i: { caseId: string; key: StepKey; inputs?: Partia
   });
   return okay({ status: res.status, evidence: res.evidence });
 }
-export function acceptMismatch(caseId: string, key: StepKey, reason: string): Result {
+export async function acceptMismatch(caseId: string, key: StepKey, reason: string): Promise<Result> {
   if (reason.trim().length < 10) return bad('Give a reason of at least 10 characters. It is kept on the record.');
+  if (isLive()) {
+    const r = await liveAcceptMismatch(caseId, key, reason.trim());
+    return r.ok ? okay(undefined) : bad(r.error);
+  }
   let done = false;
   workforceStore.mutate((d) => {
     const s = d.verify.cases.find((x) => x.id === caseId)?.steps[key];
@@ -465,8 +491,12 @@ export function acceptMismatch(caseId: string, key: StepKey, reason: string): Re
   });
   return done ? okay(undefined) : bad('Only a mismatch can be accepted.');
 }
-export function requestCorrection(caseId: string, key: StepKey, note: string): Result {
+export async function requestCorrection(caseId: string, key: StepKey, note: string): Promise<Result> {
   if (note.trim().length < 5) return bad('Say what needs correcting.');
+  if (isLive()) {
+    const r = await liveRequestCorrection(caseId, key, note.trim());
+    return r.ok ? okay(undefined) : bad(r.error);
+  }
   let done = false;
   workforceStore.mutate((d) => {
     const s = d.verify.cases.find((x) => x.id === caseId)?.steps[key];
@@ -479,8 +509,16 @@ export function requestCorrection(caseId: string, key: StepKey, note: string): R
 /**
  * Clear a person to join once every mandatory check is done. When the person already has an employee record, the verified
  * details are written to it, so the Employees page and the statutory completeness figure reflect them.
+ *
+ * In LIVE mode that write is the server's, not this browser's — see the branch below.
  */
-export function clearToJoin(caseId: string): Result<{ wroteToEmployee: boolean }> {
+export async function clearToJoin(caseId: string): Promise<Result<{ wroteToEmployee: boolean }>> {
+  if (isLive()) {
+    // The SERVER writes the verified details onto the employee record: this browser was sent `pan_masked` and
+    // `bank_account_masked`, never the real values, so it has nothing to write.
+    const r = await liveClearToJoin(caseId);
+    return r.ok ? okay({ wroteToEmployee: r.wroteToEmployee }) : bad(r.error);
+  }
   const c = workforceStore.get().verify.cases.find((x) => x.id === caseId);
   if (!c) return bad('This case was not found.');
   if (c.cleared) return bad('Already cleared.');
