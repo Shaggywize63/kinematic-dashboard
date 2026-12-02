@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
-  Blocks, Boxes, Briefcase, Building2, ChevronRight, ClipboardList, Database, GitBranch, Layers, ListChecks, ListOrdered, MapPinned, Moon, Network, Palette, Phone, Plug, Scale, Shuffle,
+  Blocks, Boxes, Briefcase, Building2, ChevronRight, ClipboardList, Database, GitBranch, IndianRupee, Layers, ListChecks, ListOrdered, MapPinned, Moon, Network, Palette, Phone, Plug, Scale, Shuffle,
   Sparkles, Sun, SunMoon, Tag, Target, User, UserCircle, UserCog, Users, Workflow, Zap,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -36,6 +36,7 @@ const SECTIONS = [
   { href: '/dashboard/crm/settings/assignment-rules', title: 'Assignment Rules', desc: 'Auto-assign new leads.', icon: <Shuffle {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/territories', title: 'Territories', desc: 'Sales territory hierarchy.', icon: <Network {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/targets', title: 'Targets', desc: 'Set daily lead targets per field executive — or the same for everyone.', icon: <Target {...ICON_PROPS} /> },
+  { href: '/dashboard/crm/settings/incentive-plans', title: 'Incentive Plans', desc: 'Daily per-unit rates, and the referral rates a manager earns on their team. A rate change is dated, so past days keep what they were paid at.', icon: <IndianRupee {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/scoring', title: 'Scoring Model', desc: 'Tune the AI lead scoring weights.', icon: <Sparkles {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/custom-fields', title: 'Custom Fields', desc: 'Add fields per entity + override built-in field labels and required flags.', icon: <Blocks {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/custom-objects', title: 'Custom Objects', desc: 'Define your own record types (Property, Vehicle, Policy…) with their own fields, beyond leads/contacts/deals/accounts.', icon: <Boxes {...ICON_PROPS} /> },

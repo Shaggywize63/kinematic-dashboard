@@ -1288,6 +1288,24 @@ class ApiClient {
   getSalesIncentivePlans(date?: string) {
     return this.get<any>(`/api/v1/incentives/sales/plans${this.sanitizeParams(date ? { date } : undefined)}`);
   }
+
+  // Admin editing of the slab plans (admin / super_admin only server-side).
+  // A rate change is a NEW version dated from when it starts: a version already
+  // in effect is history, and the server refuses to rewrite it unless
+  // `allow_retroactive` is passed.
+  listIncentivePlanVersions() {
+    return this.get<any>('/api/v1/incentives/plans');
+  }
+  createIncentivePlanVersion(body: Record<string, unknown>) {
+    return this.post<any>('/api/v1/incentives/plans', body);
+  }
+  updateIncentivePlanVersion(id: string, body: Record<string, unknown>) {
+    return this.patch<any>(`/api/v1/incentives/plans/${id}`, body);
+  }
+  deleteIncentivePlanVersion(id: string, allowRetroactive = false) {
+    const qs = allowRetroactive ? '?allow_retroactive=true' : '';
+    return this.delete<any>(`/api/v1/incentives/plans/${id}${qs}`);
+  }
   getActivityFeed() {
     return this.get('/api/v1/analytics/activity-feed');
   }
