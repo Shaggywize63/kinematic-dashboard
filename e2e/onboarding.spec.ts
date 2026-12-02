@@ -163,7 +163,11 @@ test.describe('Client onboarding', () => {
     // ── Lead form: drafted, editable ──
     await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('Tonnage required')).toBeVisible();
-    await page.getByLabel('Architect or contractor').uncheck();
+    // Drafted steps open on "Use it as it is": a read-only picture of what will be built.
+    await expect(page.getByRole('button', { name: /Use it as it is/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('lead-form-preview')).toBeVisible();
+    await page.getByRole('button', { name: /Let me edit it/ }).click();
+    await page.getByLabel('Include Architect or contractor').uncheck();
     await page.getByLabel('Add a field').fill('Expected purchase date');
     await page.getByRole('button', { name: 'Add field' }).click();
     await page.getByRole('button', { name: 'WhatsApp' }).click();
@@ -182,7 +186,8 @@ test.describe('Client onboarding', () => {
     await expect(page.getByText(/It replaces the evening phone call/)).toBeVisible();
     await expect(page.getByText(/It becomes your reports/)).toBeVisible();
     await expect(page.getByText('Site call')).toBeVisible({ timeout: 20_000 });
-    await page.getByLabel('Photo of the site').first().uncheck();
+    await page.getByRole('button', { name: /Let me edit it/ }).click();
+    await page.getByLabel('Ask: Photo of the site').first().uncheck();
     await go(page);
 
     await expect(heading(page, 'How does the working day run?')).toBeVisible();
@@ -392,6 +397,172 @@ test.describe('Client onboarding', () => {
     expect(made(calls, 'POST', /\/crm\/custom-fields$/).length).toBe(fieldsBefore);
     expect(made(calls, 'POST', /\/crm\/pipelines$/).length).toBe(pipelinesBefore);
     expect(made(calls, 'POST', /\/expenses\/policies$/)).toHaveLength(2);
+  });
+
+  // ── Editing a draft, and typing the team in ──
+
+  test('an edited lead form is built as edited, and switching back to "as it is" keeps the edits', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, {
+      modules: LEADS_ONLY, currentStep: 'leads', status: 'in_progress',
+      answers: {
+        business: { industry: 'building', sell_to: 'b2b' },
+        leads: {
+          fields: [
+            { label: 'Site stage', field_key: 'site_stage', field_type: 'select', options: ['Foundation', 'Structure'], enabled: true },
+            { label: 'Tonnage required', field_key: 'tonnage_required', field_type: 'number', enabled: true },
+            { label: 'Architect', field_key: 'architect', field_type: 'text', enabled: true },
+          ],
+          stages: [{ name: 'New', stage_type: 'open', probability: 30 }, { name: 'Quote sent', stage_type: 'open', probability: 60 }, { name: 'Won', stage_type: 'won', probability: 99 }],
+          sources: ['Referrals'], stagnant_days: 7,
+        },
+      },
+    });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 45_000 });
+    await page.getByRole('button', { name: /Let me edit it/ }).click();
+    const editor = page.getByTestId('lead-form-editor');
+    await expect(editor.getByTestId('lead-field-row')).toHaveCount(3);
+
+    // Rename, retype, give a list its options, remove one, add one.
+    await page.getByLabel('Field 2 name').fill('Tonnage needed (MT)');
+    await page.getByLabel('Field 3 type').selectOption('select');
+    await expect(page.getByText(/Add at least two options/)).toBeVisible();
+    await page.getByLabel('Field 3 options').fill('In-house, Outside firm, None');
+    await expect(page.getByText(/Add at least two options/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Remove Site stage' }).click();
+    await expect(editor.getByTestId('lead-field-row')).toHaveCount(2);
+    await page.getByLabel('Add a field').fill('Budget');
+    await page.getByRole('button', { name: 'Add field' }).click();
+    await page.getByLabel('Field 3 type').selectOption('currency');
+    // A list left without options is built as plain text rather than failing the whole setup.
+    await page.getByLabel('Add a field').fill('Decision maker');
+    await page.getByRole('button', { name: 'Add field' }).click();
+    await page.getByLabel('Field 4 type').selectOption('multiselect');
+
+    // The pipeline in their own words.
+    await page.getByLabel('Stage 2 name').fill('Site visit done');
+    await page.getByRole('button', { name: 'Add a stage' }).click();
+    await page.getByLabel('Stage 3 name').fill('Negotiation');
+
+    // Back to "as it is": the preview shows the edited form, nothing was thrown away.
+    await page.getByRole('button', { name: /Use it as it is/ }).click();
+    const preview = page.getByTestId('lead-form-preview');
+    await expect(preview.getByText('Tonnage needed (MT)')).toBeVisible();
+    await expect(preview.getByText('Budget')).toBeVisible();
+    await expect(preview.getByText('Site stage')).toHaveCount(0);
+    await expect(page.getByText('Negotiation')).toBeVisible();
+
+    await go(page);
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible();
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    const fields = made(calls, 'POST', /\/crm\/custom-fields$/).map((c) => c.body!);
+    expect(fields.map((f) => [f.field_key, f.label, f.field_type])).toEqual([
+      ['tonnage_needed_mt', 'Tonnage needed (MT)', 'number'],
+      ['architect', 'Architect', 'select'],
+      ['budget', 'Budget', 'currency'],
+      ['decision_maker', 'Decision maker', 'text'],
+    ]);
+    expect(fields[1].options).toEqual(['In-house', 'Outside firm', 'None']);
+    expect(fields[3]).not.toHaveProperty('options');
+    expect(made(calls, 'POST', /\/crm\/stages$/).map((c) => c.body!.name)).toEqual(['New', 'Site visit done', 'Negotiation', 'Won']);
+  });
+
+  test('an edited form is published with the questions as edited', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, {
+      modules: FIELD_ONLY, currentStep: 'forms', status: 'in_progress',
+      answers: {
+        business: { industry: 'fmcg', sell_to: 'b2b' },
+        activities: { selected: ['visit'] },
+        forms: { require_gps: true, require_photo: false, forms: [{ activity: 'visit', title: 'Site call', description: 'What happened.', enabled: true, questions: [
+          { label: 'Who did you meet?', qtype: 'short_text', is_required: true, enabled: true },
+          { label: 'Photo of the site', qtype: 'image', is_required: false, enabled: true },
+          { label: 'Is a follow-up needed?', qtype: 'yes_no', is_required: true, enabled: true },
+        ] }] },
+      },
+    });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, 'The forms your team fills in.')).toBeVisible({ timeout: 45_000 });
+    // As it is: the questions are listed, and nothing on the card can be changed.
+    await expect(page.getByText('Who did you meet?')).toBeVisible();
+    await expect(page.getByTestId('form-editor')).toHaveCount(0);
+    await expect(page.getByLabel('Question 1')).toHaveCount(0);
+
+    await page.getByRole('button', { name: /Let me edit it/ }).click();
+    await expect(page.getByTestId('question-row')).toHaveCount(3);
+    await page.getByLabel('Name of form 1').fill('Outlet visit report');
+    await page.getByLabel('Question 1', { exact: true }).fill('Who did you meet at the outlet?');
+    await page.getByLabel('Question 2 is required').check();
+    await page.getByRole('button', { name: 'Remove question 3' }).click();
+    await page.getByRole('button', { name: 'Add a question' }).click();
+    await page.getByLabel('Question 3', { exact: true }).fill('How was the stock?');
+    await page.getByLabel('Question 3 answer type').selectOption('radio');
+    await page.getByLabel('Question 3 options').fill('Full, Low, Out of stock');
+    // An added question left blank is not asked.
+    await page.getByRole('button', { name: 'Add a question' }).click();
+
+    await go(page);
+    await expect(heading(page, 'How does the working day run?')).toBeVisible();
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    expect(made(calls, 'POST', /\/builder\/forms$/)[0].body).toMatchObject({ title: 'Outlet visit report' });
+    const questions = calls.filter((c) => /\/builder\/forms\/[^/]+\/questions$/.test(c.path)).map((c) => c.body!);
+    expect(questions.map((q) => [q.label, q.qtype, q.is_required])).toEqual([
+      ['Who did you meet at the outlet?', 'short_text', true],
+      ['Photo of the site', 'image', true],
+      ['How was the stock?', 'radio', false],
+    ]);
+    expect(questions[2].options).toEqual(['Full', 'Low', 'Out of stock']);
+  });
+
+  test('people typed into the table get logins, and a row that cannot sign in is held back with the reason', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, { modules: LEADS_ONLY, currentStep: 'team', status: 'in_progress' });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, 'Who is on your team?')).toBeVisible({ timeout: 45_000 });
+    await page.getByRole('button', { name: /Type them in/ }).click();
+    const table = page.getByTestId('team-table');
+    await expect(table.getByRole('row')).toHaveCount(4);          // a header and three rows to start
+    // Nothing typed: nothing to create.
+    await expect(page.getByRole('button', { name: /^Create/ })).toBeDisabled();
+
+    await page.getByLabel('Person 1 name').fill('Rohan Kulkarni');
+    await page.getByLabel('Person 1 email or mobile').fill('Rohan@Vanrakshak.in');
+    await page.getByLabel('Person 1 role').selectOption('Manager');
+    await page.getByLabel('Person 2 name').fill('Meera Joshi');
+    await page.getByLabel('Person 2 email or mobile').fill('+91 98200 11002');
+    await page.getByLabel('Person 3 name').fill('Imran Shaikh');
+    await page.getByLabel('Person 3 email or mobile').fill('imran-at-vanrakshak');
+    await expect(table.getByText('Enter an email or a 10-digit mobile')).toBeVisible();
+    await page.getByLabel('Person 3 email or mobile').fill('98200');
+    await expect(table.getByText('Mobile is not 10 digits')).toBeVisible();
+    await page.getByRole('button', { name: 'Add another person' }).click();
+    await page.getByLabel('Person 4 name').fill('Kavita More');            // no way to sign in yet
+
+    // A name with nothing to sign in with says nothing until they try, then says what is missing.
+    await expect(table.getByText('Add an email or mobile so they can sign in')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Create 2 logins' }).click();
+    await expect(page.getByRole('button', { name: 'Download sign-in details' })).toBeVisible();
+    await expect(table.getByText('Login created')).toHaveCount(2);
+
+    const users = made(calls, 'POST', /\/api\/v1\/users$/).map((c) => c.body!);
+    expect(users).toHaveLength(2);
+    // An email is lower-cased and sent as the email; a mobile is ten digits; the role is the product's own.
+    expect(users[0]).toMatchObject({ name: 'Rohan Kulkarni', email: 'rohan@vanrakshak.in', role: 'city_manager' });
+    expect(users[0].mobile).toBeUndefined();
+    expect(users[1]).toMatchObject({ name: 'Meera Joshi', mobile: '9820011002', role: 'executive' });
+    expect(users[1].email).toBeUndefined();
+    for (const u of users) expect(String(u.password).length).toBeGreaterThanOrEqual(10);
+
+    // Start a fresh table for more people; the upload way is still one click away.
+    await page.getByRole('button', { name: 'Add more people' }).click();
+    await expect(page.getByLabel('Person 1 name')).toHaveValue('');
+    await page.getByRole('button', { name: /Upload a list/ }).click();
+    await expect(page.getByText('Drop your user list here')).toBeVisible();
   });
 
   // In the new design `--card` is translucent glass. Used as the TEXT colour of a selected chip (a solid
