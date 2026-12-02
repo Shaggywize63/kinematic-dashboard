@@ -114,6 +114,12 @@ export interface GridItem { i: string; x: number; y: number; w: number; h: numbe
 export interface WidgetInstance { id: string; widget_type: string; chart_type: string; config?: Record<string, unknown> }
 export interface DashboardConfig { widgets: WidgetInstance[]; layouts: { lg?: GridItem[]; md?: GridItem[]; sm?: GridItem[] } }
 export type LayoutPage = 'analytics' | 'overview' | 'ffm' | 'home';
+/**
+ * What a layout read answers. `saved` is sent for the `ffm` page only: `false` means this user has never
+ * saved that page (so the page shows its starter grid), `true` with no widgets means they removed them
+ * all. It is absent on the other pages, and from an API that predates it.
+ */
+export type DashboardLayoutRead = DashboardConfig & { saved?: boolean };
 
 /**
  * True when two layout maps are equal in the only fields that matter
@@ -150,7 +156,7 @@ export function sameLayouts(a?: LayoutsShape | null, b?: LayoutsShape | null): b
 }
 
 export const crmDashboardLayouts = {
-  get: (page: LayoutPage) => api.get<Wrapped<DashboardConfig>>(`${LAYOUT_BASE}/${page}`),
+  get: (page: LayoutPage) => api.get<Wrapped<DashboardLayoutRead>>(`${LAYOUT_BASE}/${page}`),
   save: (page: LayoutPage, config: DashboardConfig) => api.put<Wrapped<DashboardConfig>>(`${LAYOUT_BASE}/${page}`, config),
   pin: (page: LayoutPage, widget: WidgetInstance) => api.post<Wrapped<DashboardConfig>>(`${LAYOUT_BASE}/${page}/pin`, widget),
   removeWidget: (page: LayoutPage, widget_id: string) => api.delete<Wrapped<DashboardConfig>>(`${LAYOUT_BASE}/${page}/widgets/${widget_id}`),

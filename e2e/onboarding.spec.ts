@@ -12,16 +12,20 @@ import { mockApi, seedSession, SEED_USER } from './utils';
 
 const ADMIN = { ...SEED_USER, id: 'u-asha', role: 'client', client_id: 'cl-1', name: 'Asha Rao', permissions: [] as string[] };
 
-type Mods = { field_force: boolean; lead_management: boolean; supply_chain: boolean; expenses: boolean; forms: boolean; activities: boolean; users: boolean };
-const ALL: Mods = { field_force: true, lead_management: true, supply_chain: true, expenses: true, forms: true, activities: true, users: true };
-const LEADS_ONLY: Mods = { field_force: false, lead_management: true, supply_chain: false, expenses: false, forms: false, activities: false, users: true };
-// The commonest live shape: field force without the crm module.
-const FIELD_ONLY: Mods = { field_force: true, lead_management: false, supply_chain: false, expenses: false, forms: true, activities: true, users: true };
+type Mods = { field_force: boolean; lead_management: boolean; supply_chain: boolean; expenses: boolean; forms: boolean; activities: boolean; users: boolean; analytics: boolean };
+const ALL: Mods = { field_force: true, lead_management: true, supply_chain: true, expenses: true, forms: true, activities: true, users: true, analytics: true };
+const LEADS_ONLY: Mods = { field_force: false, lead_management: true, supply_chain: false, expenses: false, forms: false, activities: false, users: true, analytics: false };
+// Field force without the crm module, and without the analytics page either: nothing to arrange on a dashboard.
+const FIELD_ONLY: Mods = { field_force: true, lead_management: false, supply_chain: false, expenses: false, forms: true, activities: true, users: true, analytics: false };
+// The commonest live shape: field force with the analytics page, and no crm module.
+const FIELD_WITH_ANALYTICS: Mods = { ...FIELD_ONLY, analytics: true };
 
 // The server's rule (onboardingModel.stepsFor): each step follows the module its own endpoint is gated on.
+// Dashboard tiles: lead-management ones need crm; field-force ones are saved through
+// /crm/dashboard-layouts/ffm, which admits crm OR analytics.
 const stepsFor = (m: Mods): string[] => ['welcome', m.users && 'team', 'business', m.lead_management && 'leads', m.field_force && m.activities && 'activities',
   m.field_force && m.activities && m.forms && 'forms', m.field_force && 'field', m.supply_chain && 'supply', m.expenses && 'expenses',
-  m.lead_management && 'insights', 'build', 'done']
+  (m.lead_management || (m.field_force && m.analytics)) && 'insights', 'build', 'done']
   .filter(Boolean) as string[];
 
 const ACTIVITIES = [
@@ -280,7 +284,7 @@ test.describe('Client onboarding', () => {
     }
   });
 
-  test('a field-force client without CRM is set up for the field, and never sent to a CRM endpoint', async ({ page }) => {
+  test('a field-force client without CRM or the analytics page is set up for the field, and never sent to a CRM endpoint', async ({ page }) => {
     test.setTimeout(120_000);
     const { calls } = await serve(page, { modules: FIELD_ONLY });
     await page.goto('/dashboard/onboarding');
@@ -300,13 +304,62 @@ test.describe('Client onboarding', () => {
     await expect(page.getByText('What a form is, and how to use it')).toBeVisible();
     await go(page);
     await expect(heading(page, 'How does the working day run?')).toBeVisible();
-    // Attendance is the last question: the dashboard tiles are saved through /crm, which this client cannot reach.
+    // Attendance is the last question: with neither crm nor analytics, the layout that holds the tiles would refuse this client.
     await go(page, 'Build my Kinematic');
     await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
 
     expect(made(calls, 'POST', /\/api\/v1\/activities$/).map((c) => [c.body!.name, c.body!.type])).toEqual([['Market surveys', 'SURVEY']]);
     expect(made(calls, 'PATCH', /attendance-rules$/)).toHaveLength(1);
     expect(calls.filter((c) => /\/api\/v1\/crm\//.test(c.path))).toEqual([]);
+  });
+
+  test('a field-force client with the analytics page but no CRM picks field-force tiles, and only the ffm layout is touched under /crm', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, { modules: FIELD_WITH_ANALYTICS });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, /Welcome to Kinematic/)).toBeVisible({ timeout: 45_000 });
+    // The plan now includes a dashboard, and still no lead management.
+    await expect(page.getByText('Your dashboard', { exact: true })).toBeVisible();
+    await expect(page.getByText('Lead management', { exact: true })).toHaveCount(0);
+    await go(page, "Let's go");
+    await go(page);                                   // team
+    await page.getByRole('button', { name: 'FMCG / Consumer goods' }).click();
+    await page.getByRole('button', { name: 'Businesses', exact: true }).click();
+    await go(page);
+    await expect(heading(page, /actually do in a day\?/)).toBeVisible();
+    await page.getByRole('button', { name: /Market surveys/ }).click();
+    await go(page);
+    await expect(heading(page, 'The forms your team fills in.')).toBeVisible();
+    await go(page);
+    await expect(heading(page, 'How does the working day run?')).toBeVisible();
+    await go(page);
+
+    // The tiles step: field-force tiles only. No lead-management group, and none of its tiles.
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible();
+    await expect(page.getByText('Field force', { exact: true })).toBeVisible();
+    await expect(page.getByText('Lead management', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Lead Velocity Rate' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Beat Adherence', exact: true }).click();
+    await page.getByRole('button', { name: 'Top Performers', exact: true }).click();
+    await expect(page.getByTestId('insight-preview').getByText('Beat Adherence')).toBeVisible();
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    // Each pick is pinned to the field-force layout, by its real widget type.
+    expect(made(calls, 'POST', /dashboard-layouts\/ffm\/pin$/).map((c) => c.body!.widget_type)).toEqual(['beat_adherence', 'top_performers']);
+    // And that layout is the ONLY thing under /crm this client is sent to: every other /crm route needs the crm module.
+    expect(calls.filter((c) => /\/api\/v1\/crm\//.test(c.path)).map((c) => c.path)).toEqual(['/api/v1/crm/dashboard-layouts/ffm/pin', '/api/v1/crm/dashboard-layouts/ffm/pin']);
+    expect(made(calls, 'POST', /\/api\/v1\/activities$/)).toHaveLength(1);
+  });
+
+  // The gate is "crm or analytics", so a field force that holds neither is never offered field tiles,
+  // and one with crm alone is offered them exactly as before.
+  test('field-force tiles are offered on crm or analytics, never on a field force alone', async ({ page }) => {
+    await serve(page, { modules: { ...ALL, analytics: false }, currentStep: 'insights', status: 'in_progress' });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('Lead management', { exact: true })).toBeVisible();
+    await expect(page.getByText('Field force', { exact: true })).toBeVisible();
   });
 
   test('a refused job is reported with the server\'s reason, and a retry does not repeat what worked', async ({ page }) => {

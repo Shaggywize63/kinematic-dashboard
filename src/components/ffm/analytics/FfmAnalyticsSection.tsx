@@ -81,7 +81,10 @@ export default function FfmAnalyticsSection() {
   useEffect(() => {
     crmDashboardLayouts.get('ffm')
       .then((r) => {
-        const cfg = r?.data ?? defaultLayout();
+        // `saved: false` is the API saying this person has never saved a layout here: show the starter
+        // grid. A saved layout with no widgets (`saved: true`) is someone who removed them all, and
+        // stays empty. An API that does not send the flag is read as it always was.
+        const cfg = r?.data && r.data.saved !== false ? r.data : defaultLayout();
         setConfig({
           widgets: Array.isArray(cfg.widgets) ? cfg.widgets : defaultLayout().widgets,
           layouts: cfg.layouts && typeof cfg.layouts === 'object' ? cfg.layouts : defaultLayout().layouts,
