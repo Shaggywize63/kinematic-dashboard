@@ -45,17 +45,24 @@ export default function RunStepModal({ c, stepKey, sampleSeed, onClose }: { c: V
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = () => {
-    const r = runVerifyStep({ caseId: c.id, key: stepKey, inputs: values, aadhaar: stepKey === 'aadhaar' ? aadhaar : undefined, consent });
-    if (!r.ok) { setError(r.error); return; }
-    setAadhaar('');
-    toast[r.value.status === 'verified' ? 'success' : 'message'](`${meta.label}: ${r.value.status.replace('_', ' ')}. ${SIMULATION_LABEL}`);
-    onClose();
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await runVerifyStep({ caseId: c.id, key: stepKey, inputs: values, aadhaar: stepKey === 'aadhaar' ? aadhaar : undefined, consent });
+      if (!r.ok) { setError(r.error); return; }
+      setAadhaar('');
+      const simulated = (c.steps[stepKey] as { simulated?: boolean } | undefined)?.simulated !== false;
+      toast[r.value.status === 'verified' ? 'success' : 'message'](`${meta.label}: ${r.value.status.replace('_', ' ')}.${simulated ? ` ${SIMULATION_LABEL}` : ''}`);
+      onClose();
+    } finally { setBusy(false); }
   };
 
   return (
     <Modal title={`${meta.label}: ${c.name}`} width={540} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" data-testid="run-check" onClick={run}>Run check</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" data-testid="run-check" disabled={busy} onClick={() => { void run(); }}>{busy ? 'Running…' : 'Run check'}</Button></>}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <SimBadge>Simulation</SimBadge>
         <span data-testid="sim-label" style={{ fontSize: 13, color: T.warn }}>{SIMULATION_LABEL}</span>

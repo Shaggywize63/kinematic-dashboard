@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { existsSync } from 'fs';
+import { existsSync, readdirSync } from 'fs';
 
 /**
  * Playwright E2E config for the Kinematic dashboard (Next.js App Router).
@@ -20,14 +20,30 @@ import { existsSync } from 'fs';
 // override, then the known pre-installed path, then fall back to Playwright's
 // own resolution (executablePath left undefined).
 function resolveChromiumPath(): string | undefined {
-  const candidates = [
+  const explicit = [
     process.env.PW_CHROMIUM_EXECUTABLE,
-    '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
     '/opt/pw-browsers/chromium/chrome-linux/chrome',
+    '/opt/pw-browsers/chromium/chrome-linux64/chrome',
   ].filter(Boolean) as string[];
-  for (const c of candidates) {
-    if (existsSync(c)) return c;
-  }
+  for (const c of explicit) if (existsSync(c)) return c;
+
+  // The revision folder and the binary's own directory BOTH move with the image: this environment has shipped
+  // chromium-1194/chrome-linux and now chromium-1243/chrome-linux64. A hard-coded revision goes stale silently —
+  // the run then fails with Playwright's "just installed or updated, run npx playwright install" message, which is
+  // misleading here because installing is exactly what must not happen behind the proxy. So discover it instead.
+  try {
+    const root = '/opt/pw-browsers';
+    const revisions = readdirSync(root)
+      .filter((d) => /^chromium(-\d+)?$/.test(d))
+      .sort()
+      .reverse();                        // newest revision first
+    for (const rev of revisions) {
+      for (const dir of ['chrome-linux64', 'chrome-linux']) {
+        const c = `${root}/${rev}/${dir}/chrome`;
+        if (existsSync(c)) return c;
+      }
+    }
+  } catch { /* no /opt/pw-browsers here: fall through to Playwright's own resolution */ }
   return undefined;
 }
 
