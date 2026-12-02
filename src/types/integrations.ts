@@ -15,7 +15,8 @@ export type IntegrationProvider =
   | 'salesforce'
   | 'email_inbound'
   | 'ivr_missed_call'
-  | 'call_recording';
+  | 'call_recording'
+  | 'indiamart';
 
 export type IntegrationStatus = 'pending' | 'active' | 'error' | 'disabled';
 

@@ -8,7 +8,7 @@ import type { Integration, IntegrationProvider, IntegrationStatus } from '../../
 import type { LucideIcon } from 'lucide-react';
 import {
   AlertTriangle, Check, CheckCircle2, Cloud, Code2, Copy, Database, ExternalLink, Eye, Facebook, FileText, Globe, Link2, ListChecks, Mail,
-  MessageCircle, Mic, Palette, PhoneCall, Play, Plug, Plus, Send, Settings2, Terminal, Unplug, Webhook, XCircle,
+  MessageCircle, Mic, Palette, PhoneCall, Play, Plug, Plus, RefreshCw, Send, Settings2, Store, Terminal, Unplug, Webhook, XCircle,
 } from 'lucide-react';
 // Real brand marks (Simple Icons via react-icons) for third-party providers —
 // never hand-redraw a trademarked logo; these are official, single-colour
@@ -85,6 +85,13 @@ const PROVIDERS: Array<{
     desc: 'Point your telephony provider (Exotel, Knowlarity, Twilio…) at the webhook. Every inbound / missed call becomes a lead from the caller’s number.',
     available: true,
     icon: PhoneCall,
+  },
+  {
+    id: 'indiamart',
+    label: 'IndiaMART',
+    desc: 'Buyer enquiries, Buy-Leads, PNS calls and WhatsApp enquiries from your IndiaMART seller account — pushed in real time, with a 5-minute pull as backup.',
+    available: true,
+    icon: Store,
   },
   {
     id: 'call_recording',
@@ -386,6 +393,10 @@ function ConnectModal({
   const [appSecret, setAppSecret] = useState('');
   const [pageAccessToken, setPageAccessToken] = useState('');
   const [pageId, setPageId] = useState('');
+  // IndiaMART's "Pull API Key" (their glusr_crm_key). Optional at connect
+  // time: the Push API needs no key at all, so an admin can wire real-time
+  // push first and paste a pull key later.
+  const [indiamartKey, setIndiamartKey] = useState('');
   // Auto-generate a fresh verify token per session; admin pastes this
   // into Meta's webhook subscription. Memoised so re-renders don't
   // reroll the token while the modal is open.
@@ -428,6 +439,9 @@ function ConnectModal({
         provider,
         label: label.trim(),
       };
+      if (provider === 'indiamart' && indiamartKey.trim()) {
+        body.credentials = { glusr_crm_key: indiamartKey.trim() };
+      }
       if (provider === 'meta_lead_ads') {
         body.config = {
           verify_token: verifyToken,
@@ -513,7 +527,8 @@ function ConnectModal({
               provider === 'web_form'        ? 'e.g. Acme.com Contact Form'           :
               provider === 'generic_webhook' ? 'e.g. Zapier — Newsletter Signups'    :
               provider === 'meta_lead_ads'   ? 'e.g. Acme Facebook Page'              :
-              provider === 'google_ads'      ? 'e.g. Festive Search Campaign'         : ''
+              provider === 'google_ads'      ? 'e.g. Festive Search Campaign'         :
+              provider === 'indiamart'       ? 'e.g. UBSPL — IndiaMART'               : ''
             }
             autoFocus
             style={input}
@@ -523,6 +538,27 @@ function ConnectModal({
             can target it. You can rename it later from Lead Sources.
           </div>
         </div>
+
+        {/* IndiaMART: the Pull API Key, encrypted at rest in the vault.
+            Optional here — real-time Push needs no key, and the key can be
+            added later from this same screen. */}
+        {provider === 'indiamart' && (
+          <div>
+            <label style={fieldLabel}>Pull API Key (optional)</label>
+            <input
+              type="password"
+              value={indiamartKey}
+              onChange={(e) => setIndiamartKey(e.target.value)}
+              placeholder="From Lead Manager → Import/Export Leads → Pull API"
+              style={{ ...input, fontFamily: 'monospace' }}
+            />
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+              Stored encrypted. Leave blank to set up real-time <strong>Push</strong> only —
+              you can add the key afterwards. With it, we also pull every 5 minutes, which
+              backfills older enquiries and covers any push that fails to get through.
+            </div>
+          </div>
+        )}
 
         {/* Meta-specific credential inputs — the bring-your-own-App path.
             Only reachable via "Configure it manually instead" above, now
@@ -630,6 +666,62 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
   // round-trip works before embedding anywhere.
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string; leadId?: string } | null>(null);
+
+  // IndiaMART's Push API form is path-shaped ("Attach Identifier …
+  // https://abc.com/indiamart/{Identifier}") and some of the CRM-platform
+  // entries in their dropdown drop query strings, so hand the admin the
+  // `?key=` secret as a trailing path segment instead. The backend accepts
+  // both spellings on the same handler.
+  const indiamartPushUrl = (() => {
+    if (provider !== 'indiamart' || !url) return '';
+    try {
+      const u = new URL(url);
+      const key = u.searchParams.get('key') || '';
+      if (!key) return url;
+      u.searchParams.delete('key');
+      return `${u.origin}${u.pathname.replace(/\/+$/, '')}/${key}`;
+    } catch { return url; }
+  })();
+
+  // Let an admin paste (or rotate) the Pull API Key after the integration
+  // exists — the connect modal keeps it optional so push-only setup works, and
+  // IndiaMART invalidates the old key whenever a new one is generated.
+  const [pullKey, setPullKey] = useState('');
+  const [savingKey, setSavingKey] = useState(false);
+  const savePullKey = async () => {
+    if (!pullKey.trim()) { toast.error('Paste the Pull API Key first'); return; }
+    setSavingKey(true);
+    try {
+      await crmIntegrations.update(integration.id, {
+        credentials: { glusr_crm_key: pullKey.trim() },
+        // A previous bad/expired key parks the integration in 'error'; a fresh
+        // key should clear that rather than leave a red badge behind.
+        ...(integration.status === 'error' ? { status: 'active' } : {}),
+      });
+      setPullKey('');
+      toast.success('Pull API Key saved. Hit “Sync now” to pull straight away.');
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not save the key');
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
+  const [syncing, setSyncing] = useState(false);
+  const syncNow = async () => {
+    setSyncing(true);
+    try {
+      const r = await crmIntegrations.sync(integration.id, true);
+      const d = ((r as any)?.data ?? r) as { created?: number; merged?: number; skipped?: number; errors?: number };
+      if (d?.errors) toast.error('IndiaMART refused the pull — check the Pull API Key, then look at Recent events below.');
+      else if (d?.created || d?.merged) toast.success(`Pulled ${d.created ?? 0} new lead(s), merged ${d.merged ?? 0} onto existing ones.`);
+      else toast.success('IndiaMART had no new enquiries in this window.');
+    } catch (e: any) {
+      toast.error(e?.message || 'Sync failed');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   // ── Form Designer state (web_form only) ──
   const savedForm = (integration.config as { form?: Record<string, unknown> } | undefined)?.form;
@@ -903,6 +995,35 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
           Play a &ldquo;this call is being recorded&rdquo; announcement so consent is captured. Providers that need auth to fetch the file (e.g. Twilio) can supply <code>recording_auth_user</code> / <code>recording_auth_pass</code> in the config. Missed / unanswered calls are ignored here — use the IVR / Missed Call integration for those.
         </div>
       </div>
+    ) : provider === 'indiamart' ? (
+      <div style={{
+        background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.25)',
+        borderRadius: 8, padding: 12, fontSize: 12, color: 'var(--text)',
+      }}>
+        <div style={{ fontWeight: 700, marginBottom: 8 }}>1 · Real-time push (do this first):</div>
+        <ol style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
+          <li>Sign in at <strong>seller.indiamart.com</strong> → <strong>Lead Manager</strong> → the three-dots menu (⋮) → <strong>Import/Export Leads → Push API</strong>.</li>
+          <li>For <em>CRM Platform</em> choose <strong>Other</strong> and name it <strong>Kinematic</strong>.</li>
+          <li>Paste the <em>Push Listener URL</em> below into IndiaMART&rsquo;s <strong>Webhook Listener URL</strong> field.</li>
+          <li>Confirm the OTP sent to your IndiaMART primary mobile number, then <strong>Activate API</strong>.</li>
+          <li>Use IndiaMART&rsquo;s own <strong>test</strong> pop-up to send a dummy lead — it should appear under Leads within seconds.</li>
+        </ol>
+        <div style={{ fontWeight: 700, margin: '10px 0 8px' }}>2 · Pull key (backfill + safety net):</div>
+        <ol style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
+          <li>Same menu → <strong>Pull API</strong> (or go straight to <strong>seller.indiamart.com/leadmanager/crmapi</strong>) → <strong>Generate Key</strong>.</li>
+          <li>Paste it into <em>Pull API Key</em> on this screen and save, then hit <strong>Sync now</strong>.</li>
+        </ol>
+        <div style={{ marginTop: 8, color: 'var(--text-dim)' }}>
+          Why both: Push only carries enquiries created <em>after</em> you activate it, and IndiaMART
+          switches a push endpoint off if it fails to answer for 48 hours. The pull runs every 5
+          minutes underneath, so nothing is lost either way. Duplicates are merged on IndiaMART&rsquo;s
+          own enquiry id, so a lead that arrives twice stays one lead.
+          <br /><br />
+          Both need a <strong>paid</strong> IndiaMART seller account. A generated pull key expires after
+          7 days of no use — ours hits it every 5 minutes, so it stays alive on its own. Generating a
+          new key in IndiaMART invalidates the old one: paste the new one here when you do.
+        </div>
+      </div>
     ) : provider === 'email_inbound' ? (
       <div style={{
         background: 'rgba(59, 130, 246, 0.06)', border: '1px solid rgba(59, 130, 246, 0.25)',
@@ -1047,6 +1168,49 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
               Paste this into the <strong>Key</strong> field of Google Ads&rsquo; webhook integration.
               Google returns it with every lead and we verify the match — without it, leads are rejected.
+            </div>
+          </div>
+        )}
+
+        {provider === 'indiamart' && indiamartPushUrl && (
+          <div>
+            <label style={fieldLabel}>Push Listener URL (paste this into IndiaMART)</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input value={indiamartPushUrl} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
+              <button onClick={() => copy(indiamartPushUrl, 'Push Listener URL')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+              Prefer this one for IndiaMART&rsquo;s <strong>Webhook Listener URL</strong> field — it carries the
+              secret in the path, which survives forms that strip query strings. The <em>Webhook URL</em>
+              above works too. Keep both private: the URL is the only thing authenticating the sender.
+            </div>
+            <div style={{ marginTop: 12 }}>
+              <label style={fieldLabel}>Pull API Key</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  type="password"
+                  value={pullKey}
+                  onChange={(e) => setPullKey(e.target.value)}
+                  placeholder="Paste the key from Lead Manager → Pull API"
+                  style={{ ...input, fontFamily: 'monospace' }}
+                />
+                <button onClick={savePullKey} style={ghostBtn} disabled={savingKey}>
+                  {savingKey ? 'Saving…' : 'Save key'}
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+                Stored encrypted and never shown again. Paste a new one here whenever you
+                regenerate it in IndiaMART — generating a key there stops the previous one working.
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+              <button onClick={syncNow} style={ghostBtn} disabled={syncing}>
+                {!syncing && <InlineIcon icon={RefreshCw} />}{syncing ? 'Syncing…' : 'Sync now'}
+              </button>
+              <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                Pulls the Pull API immediately. Needs a Pull API Key saved; otherwise it reports nothing to do.
+              </span>
             </div>
           </div>
         )}

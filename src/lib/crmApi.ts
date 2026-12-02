@@ -1416,6 +1416,14 @@ export const crmIntegrations = {
    *  (no auth header — Meta redirects there directly) can attribute the
    *  connected Page(s) to the right tenant. */
   metaAuthorize: () => api.get<{ url: string }>(`${INTEGRATIONS_BASE}/meta/authorize`),
+  /** IndiaMART only — pull the Lead Manager Pull API right now instead of
+   *  waiting for the 5-minute scheduler. `force` skips the 5-minute floor;
+   *  leave it off unless backfilling, because more than 5 hits a minute gets
+   *  IndiaMART to block the seller's key for 15 minutes. */
+  sync: (id: string, force = false) =>
+    api.post<Wrapped<{ integrations: number; attempted: number; created: number; merged: number; skipped: number; errors: number }>>(
+      `${INTEGRATIONS_BASE}/${id}/sync`, { force },
+    ),
 };
 
 // --- Consent ledger (DPDP §6/§7/§9) ---
