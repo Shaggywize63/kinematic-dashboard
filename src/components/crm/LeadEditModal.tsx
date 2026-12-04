@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { normalizeIndianMobileInput } from '../../lib/phone';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { crmLeads, crmSettings, crmLeadSources, crmAccounts, crmContacts, crmMakes, crmProducts, crmSites, type AccountSite } from '../../lib/crmApi';
@@ -1132,7 +1133,7 @@ function F(p: { label: string; value: string; onChange: (v: string) => void; typ
   // Phone fields strip non-digit characters on input and cap at 10 so the
   // value held in form state is always a clean 10-digit mobile (or empty).
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = p.phone ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value;
+    const v = p.phone ? normalizeIndianMobileInput(e.target.value) : e.target.value;
     p.onChange(v);
   };
   return (

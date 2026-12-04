@@ -1,5 +1,6 @@
 'use client';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { normalizeIndianMobileInput } from '../../lib/phone';
 import SignedImage from '@/components/shared/SignedImage';
 import { toast } from 'sonner';
 import { Camera, ExternalLink, Image as ImageIcon, Loader2, Paperclip } from 'lucide-react';
@@ -392,7 +393,7 @@ function FieldInput({ field, value, onChange }: { field: CustomField; value: unk
           pattern="\d{10}"
           value={value == null ? '' : String(value)}
           onChange={(e) => {
-            const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+            const digits = normalizeIndianMobileInput(e.target.value);
             onChange(digits || undefined);
           }}
           placeholder="10-digit mobile"
