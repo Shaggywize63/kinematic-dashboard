@@ -209,7 +209,13 @@ export default function ClientManagement() {
     return () => { alive = false; };
   }, []);
 
-  const openAdd = () => { setEditing(null); setForm({ ...BLANK, modules: [...NEW_CLIENT_DEFAULT_MODULES] }); setFErr(''); setProvisionMode(false); setProvisionResult(null); setShowModal(true); };
+  // Which module groups are expanded. A group the admin has not touched falls back to "open if this client
+  // already holds something in it", so opening a client shows what they have and keeps the rest folded away —
+  // the list is long enough that an all-open accordion buries the groups that matter. Reset per modal open so
+  // one client's choices don't carry to the next.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
+  const openAdd = () => { setEditing(null); setForm({ ...BLANK, modules: [...NEW_CLIENT_DEFAULT_MODULES] }); setFErr(''); setProvisionMode(false); setProvisionResult(null); setOpenGroups({}); setShowModal(true); };
   // Super-admin "Login as client": authenticate with the client's stored
   // account credentials and swap into that real session (e.g. the live Tata
   // account). The current super-admin session is saved so the banner's Exit
@@ -299,6 +305,7 @@ export default function ClientManagement() {
     });
     setFErr('');
     setProvisionMode(false); setProvisionResult(null);
+    setOpenGroups({});
     setShowModal(true);
   };
 
@@ -679,7 +686,7 @@ export default function ClientManagement() {
         <Overlay onClose={() => setShowModal(false)}>
           <div style={{ background: C.s2, border: `1px solid ${C.border}`, borderRadius: 24, padding: 32, width: '100%', maxWidth: 1240, maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 20px 40px rgba(0,0,0,0.4)', position:'relative' }}>
             {/* Close Button (X) */}
-            <button onClick={() => setShowModal(false)} style={{ position:'absolute', top:22, right:22, width:36, height:36, borderRadius:12, border:'none', background:C.s3, color:C.gray, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}
+            <button onClick={() => setShowModal(false)} data-testid="client-modal-close" style={{ position:'absolute', top:22, right:22, width:36, height:36, borderRadius:12, border:'none', background:C.s3, color:C.gray, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}
               onMouseEnter={e => { e.currentTarget.style.color = C.white; e.currentTarget.style.background = C.border; }}
               onMouseLeave={e => { e.currentTarget.style.color = C.gray; e.currentTarget.style.background = C.s3; }}>
               <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><path d="M18 6L6 18M6 6l12 12"/></svg>
@@ -949,20 +956,39 @@ export default function ClientManagement() {
                   const groupModules = MODULES.filter(m => m.group === group && m.id !== IVR_MODULE);
                   if (!groupModules.length) return null;
                   const groupIds = groupModules.map(m => m.id);
-                  const allOn = groupIds.every(id => form.modules.includes(id));
-                  const toggleGroup = () => setForm(p => {
-                    const set = new Set(p.modules);
-                    if (allOn) groupIds.forEach(id => set.delete(id));
-                    else groupIds.forEach(id => set.add(id));
-                    return { ...p, modules: [...set] };
-                  });
+                  const onCount = groupIds.filter(id => form.modules.includes(id)).length;
+                  const allOn = onCount === groupIds.length;
+                  const expanded = openGroups[group] ?? onCount > 0;
+                  const setOpen = (v: boolean) => setOpenGroups(p => ({ ...p, [group]: v }));
+                  const toggleGroup = () => {
+                    // Keep the group open while they tick or clear it: falling back to "open if anything is on"
+                    // would snap it shut under the cursor on Clear.
+                    setOpen(true);
+                    setForm(p => {
+                      const set = new Set(p.modules);
+                      if (allOn) groupIds.forEach(id => set.delete(id));
+                      else groupIds.forEach(id => set.add(id));
+                      return { ...p, modules: [...set] };
+                    });
+                  };
                   return (
                     <div key={group}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5, color: C.grayd }}>{MODULE_GROUP_LABELS[group]}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: expanded ? 8 : 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => setOpen(!expanded)}
+                          aria-expanded={expanded}
+                          data-testid={`module-group-${group}`}
+                          style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'transparent', border: 'none', padding: '4px 0', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit', textAlign: 'left', minWidth: 0 }}
+                        >
+                          <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke={C.grayd} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" style={{ transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform .15s', flexShrink: 0 }}><path d="M9 18l6-6-6-6"/></svg>
+                          <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5, color: C.grayd }}>{MODULE_GROUP_LABELS[group]}</span>
+                          {/* A folded group still has to say what is on inside it. */}
+                          <span style={{ fontSize: 11, fontWeight: 700, color: onCount ? C.blue : C.grayd }}>{onCount}/{groupIds.length}</span>
+                        </button>
                         <span onClick={toggleGroup} style={{ fontSize: 11, fontWeight: 600, color: C.blue, cursor: 'pointer' }}>{allOn ? 'Clear' : 'Select all'}</span>
                       </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                      <div hidden={!expanded} style={{ display: expanded ? 'grid' : 'none', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                         {groupModules.map(m => (
                           <div key={m.id} onClick={() => toggleModule(m.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 8, cursor: 'pointer', background: form.modules.includes(m.id) ? 'rgba(62,158,255,0.1)' : 'transparent', border: `1px solid ${form.modules.includes(m.id) ? C.blue : 'transparent'}`, transition: 'all .15s' }}>
                             <div style={{ width: 16, height: 16, borderRadius: 4, background: form.modules.includes(m.id) ? C.blue : C.s4, border: `1.5px solid ${form.modules.includes(m.id) ? C.blue : C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
