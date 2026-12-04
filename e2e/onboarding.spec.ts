@@ -638,15 +638,22 @@ test.describe('Client onboarding', () => {
 test.describe('Client Management: onboarding', () => {
   const CLIENT = { id: 'cl-onb-1', name: 'Acme Field Co', is_active: true, modules: ['crm_leads'], created_at: '2026-01-01T00:00:00Z', email: 'owner@acme.co' };
 
-  async function openClient(page: Page, initial: Record<string, unknown> | null, startStatus = 200) {
+  async function openClient(page: Page, initial: Record<string, unknown> | null, startStatus = 200, answers?: Record<string, unknown>) {
     let row = initial;
     const starts: string[] = [];
+    const answerGets: string[] = [];
     await seedSession(page, SEED_USER);
     await mockApi(page, {
       onRequest: async (route, url, method) => {
         const path = new URL(url).pathname;
         if (method === 'GET' && path === '/api/v1/clients') { await route.fulfill({ json: { success: true, data: [CLIENT] } }); return true; }
         if (method === 'GET' && path === '/api/v1/onboarding/clients') { await route.fulfill({ json: { success: true, data: { clients: row ? [row] : [] } } }); return true; }
+        if (method === 'GET' && path === `/api/v1/onboarding/clients/${CLIENT.id}/answers`) {
+          answerGets.push(path);
+          if (!answers) { await route.fulfill({ status: 404, json: { success: false, error: 'This client has not been opened for onboarding.' } }); return true; }
+          await route.fulfill({ json: { success: true, data: answers } });
+          return true;
+        }
         if (method === 'POST' && path === `/api/v1/onboarding/clients/${CLIENT.id}/start`) {
           starts.push(path);
           if (startStatus >= 400) { await route.fulfill({ status: startStatus, json: { success: false, error: 'Only the Kinematic team can open onboarding.' } }); return true; }
@@ -661,7 +668,7 @@ test.describe('Client Management: onboarding', () => {
     await expect(page.getByText(CLIENT.name, { exact: true })).toBeVisible({ timeout: 45_000 });
     await page.getByTestId(`client-admins-btn-${CLIENT.id}`).click();
     await expect(page.getByText('Edit Client')).toBeVisible();
-    return { starts };
+    return { starts, answerGets };
   }
 
   test('a client never asked shows as not opened, and one click opens the setup for them', async ({ page }) => {
@@ -689,5 +696,89 @@ test.describe('Client Management: onboarding', () => {
     await page.getByRole('button', { name: 'Start onboarding' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Only the Kinematic team can open onboarding.' })).toBeVisible();
     await expect(page.getByTestId('onboarding-status')).toHaveText('Not opened');
+  });
+
+  // ── What the client chose ────────────────────────────────────────────────────
+
+  const DONE_ROW = { client_id: CLIENT.id, status: 'completed', current_step: 'done', jobs_done: 19, jobs_failed: 4, updated_at: '2026-12-03T16:02:00Z', completed_at: '2026-12-03T16:02:00Z' };
+
+  // Shaped like the server's own reply: prose lines per step, plus the raw answers (which the panel uses to
+  // relabel the insight tiles, since only the dashboard holds their titles).
+  const ANSWERS = {
+    client: { id: CLIENT.id, name: CLIENT.name },
+    status: 'completed',
+    started_at: '2026-12-03T15:40:00Z', completed_at: '2026-12-03T16:02:00Z', skipped_at: null, updated_at: '2026-12-03T16:02:00Z',
+    steps: ['welcome', 'team', 'business', 'leads', 'insights', 'build', 'done'],
+    answerable: [{ step: 'team', label: 'Their team' }, { step: 'business', label: 'Their business' }, { step: 'leads', label: 'Leads' }, { step: 'insights', label: 'Dashboard insights' }],
+    sections: [
+      { step: 'business', label: 'Their business', lines: ['About them: We make TMT bars.', 'Industry: Building materials', 'Sells to: businesses'] },
+      { step: 'leads', label: 'Leads', lines: ['Pipeline: Lead captured → Qualified → Won', 'Lead sources: Field visits, Referrals'] },
+      { step: 'insights', label: 'Dashboard insights', lines: ['CRM tiles (2): lead_aging, lead_velocity'] },
+    ],
+    jobs_done: 19,
+    jobs_failed: 4,
+    failures: [
+      { id: 'insight.crm.lead_aging', detail: 'violates check constraint "crm_dashboard_layouts_page_check"', at: '2026-12-03T16:01:24.932Z' },
+      { id: 'insight.crm.lead_velocity', detail: 'violates check constraint "crm_dashboard_layouts_page_check"', at: '2026-12-03T16:01:25.021Z' },
+    ],
+    kini_profile: 'Acme Field Co makes TMT bars.',
+    raw: { business: { industry: 'building' }, insights: { crm: ['lead_aging', 'lead_velocity'] } },
+  };
+
+  test('their answers are fetched only when asked for, and read as answers rather than stored ids', async ({ page }) => {
+    const { answerGets } = await openClient(page, DONE_ROW, 200, ANSWERS);
+    // Opening the client must not pull the answer sheet: most visits never ask for it.
+    expect(answerGets).toHaveLength(0);
+
+    await page.getByTestId('onboarding-answers-toggle').click();
+    const sheet = page.getByTestId('onboarding-answers');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText('Industry: Building materials')).toBeVisible();
+    await expect(sheet.getByText('Pipeline: Lead captured → Qualified → Won')).toBeVisible();
+    // The tiles come back as widget types; the panel renders their real titles from the widget catalogue.
+    await expect(sheet.getByText(/Lead tiles \(2\): .*Lead Aging/)).toBeVisible();
+    await expect(sheet.getByText('lead_aging', { exact: false })).toHaveCount(0);
+    // They were asked about their team and never answered, and that is said rather than left blank.
+    await expect(page.getByTestId('onboarding-blank-steps')).toContainText('Left blank: Their team');
+    expect(answerGets).toHaveLength(1);
+
+    // Closing and re-opening must not re-fetch what is already in hand.
+    await page.getByTestId('onboarding-answers-toggle').click();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId('onboarding-answers-toggle').click();
+    await expect(sheet).toBeVisible();
+    expect(answerGets).toHaveLength(1);
+  });
+
+  test('THE REFUSED SETUP STEPS ARE SHOWN, with what the server said — a completed run can still be broken', async ({ page }) => {
+    await openClient(page, DONE_ROW, 200, ANSWERS);
+    await page.getByTestId('onboarding-answers-toggle').click();
+    const failures = page.getByTestId('onboarding-failures');
+    await expect(failures).toBeVisible();
+    await expect(failures).toContainText('2 of 21 setup steps did not apply');
+    // Named by what it was doing and which tile, not by a job id.
+    await expect(failures).toContainText('Pinning a lead tile to the dashboard — Lead Aging');
+    await expect(failures).toContainText('crm_dashboard_layouts_page_check');
+    // Said in IST, like every other time on this panel: 16:01 UTC is 9:31 pm.
+    await expect(failures).toContainText(/9:31 pm IST/);
+    // And the overall status still reads completed — which is the whole point of showing this.
+    await expect(page.getByTestId('onboarding-status')).toHaveText('Completed');
+  });
+
+  test('a client with nothing answered yet says so, instead of showing an empty sheet', async ({ page }) => {
+    await openClient(page, { ...DONE_ROW, status: 'in_progress', jobs_done: 0, jobs_failed: 0, completed_at: null }, 200,
+      { ...ANSWERS, status: 'in_progress', completed_at: null, sections: [], jobs_done: 0, jobs_failed: 0, failures: [], kini_profile: null, raw: {} });
+    await page.getByTestId('onboarding-answers-toggle').click();
+    const sheet = page.getByTestId('onboarding-answers');
+    await expect(sheet.getByText('They have not answered anything yet.')).toBeVisible();
+    await expect(page.getByTestId('onboarding-failures')).toHaveCount(0);
+    await expect(page.getByTestId('onboarding-blank-steps')).toContainText('Not answered yet: Their team, Their business, Leads, Dashboard insights');
+  });
+
+  test('a server refusal on the answer sheet is shown, not swallowed', async ({ page }) => {
+    await openClient(page, DONE_ROW, 200, undefined);   // the route answers 404
+    await page.getByTestId('onboarding-answers-toggle').click();
+    await expect(page.getByTestId('onboarding-answers').getByRole('alert'))
+      .toContainText('This client has not been opened for onboarding.');
   });
 });
