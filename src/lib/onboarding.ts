@@ -87,6 +87,33 @@ export interface OperatorRow {
   started_at: string | null; completed_at: string | null; updated_at: string | null; jobs_done: number; jobs_failed: number;
 }
 
+/** One step's answers, rendered by the server so every reader shows the same thing. */
+export interface AnswerSection { step: string; label: string; lines: string[] }
+
+/**
+ * Everything a client chose during onboarding, for the Kinematic team to read.
+ *
+ * `failures` is the part worth having: a setup can report "completed" while individual jobs were refused by the
+ * server, and until this existed the only record was a ledger nothing displayed.
+ */
+export interface OperatorAnswers {
+  client: { id: string; name: string };
+  status: OnboardingState['status'];
+  started_at: string | null;
+  completed_at: string | null;
+  skipped_at: string | null;
+  updated_at: string | null;
+  steps: string[];
+  /** The steps that can carry an answer, with labels — `steps` also holds welcome / build / done, which ask nothing. */
+  answerable: Array<{ step: string; label: string }>;
+  sections: AnswerSection[];
+  jobs_done: number;
+  jobs_failed: number;
+  failures: Array<{ id: string; detail: string; at: string | null }>;
+  kini_profile: string | null;
+  raw: Record<string, unknown>;
+}
+
 const FRESH = { noCache: true } as RequestInit;
 const BASE = '/api/v1/onboarding';
 const data = <T,>(r: unknown): T => ((r as { data?: T } | null)?.data ?? (r as T));
@@ -131,6 +158,9 @@ export const onboardingApi = {
     return Array.isArray(d?.clients) ? d.clients : [];
   },
   async operatorStart(clientId: string): Promise<void> { await api.post(`${BASE}/clients/${encodeURIComponent(clientId)}/start`, {}); },
+  async operatorAnswers(clientId: string): Promise<OperatorAnswers> {
+    return data<OperatorAnswers>(await api.get(`${BASE}/clients/${encodeURIComponent(clientId)}/answers`, FRESH));
+  },
 };
 
 /** The server's own message where it sent one, so a person reads the real reason. */
