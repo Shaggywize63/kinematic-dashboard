@@ -579,6 +579,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const filterNav = (items: any[]) => {
     const visibleAfterRole = items
       .filter((i) => !i.financeOnly || financeAllowed)
+      // WHERE HRMS APPEARS, if you are ever hunting for it: the sidebar's default layout is `workspace`, which
+      // shows ONE section at a time with a switcher for the rest (Sidebar.tsx — `showAllSections =
+      // navLayout !== 'workspace'`). So HRMS is not on /dashboard; it is the open workspace on an HRMS route,
+      // or picked from the switcher. Looking for HRMS links on /dashboard proves nothing, not even for the
+      // master admin. e2e/hrms-client-grant.spec.ts pins the real behaviour.
+      //
       // Not shown while the master admin is viewing AS a client or user: that view should look like theirs.
       // For everyone else the item's own module decides, read STRICTLY — hasModule() treats an empty
       // entitlement list as "allow everything", and that must never unlock personal data (PAN, bank
