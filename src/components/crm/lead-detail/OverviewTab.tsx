@@ -24,10 +24,15 @@ const UP_NEXT_MAX = 3;
 
 /** At-a-glance tab: what's due, the latest word on the lead, how to reach them, and every captured field. */
 export default function OverviewTab({
-  lead, fields, contactFields, contacts, canEditContacts = false, hideEmail, activities, latestUpdate, campaigns, leadCampaign, waPrefill, displayName, onPatch, onActivitiesChanged, onOpenTab,
+  lead, fields, contactFields, sections, contacts, canEditContacts = false, hideEmail, activities, latestUpdate, campaigns, leadCampaign, waPrefill, displayName, onPatch, onActivitiesChanged, onOpenTab,
 }: {
   lead: LifecycleLead;
   fields: FieldHelpers;
+  /**
+   * Per-client section switches (Client Management → Pages & Sections). Already settled by the page: it only
+   * answers true once the settings are back, so a card the admin switched off never flashes up first.
+   */
+  sections: { show: (key: string) => boolean; labelFor: (key: string, fallback?: string) => string };
   // Field-override helper scoped to the `contact` entity (contacts are a
   // separate built-in-field namespace from the lead), for the captured
   // contact-persons card.
@@ -132,9 +137,9 @@ export default function OverviewTab({
         </SectionCard>
       )}
 
-      {shown.length > 0 && (
+      {shown.length > 0 && sections.show('lead_detail.activities') && (
         <SectionCard
-          title="Up next"
+          title={sections.labelFor('lead_detail.activities', 'Up next')}
           icon={CalendarClock}
           count={upcoming.length}
           accent={overdue ? T.red : T.info}
@@ -158,9 +163,9 @@ export default function OverviewTab({
         </SectionCard>
       )}
 
-      {noteText && (
+      {noteText && sections.show('lead_detail.recent_updates') && (
         <SectionCard
-          title="Latest update"
+          title={sections.labelFor('lead_detail.recent_updates', 'Latest update')}
           icon={MessageSquareText}
           aside={<Button size="sm" variant="ghost" onClick={() => onOpenTab('timeline')}>Open timeline</Button>}
         >
@@ -192,15 +197,19 @@ export default function OverviewTab({
       {/* The lead's own requirement + its make/product/qty lines (Spark & Ray) —
           surfaced on the detail page for any lead type, since the header only
           shows the requirement abbreviated. Renders nothing without one. */}
-      <LeadRequirementCard leadId={lead.id} requirement={lead.requirement} fields={fields} />
+      {sections.show('lead_detail.products') && (
+        <LeadRequirementCard leadId={lead.id} requirement={lead.requirement} fields={fields} title={sections.labelFor('lead_detail.products')} />
+      )}
 
       {/* Contact-persons + requirements captured on this lead — the revisit
           view, so opening an already-visited lead shows who was logged on it. */}
-      <LeadContactsCard contacts={contacts} fields={contactFields} canEdit={canEditContacts} />
+      {sections.show('lead_detail.contacts') && (
+        <LeadContactsCard contacts={contacts} fields={contactFields} canEdit={canEditContacts} title={sections.labelFor('lead_detail.contacts')} />
+      )}
 
       {/* Comprehensive categorised detail panel — every lead field grouped by Contact / Company / Personal /
           Address / Custom / Consent, hiding any group with no populated values. Gated through `fields`. */}
-      <LeadDetailsPanel lead={lead} fields={fields} onPatch={(patch) => onPatch(patch as Record<string, unknown>, 'Updated')} />
+      <LeadDetailsPanel lead={lead} fields={fields} sectionCfg={sections} onPatch={(patch) => onPatch(patch as Record<string, unknown>, 'Updated')} />
     </div>
   );
 }

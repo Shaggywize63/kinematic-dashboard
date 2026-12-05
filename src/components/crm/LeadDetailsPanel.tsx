@@ -31,9 +31,21 @@ interface Props {
    * not show here either, and a relabel must carry through.
    */
   fields?: FieldHelpers;
+  /**
+   * Per-client SECTION switches (Client Management -> Pages & Sections). Named `sectionCfg` rather than
+   * `sections` because this component already has a local `sections` array of its own groups, and shadowing
+   * the two would be an easy way to gate the wrong thing.
+   *
+   * `show` already accounts for the settings not having arrived yet, so a group the admin switched off never
+   * flashes up before the first render settles.
+   */
+  sectionCfg?: { show: (key: string) => boolean; labelFor: (key: string, fallback?: string) => string };
 }
 
-export default function LeadDetailsPanel({ lead, onPatch, fields }: Props) {
+export default function LeadDetailsPanel({ lead, onPatch, fields, sectionCfg }: Props) {
+  // No config passed (the panel is reused on other screens): every group shows, as before.
+  const showSec = sectionCfg?.show ?? (() => true);
+  const labelSec = sectionCfg?.labelFor ?? ((_k: string, fallback?: string) => fallback ?? '');
   const isB2C = !!lead.is_b2c;
   // Gate + relabel one built-in row. Hidden → null (the section-hide logic
   // below then drops it like an empty value).
@@ -303,10 +315,10 @@ export default function LeadDetailsPanel({ lead, onPatch, fields }: Props) {
   const sections: Array<{ title: string; items: Array<[string, React.ReactNode]>; show: boolean }> = [
     { title: 'Contact preferences',      items: contactItems,      show: true },
     { title: 'Company',                  items: businessItems,     show: !isB2C },
-    { title: 'Personal',                 items: personalItems,     show: isB2C },
-    { title: 'Address & location',       items: addressItems,      show: true },
-    { title: 'Products of interest',     items: productItems,      show: productItems.length > 0 },
-    { title: 'Score & dates',            items: lifecycleItems,    show: true },
+    { title: labelSec('lead_detail.b2c_profile', 'Personal'),       items: personalItems,  show: isB2C && showSec('lead_detail.b2c_profile') },
+    { title: labelSec('lead_detail.address', 'Address & location'),  items: addressItems,   show: showSec('lead_detail.address') },
+    { title: labelSec('lead_detail.products', 'Products of interest'), items: productItems, show: productItems.length > 0 && showSec('lead_detail.products') },
+    { title: labelSec('lead_detail.record', 'Score & dates'),        items: lifecycleItems, show: showSec('lead_detail.record') },
     { title: 'Custom fields',            items: customItems,       show: customItems.length > 0 },
     { title: 'Consent',                  items: consentItems,      show: isB2C },
     { title: 'Notes & tags',             items: notesAndTagsItems, show: true },

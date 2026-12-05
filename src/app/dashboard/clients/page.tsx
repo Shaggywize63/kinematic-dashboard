@@ -13,6 +13,7 @@ import ClientAccountPanel from '../../../components/clients/ClientAccountPanel';
 import ClientAdminsPanel from '../../../components/clients/ClientAdminsPanel';
 import ClientOnboardingPanel from '../../../components/clients/ClientOnboardingPanel';
 import ClientDocumentsPanel from '../../../components/clients/ClientDocumentsPanel';
+import ClientSectionsPanel from '../../../components/clients/ClientSectionsPanel';
 import AppLayoutEditor from '../../../components/clients/AppLayoutEditor';
 import api, { setActingAs } from '../../../lib/api';
 import { getStoredProjectKey, DEFAULT_PROJECT, setStoredProjectKey } from '../../../lib/projects';
@@ -74,6 +75,24 @@ const C = {
 // file. Audit is super-admin-only and never granted to clients, so it is
 // excluded from the client access selector.
 const GRANTABLE_GROUPS: ModuleGroup[] = MODULE_GROUPS.filter(g => g !== 'Audit');
+
+/**
+ * The jump targets in the Edit Client dialog, in the order they appear in it. Each `id` is on the matching
+ * section wrapper; keep the two in step — a chip pointing at an id that is not rendered scrolls nowhere.
+ */
+const MODAL_SECTIONS: { id: string; label: string }[] = [
+  { id: 'client-section-account', label: 'Billing' },
+  { id: 'client-section-onboarding', label: 'Onboarding' },
+  { id: 'client-section-admins', label: 'Admins' },
+  { id: 'client-section-documents', label: 'Documents' },
+  { id: 'client-section-ivr', label: 'IVR' },
+  { id: 'client-section-notifications', label: 'Notifications' },
+  { id: 'client-section-whatsapp', label: 'WhatsApp' },
+  { id: 'client-section-modules', label: 'Modules' },
+  { id: 'client-section-pages', label: 'Pages & sections' },
+  { id: 'client-section-app-layout', label: 'App layout' },
+  { id: 'client-section-customization', label: 'Branding' },
+];
 const MODULES: { id: string; label: string; group: ModuleGroup }[] = ALL_MODULES
   .filter(m => m.group !== 'Audit')
   .map(m => ({ id: m.id, label: m.l, group: m.group }));
@@ -640,6 +659,13 @@ export default function ClientManagement() {
                   <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>
                   Admins
                 </button>
+                {/* Straight to Pages & Sections. Buried three screens down the modal, nobody would find it. */}
+                <button onClick={() => openEdit(c, 'client-section-pages')} title="Pages & sections" aria-label={`Pages and sections of ${c.name}`} data-testid={`client-sections-btn-${c.id}`} style={{ height: 32, padding: '0 10px', border: `1px solid ${C.border}`, borderRadius: 10, background: 'transparent', cursor: 'pointer', color: C.gray, fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}
+                  onMouseEnter={e => { e.currentTarget.style.borderColor = C.blue; e.currentTarget.style.color = C.blue; }}
+                  onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.gray; }}>
+                  <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+                  Sections
+                </button>
                 <button onClick={() => openEdit(c)} title="Edit client" style={{ width: 32, height: 32, border: `1px solid ${C.border}`, borderRadius: 10, background: 'transparent', cursor: 'pointer', color: C.gray, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                   onMouseEnter={e => { e.currentTarget.style.borderColor = C.blue; e.currentTarget.style.color = C.blue; }}
                   onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.gray; }}>
@@ -693,7 +719,32 @@ export default function ClientManagement() {
             </button>
 
             <div style={{ fontFamily: "'Syne', sans-serif", fontSize: 22, fontWeight: 800, marginBottom: 8 }}>{editing ? 'Edit Client' : 'Add New Client'}</div>
-            <p style={{ fontSize: 13, color: C.gray, marginBottom: 28 }}>{editing ? `Update configurations for ${editing.name}` : 'Setup a new isolated client environment'}</p>
+            <p style={{ fontSize: 13, color: C.gray, marginBottom: editing ? 14 : 28 }}>{editing ? `Update configurations for ${editing.name}` : 'Setup a new isolated client environment'}</p>
+
+            {/* Jump nav. This dialog is a dozen stacked sections tall and scrolls inside itself, so an
+                operator who wants Pages & Sections or Module access was previously left dragging a
+                scrollbar past everything else. Only on an existing client, since the panels these point at
+                are the ones that need a client to exist. */}
+            {editing && !provisionMode && (
+              <div
+                data-testid="client-modal-jump"
+                style={{ position: 'sticky', top: 0, zIndex: 3, background: C.s2, display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 0 12px', marginBottom: 16, borderBottom: `1px solid ${C.border}` }}
+              >
+                {MODAL_SECTIONS.map(sec => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    data-testid={`client-jump-${sec.id}`}
+                    style={{ background: C.s3, border: `1px solid ${C.border}`, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, fontWeight: 600, color: C.gray, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = C.blue; e.currentTarget.style.color = C.blue; }}
+                    onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.gray; }}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
+              </div>
+            )}
             
             {fErr && <div style={{ background: 'rgba(224,30,44,0.1)', border: '1px solid rgba(224,30,44,0.2)', borderRadius: 12, padding: '12px 16px', color: C.red, fontSize: 13, marginBottom: 20 }}>{fErr}</div>}
             
@@ -856,7 +907,7 @@ export default function ClientManagement() {
               </div>
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-account" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="Account & Billing" />
               {editing && !provisionMode
                 ? <ClientAccountPanel key={editing.id} clientId={editing.id} />
@@ -867,7 +918,7 @@ export default function ClientManagement() {
                 )}
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-onboarding" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="Onboarding" />
               {editing && !provisionMode
                 ? <ClientOnboardingPanel key={editing.id} clientId={editing.id} />
@@ -900,7 +951,7 @@ export default function ClientManagement() {
                 )}
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-ivr" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="IVR Calling" />
               <div style={{ background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}` }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
@@ -927,7 +978,7 @@ export default function ClientManagement() {
               </div>
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-notifications" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="Notifications" />
               {editing && !provisionMode
                 ? <ClientNotificationsPanel key={editing.id} clientId={editing.id} />
@@ -938,7 +989,7 @@ export default function ClientManagement() {
                 )}
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-whatsapp" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="WhatsApp alerts" />
               {editing && !provisionMode
                 ? <ClientWhatsappAlertsPanel ref={waAlertsRef} key={editing.id} clientId={editing.id} />
@@ -949,7 +1000,7 @@ export default function ClientManagement() {
                 )}
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-modules" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="Module Access Control" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 18, background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}` }}>
                 {GRANTABLE_GROUPS.map(group => {
@@ -1004,6 +1055,17 @@ export default function ClientManagement() {
               </div>
             </div>
 
+            <div id="client-section-pages" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
+              <Label t="Pages & Sections" />
+              {editing && !provisionMode
+                ? <ClientSectionsPanel key={editing.id} clientId={editing.id} clientName={editing.name} />
+                : (
+                  <div style={{ background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}`, fontSize: 12, color: C.grayd }}>
+                    A new client starts with <b>every section shown</b>. Create the client, then reopen it to turn off or rename the cards on its pages — Next best action, Product of interest, Score and the rest.
+                  </div>
+                )}
+            </div>
+
             <div id="client-section-app-layout" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="App Layout" />
               <div style={{ background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}` }}>
@@ -1016,7 +1078,7 @@ export default function ClientManagement() {
               </div>
             </div>
 
-            <div style={{ marginBottom: 28 }}>
+            <div id="client-section-customization" style={{ marginBottom: 28, scrollMarginTop: 12 }}>
               <Label t="App Customization" />
               <div style={{ background: C.s3, borderRadius: 16, padding: 16, border: `1px solid ${C.border}` }}>
                 <AppCustomizationPanel

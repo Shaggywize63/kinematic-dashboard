@@ -28,7 +28,10 @@ const rowStyle: CSSProperties = {
  * contract; `requirement` is a non-built-in column so it renders directly.
  * Renders nothing when there are no contacts.
  */
-export default function LeadContactsCard({ contacts, fields, canEdit = false }: { contacts: Contact[]; fields: FieldHelpers; canEdit?: boolean }) {
+export default function LeadContactsCard(
+  { contacts, fields, canEdit = false, title }:
+  { contacts: Contact[]; fields: FieldHelpers; canEdit?: boolean; title?: string },
+) {
   // Local copy so an inline save reflects immediately without a full refetch.
   const [rows, setRows] = useState<Contact[]>(contacts);
   useEffect(() => { setRows(contacts); }, [contacts]);
@@ -65,7 +68,7 @@ export default function LeadContactsCard({ contacts, fields, canEdit = false }: 
   };
 
   return (
-    <SectionCard title={fields.labelFor('contacts', 'Contacts & requirements')} icon={Users} count={rows.length}>
+    <SectionCard title={title || fields.labelFor('contacts', 'Contacts & requirements')} icon={Users} count={rows.length}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {rows.map((c) => {
           const name = c.full_name || `${c.first_name || ''} ${c.last_name || ''}`.trim() || c.email || c.phone || 'Contact';
