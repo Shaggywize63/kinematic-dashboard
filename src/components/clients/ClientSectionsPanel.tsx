@@ -155,7 +155,9 @@ export default function ClientSectionsPanel({ clientId, clientName }: Props) {
 
   if (error && !Object.keys(overrides).length && !dirty) {
     return (
-      <div style={{ ...box, fontSize: 12, color: C.gray, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      // Carries `client-sections-panel` as well, so that id means "the panel rendered" whatever state it
+      // is in — a test waiting on the panel should not hang just because this client cannot be configured.
+      <div data-testid="client-sections-panel" style={{ ...box, fontSize: 12, color: C.gray, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ color: C.amber, fontWeight: 600 }}>Sections cannot be configured for this client yet</div>
         <div data-testid="sections-error">{error}</div>
         <button type="button" onClick={() => void load()} style={{ alignSelf: 'flex-start', background: C.s4, color: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '6px 12px', fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>

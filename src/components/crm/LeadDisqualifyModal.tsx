@@ -13,20 +13,55 @@ import { Ban, XCircle } from 'lucide-react';
 import { crmLeads, crmSettings } from '../../lib/crmApi';
 import { extractLostReasons, type LostReasonOption } from '../../lib/crmLostReasons';
 
+/**
+ * The two lead close-out reason lists.
+ *
+ * Keep them in sync with the SAME lists on iOS (`LeadDisqualifyView.swift`) and
+ * Android (`LeadDetailScreen.kt`). `lost_reason` is stored as free text and the
+ * win/loss and disqualification reports GROUP ON THE STRING, so a wording that
+ * differs by one character on one platform shows up as a second bucket on the
+ * report. (iOS had already drifted — it was missing "Out of region".)
+ *
+ * For the same reason an existing entry is never renamed or removed: rows
+ * already carry these strings, and editing one orphans that history into a
+ * bucket nothing offers any more. Only ever append — new entries go next to the
+ * ones they belong with, and "Other" stays last.
+ *
+ * Unqualified = not a fit RIGHT NOW, expected to be revisited.
+ * Lost        = closed out; the opportunity went somewhere else or evaporated.
+ */
 export const UNQUALIFIED_REASONS = [
   'Not ready to buy',
-  'No budget',
-  'Wrong contact',
   'Needs revisit later',
+  'Just checking prices',
+  'No budget',
+  'Budget below our range',
+  'Requirement too small',
+  'Requirement already fulfilled',
+  'Not the decision maker',
+  'Wrong contact',
+  'Invalid / incorrect number',
   'Out of region',
+  'Project not started yet',
+  'Not interested in this category',
   'Other',
 ] as const;
 
 export const LOST_LEAD_REASONS = [
   'Lost to competitor',
+  'Price too high',
+  'Bought from another dealer',
   'No response',
-  'Junk / spam',
+  'Unreachable / number switched off',
+  'Stopped responding after quotation',
+  'Credit / payment terms not agreed',
+  'Delivery time too long',
+  'Quality / specification mismatch',
+  'Chose a local / unbranded product',
+  'Project cancelled or postponed',
+  'No requirement anymore',
   'Wrong fit',
+  'Junk / spam',
   'Duplicate',
   'Other',
 ] as const;

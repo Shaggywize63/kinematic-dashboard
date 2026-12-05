@@ -51,17 +51,23 @@ async function openSections(page: Page, opts: { stored?: Record<string, unknown>
   });
   await page.goto('/dashboard/clients');
   await expect(page.getByText(CLIENT.name, { exact: true })).toBeVisible({ timeout: 45_000 });
-  await page.getByTestId(`client-sections-btn-${CLIENT.id}`).click();
+  // Edit is the only way into the dialog from the row; the jump nav inside it reaches Pages & Sections.
+  // There used to be a third row button that went straight here, which just duplicated Edit.
+  await page.getByTestId(`client-edit-btn-${CLIENT.id}`).click();
   await expect(page.getByText('Edit Client')).toBeVisible();
+  await page.getByTestId('client-jump-client-section-pages').click();
+  await expect(page.getByTestId('client-sections-panel')).toBeVisible();
   return saves;
 }
 
 test.describe('Client Management: pages & sections', () => {
-  test('the Sections button opens the client straight at the editor', async ({ page }) => {
+  test('Edit plus the jump nav reaches the editor, and there is no duplicate row button', async ({ page }) => {
     await openSections(page);
     await expect(page.getByTestId('client-sections-panel')).toBeVisible();
     // Everything on by default for a client nobody has configured.
     await expect(page.getByTestId('sections-count')).toHaveText('23/23');
+    // One way in from the row, not two: the old Sections button is gone.
+    await expect(page.getByTestId(`client-sections-btn-${CLIENT.id}`)).toHaveCount(0);
   });
 
   test('turning Next best action off sends that client\'s id and only that change', async ({ page }) => {
@@ -172,8 +178,20 @@ test.describe('Client Management: pages & sections', () => {
       await expect(page.getByTestId(`client-jump-${id}`)).toBeVisible();
       await expect(page.locator(`#${id}`)).toHaveCount(1);
     }
+    // Jump somewhere far away, then back, so the assertion proves the jump MOVED the dialog rather
+    // than the panel happening to be on screen already.
+    await page.getByTestId('client-jump-client-section-account').click();
     await page.getByTestId('client-jump-client-section-pages').click();
-    await expect(page.getByTestId('client-sections-panel')).toBeInViewport();
+
+    // The panel's top must land inside the dialog's own scroll box. `toBeInViewport` is the wrong
+    // measure here: the dialog scrolls internally, and a smooth scroll makes it race.
+    await expect.poll(async () => {
+      const panel = await page.getByTestId('client-sections-panel').boundingBox();
+      const dialog = await page.getByTestId('client-modal-jump').boundingBox();
+      if (!panel || !dialog) return false;
+      // Below the sticky nav, and starting within a screenful of it.
+      return panel.y >= dialog.y && panel.y < dialog.y + 700;
+    }, { timeout: 10_000 }).toBe(true);
   });
 
   test('a client with no organisation of its own says so instead of offering a Save that cannot work', async ({ page }) => {

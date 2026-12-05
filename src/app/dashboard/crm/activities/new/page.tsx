@@ -706,7 +706,7 @@ function NewActivityPageInner() {
             ) : (
               <div style={{ marginTop: 12 }}>
                 <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>Visit happened on…</div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <div style={dateTimeRow}>
                   <input
                     type="datetime-local"
                     data-testid="first-visit-date"
@@ -714,7 +714,7 @@ function NewActivityPageInner() {
                     value={doneAt}
                     max={toLocalInput(new Date())}
                     onChange={(e) => setDoneAt(e.target.value)}
-                    style={input}
+                    style={dateTimeInput}
                   />
                   <button
                     type="button"
@@ -745,8 +745,8 @@ function NewActivityPageInner() {
             ) : (
               <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(208,30,44,0.18)' }}>
                 <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>Next visit on…</div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} style={input} />
+                <div style={dateTimeRow}>
+                  <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} style={dateTimeInput} />
                   <button
                     type="button"
                     onClick={() => { setDueAt(''); setShowScheduleNext(false); }}
@@ -764,7 +764,7 @@ function NewActivityPageInner() {
               zero overlap. */}
           {!(firstVisitFlow && type === 'meeting') && (
             <Field label="Activity Date & Time (optional)">
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <div style={dateTimeRow}>
                 <input
                   type="datetime-local"
                   data-testid="activity-date"
@@ -772,7 +772,7 @@ function NewActivityPageInner() {
                   max={toLocalInput(new Date())}
                   // Both can be set: it happened on this date, and a follow-up is scheduled on the other one.
                   onChange={(e) => setDoneAt(e.target.value)}
-                  style={input}
+                  style={dateTimeInput}
                 />
                 {doneAt && (
                   <button type="button" onClick={() => setDoneAt('')} title="Clear the date — log it for right now" style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '6px 10px', borderRadius: 8, fontSize: 11, cursor: 'pointer' }}>Now</button>
@@ -783,13 +783,13 @@ function NewActivityPageInner() {
           )}
           {!(firstVisitFlow && type === 'meeting') && (
             <Field label={`${type === 'task' ? 'Due Date & Time' : 'Scheduled At'} (optional)`}>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <div style={dateTimeRow}>
                 <input
                   type="datetime-local"
                   data-testid="activity-scheduled"
                   value={dueAt}
                   onChange={(e) => setDueAt(e.target.value)}
-                  style={input}
+                  style={dateTimeInput}
                 />
                 {dueAt && (
                   <button type="button" onClick={() => setDueAt('')} title="Clear schedule — log it for right now" style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '6px 10px', borderRadius: 8, fontSize: 11, cursor: 'pointer' }}>Now</button>
@@ -941,5 +941,20 @@ function Field({ label, children, style }: { label: string; children: React.Reac
 }
 
 const input: React.CSSProperties = { background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 12px', borderRadius: 8, fontSize: 13 };
+
+/**
+ * A date-and-time row: the native control plus its "Now" / clear button.
+ *
+ * `<input type="datetime-local">` renders its value itself and, when it is a
+ * few pixels too narrow, simply CLIPS it — "07/12/2026, 10:1" — with no
+ * scrollbar, no ellipsis and no way for anyone to see the time they picked.
+ * In a flex row next to a button it was being squeezed exactly that far on a
+ * narrow screen. So the control keeps a floor wide enough for the whole
+ * "dd/mm/yyyy, hh:mm am" it draws, and the button WRAPS underneath rather than
+ * taking those pixels from it. `min(100%, …)` so the floor can never push the
+ * input wider than the column it sits in.
+ */
+const dateTimeRow: React.CSSProperties = { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' };
+const dateTimeInput: React.CSSProperties = { ...input, flex: '1 1 230px', minWidth: 'min(100%, 230px)' };
 const btnGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 16px', borderRadius: 8, cursor: 'pointer' };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 18px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' };
