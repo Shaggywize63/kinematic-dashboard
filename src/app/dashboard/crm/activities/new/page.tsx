@@ -4,7 +4,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { CalendarPlus, Check, ClipboardList, Link2, type LucideIcon } from 'lucide-react';
 import { InlineIcon, PageIcon } from '../../../../../components/ui/PageIcon';
-import { crmActivities, crmLeads, crmContacts, crmDeals, crmAccounts } from '../../../../../lib/crmApi';
+import { crmActivities, crmAi, crmLeads, crmContacts, crmDeals, crmAccounts, type ExtractedActivity } from '../../../../../lib/crmApi';
+import { InlineActivityVoiceCapture } from '../../../../../components/crm/VoiceCaptureOverlay';
 import { leadOptionLabel } from '../../../../../lib/leadLabel';
 import api from '../../../../../lib/api';
 import { getStoredUser } from '../../../../../lib/auth';
@@ -72,6 +73,74 @@ const toLocalInput = (d: Date): string => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
+
+// "Paste a note" smart fill — the typed-text sibling of InlineActivityVoiceCapture,
+// for a rep who'd rather type than dictate (or whose browser has no Web Speech
+// support). Same endpoint (`/crm/ai/extract-activity`), same onExtracted contract.
+function ActivityTextSmartFill({ onExtracted }: { onExtracted: (e: ExtractedActivity) => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  const fill = async () => {
+    const t = text.trim();
+    if (t.length < 3 || busy) return;
+    setBusy(true);
+    try {
+      const data = await crmAi.extractActivity({ transcript: t, now: new Date().toISOString() });
+      onExtracted(data);
+      setText('');
+      setOpen(false);
+    } catch (e) {
+      toast.error(apiErrorText(e, "Couldn't read that — try again, or fill the fields in below."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} style={{
+        background: 'none', border: 'none', padding: 0, marginBottom: 14,
+        color: 'var(--red)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
+      }}>
+        Or paste a note to fill this in
+      </button>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={2}
+        autoFocus
+        placeholder={'e.g. "called Ravi, interested, wants a quote by Friday" or "follow up with Acme tomorrow about the TMT order"'}
+        style={{
+          width: '100%', fontFamily: 'inherit', fontSize: 13, resize: 'vertical',
+          padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)',
+          background: 'var(--s3)', color: 'var(--text)',
+        }}
+      />
+      <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+        <button type="button" onClick={fill} disabled={busy || text.trim().length < 3} style={{
+          padding: '7px 14px', borderRadius: 7, border: 'none', fontSize: 12.5, fontWeight: 600,
+          background: 'var(--red)', color: '#fff', cursor: busy ? 'wait' : 'pointer',
+          opacity: text.trim().length < 3 ? 0.5 : 1,
+        }}>
+          {busy ? 'Reading…' : 'Fill in'}
+        </button>
+        <button type="button" onClick={() => { setOpen(false); setText(''); }} style={{
+          padding: '7px 14px', borderRadius: 7, border: '1px solid var(--border)', fontSize: 12.5,
+          background: 'none', color: 'var(--text-dim)', cursor: 'pointer',
+        }}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
 
 // Next.js 14 bails out of static rendering for any page that calls
 // useSearchParams() unless the call site is wrapped in <Suspense>.
@@ -520,6 +589,28 @@ function NewActivityPageInner() {
     }
   };
 
+  // Smart Fill — merges a structured draft (from voice or a pasted note, both via
+  // POST /crm/ai/extract-activity) onto the form. The rep still reviews and saves;
+  // nothing here submits on its own. A 'completed' draft clears any Scheduled At so
+  // the form's own default ("log what I just did" — completingNow with no dueAt)
+  // takes over, rather than driving the Tata-only first-visit `showDoneAt` toggle,
+  // which this form's `doneAt` field doesn't key off of. `outcome` only applies
+  // when Spark's Outcome field is actually on screen, so it's never set somewhere
+  // invisible.
+  const applyExtracted = (e: ExtractedActivity) => {
+    setType(e.type);
+    if (e.body) setBody(e.body);
+    if (e.status === 'completed') {
+      setDueAt('');
+      if (spark && e.outcome) { setOutcome(e.outcome); setOutcomeError(null); }
+    } else if (e.due_at) {
+      setDueAt(toLocalInput(new Date(e.due_at)));
+    }
+    toast.success(e.source === 'ai'
+      ? 'Filled in — review and save.'
+      : "Filled in from keywords (KINI's AI didn't respond) — double-check before saving.");
+  };
+
   return (
     <form onSubmit={submit} style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 24, maxWidth: 680 }}>
       <h2 style={{ marginTop: 0, fontSize: 18, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 12 }}><PageIcon />Log Activity</h2>
@@ -528,6 +619,8 @@ function NewActivityPageInner() {
       </p>
 
       <Section title="Activity Details" icon={ClipboardList}>
+        <InlineActivityVoiceCapture onExtracted={applyExtracted} />
+        <ActivityTextSmartFill onExtracted={applyExtracted} />
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           <Field label="Type *">
             {/* Single activity field. Type and Subject used to be separate

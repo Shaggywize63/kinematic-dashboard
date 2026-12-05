@@ -6,11 +6,11 @@ import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   AlertTriangle, CalendarClock, CalendarDays, CalendarOff, CheckCircle2, CheckSquare, CircleDashed, Clock, Download, Filter, FilterX,
-  Link2, List, Pencil, Play, PlayCircle, Plus, RotateCcw, Search, ShieldCheck, Upload, UserRound, X, XCircle, type LucideIcon,
+  Link2, List, Pencil, Play, PlayCircle, Plus, RotateCcw, Search, ShieldCheck, Sparkles, Upload, UserRound, X, XCircle, type LucideIcon,
 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../components/ui';
-import { crmAccounts, crmActivities, crmLeads, type Pagination, type ActivityView, type ActivitySummary } from '../../../../lib/crmApi';
+import { crmAccounts, crmActivities, crmLeads, type Pagination, type ActivityView, type ActivitySummary, type RankedActivity } from '../../../../lib/crmApi';
 import api, { EXPORT_TIMEOUT_MS } from '../../../../lib/api';
 import { downloadBlob } from '../../../../lib/financeFormat';
 import type { Activity } from '../../../../types/crm';
@@ -53,6 +53,88 @@ const ACTIVITY_CARD_FIELDS = [
 const STATUS_OPTIONS = ['', 'open', 'in_progress', 'completed', 'cancelled', 'unset'];
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
 const DEFAULT_PAGE_SIZE = 50;
+
+// "What should I do first" — a deterministic (no AI call), ranked slice of the
+// same open-activities worklist, from GET /crm/activities/next-best. Renders
+// nothing once loaded if there's nothing open, so it never sits there empty.
+// Admins get a My list / Team toggle (mirrors the daily-briefing rep/team
+// split); everyone else only ever sees their own.
+function SuggestedNextCard({ isAdmin, onOpen }: { isAdmin: boolean; onOpen: (a: Activity) => void }) {
+  const [items, setItems] = useState<RankedActivity[] | null>(null);
+  const [team, setTeam] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    crmActivities.nextBest({ team, limit: 5 })
+      .then((r) => { if (!cancelled) setItems(r.data); })
+      .catch(() => { if (!cancelled) setItems([]); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [team]);
+
+  if (!loading && (!items || items.length === 0)) return null;
+
+  return (
+    <div style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 12, padding: '14px 16px', marginBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
+          <Sparkles size={15} color="var(--red)" />
+          Suggested next
+        </div>
+        {isAdmin && (
+          <div style={{ display: 'flex', gap: 4 }}>
+            {(['mine', 'team'] as const).map((k) => {
+              const active = (k === 'team') === team;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTeam(k === 'team')}
+                  style={{
+                    padding: '3px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer',
+                    border: `1px solid ${active ? 'var(--red)' : 'var(--border)'}`,
+                    background: active ? 'var(--red-w)' : 'none',
+                    color: active ? 'var(--red)' : 'var(--text-dim)',
+                  }}
+                >
+                  {k === 'mine' ? 'My list' : 'Team'}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {loading ? (
+        <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>Working out what matters most…</div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {items!.map(({ activity, reason }) => (
+            <button
+              key={activity.id as string}
+              type="button"
+              onClick={() => onOpen(activity as unknown as Activity)}
+              className="km-clickable"
+              style={{
+                display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left',
+                padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--s3)', cursor: 'pointer',
+              }}
+            >
+              <ActivityTypeIcon type={String(activity.type ?? 'note')} size={16} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {String(activity.subject ?? prettifySlug(String(activity.type ?? 'Activity')))}
+                </span>
+                <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-dim)' }}>{reason}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // Next.js 14 bails out of static rendering for any page that calls
 // useSearchParams() unless the call site is wrapped in <Suspense>. Keep
@@ -429,6 +511,7 @@ function ActivitiesPageInner() {
 
   return (
     <div>
+      <SuggestedNextCard isAdmin={isAdmin} onOpen={setEditing} />
       {/* Admin summary — every tile is a one-click filter. Selecting
           a tile sends ?view=<x> to the API and the server applies the
           right date predicates (overdue = past-due + uncompleted,
