@@ -32,6 +32,7 @@ export default function NextBestActionCard({
   loading,
   leadId,
   dealId,
+  title,
 }: {
   action?: NextBestAction | null;
   onLoad?: () => void;
@@ -41,6 +42,8 @@ export default function NextBestActionCard({
   // NBA without context).
   leadId?: string | null;
   dealId?: string | null;
+  /** The client's own name for this card, from Client Management → Pages & Sections. */
+  title?: string;
 }) {
   const router = useRouter();
   const prio = priorityKey(action?.priority as string | undefined);
@@ -54,7 +57,7 @@ export default function NextBestActionCard({
     <div style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><Lightbulb aria-hidden size={16} strokeWidth={2} style={{ color: 'var(--text-dim)', flexShrink: 0 }} />Next Best Action</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}><Lightbulb aria-hidden size={16} strokeWidth={2} style={{ color: 'var(--text-dim)', flexShrink: 0 }} />{title || 'Next Best Action'}</div>
           <AiBadge label="Powered by KINI AI" />
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -163,7 +166,7 @@ function ExplainerModal({
     <div
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 400,
+        position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 400,
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
       }}
     >

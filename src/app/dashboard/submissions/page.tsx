@@ -353,7 +353,7 @@ export default function SubmissionsPage() {
       {/* Detail modal */}
       {selected && (
         <div onClick={e => { if (e.target === e.currentTarget) setSelected(null); }}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.85)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:24, backdropFilter: 'blur(4px)' }}>
+          style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:24, backdropFilter: 'blur(4px)' }}>
           <div style={{ background:'#0E1420', border:`1px solid ${C.border}`, borderRadius:24, width:'100%', maxWidth:540, maxHeight:'90vh', overflowY:'auto', padding:0, position:'relative', boxShadow: '0 20px 50px rgba(0,0,0,0.5)' }}>
             <div style={{ padding: '24px 28px', borderBottom: `1px solid ${C.border}`, position:'sticky', top:0, background:'#0E1420', zIndex:10, display:'flex', justifyContent:'space-between', alignItems:'center' }}>
                <div>

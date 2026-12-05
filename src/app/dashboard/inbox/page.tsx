@@ -331,7 +331,7 @@ function ComposeModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
   };
 
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 100 }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 100 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 460, background: 'var(--s1)', border: '1px solid var(--border)', borderRadius: 12, padding: 18 }}>
         <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 12 }}>New conversation</div>
         <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>

@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import api, { type ClientAdmin, type ClientAdminsResponse } from '../../lib/api';
+import api, {
+  DEMOTABLE_ROLES, type ClientAdmin, type ClientAdminCandidate, type ClientAdminsResponse, type DemotableRole,
+} from '../../lib/api';
 import { useConfirm } from '../ConfirmProvider';
 
 /**
@@ -10,6 +12,14 @@ import { useConfirm } from '../ConfirmProvider';
  * or switch one off and on. Everything goes through /clients/:id/admins, which creates the admin in the org (and
  * project) that holds the client's users. The older Settings → Users path stamped the caller's own org, so an admin
  * made there could not see the client's data; such rows are flagged here.
+ *
+ * TWO WAYS TO ADD ONE. "New login" creates an account; "Existing user" promotes somebody who already signs in —
+ * one of the client's supervisors or field executives. The second exists because the first REFUSES an email that
+ * already has an account, so without it the only way to make an existing person an admin was to invent them a
+ * second login on a second address. A promoted admin keeps their email, password and id.
+ *
+ * The candidate list is the server's (/admins/candidates): the client's own people plus unbound logins in its org,
+ * never another client's user. This panel does not filter it further, so the rule lives in one place.
  */
 
 const box: React.CSSProperties = { background: 'var(--s3)', borderRadius: 16, padding: 16, border: '1px solid var(--border)' };
@@ -49,6 +59,15 @@ export function mobileDigits(raw: string): string {
 const BLANK = { name: '', email: '', mobile: '', password: '' };
 type Form = typeof BLANK;
 
+/** How a role reads to a person. Anything not listed falls back to the raw value with underscores opened up. */
+const ROLE_LABELS: Record<string, string> = {
+  supervisor: 'Supervisor', city_manager: 'City manager', sub_admin: 'Sub admin',
+  executive: 'Executive', field_executive: 'Field executive', hr: 'HR',
+  client: 'Client admin', admin: 'Admin', main_admin: 'Main admin', super_admin: 'Super admin',
+};
+export const roleLabel = (role: string | null | undefined): string =>
+  ROLE_LABELS[String(role ?? '')] ?? String(role ?? '').replace(/_/g, ' ') ?? '';
+
 /** The first problem with the form, or '' (the server checks again; this just saves a round trip). */
 function formProblem(f: Form): string {
   if (!f.name.trim()) return 'Enter the admin’s name.';
@@ -74,6 +93,13 @@ export default function ClientAdminsPanel({ clientId, clientName }: { clientId: 
   // The admin just added, with the password typed for them, so it can be copied once and handed over.
   const [handover, setHandover] = useState<{ name: string; email: string; password: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  /** 'new' creates a login; 'existing' promotes one the client already has. */
+  const [mode, setMode] = useState<'new' | 'existing'>('new');
+  const [candidates, setCandidates] = useState<ClientAdminCandidate[]>([]);
+  const [candLoading, setCandLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  /** The admin whose row has the "remove access" role chooser open, and the role picked in it. */
+  const [demoting, setDemoting] = useState<{ id: string; role: DemotableRole } | null>(null);
 
   const load = useCallback(() => {
     setLoading(true); setLoadErr('');
@@ -84,7 +110,62 @@ export default function ClientAdminsPanel({ clientId, clientName }: { clientId: 
   }, [clientId]);
   useEffect(() => { load(); }, [load]);
 
-  const startAdding = () => { setForm(BLANK); setShowPw(false); setErr(''); setNote(''); setHandover(null); setAdding(true); };
+  const startAdding = () => { setForm(BLANK); setShowPw(false); setErr(''); setNote(''); setHandover(null); setAdding(true); setMode('new'); };
+
+  /**
+   * Candidates are fetched on opening the Existing-user tab and whenever the search settles. The search is
+   * debounced rather than fired per keystroke: it is a cross-table read on the client's whole org.
+   */
+  const loadCandidates = useCallback((q: string) => {
+    setCandLoading(true); setErr('');
+    api.listClientAdminCandidates(clientId, q)
+      .then(setCandidates)
+      .catch((e: Error) => setErr(e?.message || 'Could not load this client’s users.'))
+      .finally(() => setCandLoading(false));
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!adding || mode !== 'existing') return undefined;
+    const t = setTimeout(() => loadCandidates(search), search ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [adding, mode, search, loadCandidates]);
+
+  const promote = async (c: ClientAdminCandidate) => {
+    const who = c.name || c.email || 'this person';
+    if (!(await confirm({
+      title: `Make ${who} an admin?`,
+      message: `They will be able to run ${clientName || 'this client'}’s workspace — its users, roles, settings and every module the client has. They sign in exactly as they do now:`,
+      itemName: c.email || undefined,
+      note: 'Their email, password and existing access stay as they are. You can remove admin access later without switching their login off.',
+      confirmLabel: 'Make admin',
+      confirmingLabel: 'Making admin…',
+      tone: 'default',
+      irreversible: false,
+    }))) return;
+    setBusyId(c.id); setErr(''); setNote('');
+    try {
+      const made = await api.addClientAdminFromUser(clientId, c.id);
+      setNote(`${made.name || who} is now an admin. They sign in with the email they already use.`);
+      setAdding(false); setSearch('');
+      load();
+    } catch (e) { setErr((e as Error)?.message || 'Could not make them an admin.'); }
+    finally { setBusyId(''); }
+  };
+
+  /**
+   * Remove admin access but keep the login. The server refuses every admin-tier role, the client's own contact
+   * login and your own, so the worst a wrong click here can do is come back as a refusal.
+   */
+  const removeAdmin = async (a: ClientAdmin, role: DemotableRole) => {
+    setBusyId(a.id); setErr(''); setNote('');
+    try {
+      await api.demoteClientAdmin(clientId, a.id, role);
+      setNote(`${a.name || a.email} is no longer an admin — they are now ${roleLabel(role).toLowerCase()}, and can still sign in.`);
+      setDemoting(null);
+      load();
+    } catch (e) { setErr((e as Error)?.message || 'Could not remove admin access.'); }
+    finally { setBusyId(''); }
+  };
 
   const add = async () => {
     const problem = formProblem(form);
@@ -225,15 +306,98 @@ export default function ClientAdminsPanel({ clientId, clientName }: { clientId: 
                 )}
               </div>
               {!a.in_client_org && btn(busyId === a.id ? 'Moving…' : 'Move into this client', () => moveIn(a), { disabled: !!busyId, testId: `client-admin-move-${a.id}` })}
+              {/* Not offered on the client's own contact login: the server refuses it, because demoting the
+                  login a client gets in by can lock them out of their own workspace. */}
+              {!a.is_primary && demoting?.id !== a.id && btn('Remove as admin', () => setDemoting({ id: a.id, role: 'supervisor' }), { disabled: !!busyId, testId: `client-admin-demote-${a.id}` })}
               {a.is_active
                 ? btn(busyId === a.id ? 'Switching off…' : 'Switch off', () => setActive(a, false), { danger: true, disabled: !!busyId, testId: `client-admin-off-${a.id}` })
                 : btn(busyId === a.id ? 'Switching on…' : 'Switch on', () => setActive(a, true), { disabled: !!busyId, testId: `client-admin-on-${a.id}` })}
+
+              {demoting?.id === a.id && (
+                <div data-testid={`client-admin-demote-form-${a.id}`} style={{ flexBasis: '100%', display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap', paddingTop: 10 }}>
+                  <div style={{ minWidth: 190 }}>
+                    <label style={label} htmlFor={`ca-role-${a.id}`}>Role instead of admin</label>
+                    {/* We do not store what they were before promotion, so the role is chosen rather than
+                        guessed — saying so is better than restoring something wrong. */}
+                    <select id={`ca-role-${a.id}`} data-testid={`client-admin-demote-role-${a.id}`} style={field}
+                      value={demoting.role} onChange={(e) => setDemoting({ id: a.id, role: e.target.value as DemotableRole })}>
+                      {DEMOTABLE_ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+                    </select>
+                  </div>
+                  {btn(busyId === a.id ? 'Removing…' : 'Remove access', () => removeAdmin(a, demoting.role), { danger: true, disabled: !!busyId, testId: `client-admin-demote-save-${a.id}` })}
+                  {btn('Cancel', () => setDemoting(null), { disabled: !!busyId })}
+                  <span style={{ fontSize: 11.5, color: 'var(--textTert)', flex: 1, minWidth: 160 }}>
+                    Their login stays — they just stop being an admin.
+                  </span>
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
 
       {adding && (
+        <div data-testid="client-admins-mode" role="group" aria-label="How to add an admin"
+          style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 999, border: '1px solid var(--border)', background: 'var(--s2)', alignSelf: 'flex-start' }}>
+          {([['new', 'New login'], ['existing', 'Existing user']] as const).map(([m, text]) => (
+            <button key={m} type="button" data-testid={`client-admins-mode-${m}`} aria-pressed={mode === m}
+              onClick={() => { setMode(m); setErr(''); }}
+              style={{
+                height: 26, padding: '0 12px', border: 0, borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit',
+                fontSize: 12, fontWeight: 700,
+                background: mode === m ? 'var(--text)' : 'transparent', color: mode === m ? 'var(--s2)' : 'var(--textSec)',
+              }}>{text}</button>
+          ))}
+        </div>
+      )}
+
+      {adding && mode === 'existing' && (
+        <div data-testid="client-admins-existing" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--textTert)', lineHeight: 1.5 }}>
+            Somebody who already signs in to {clientName || 'this client'} — a supervisor or a field executive, say.
+            They keep the email and password they use now; only what they can do changes.
+          </div>
+          <div>
+            <label style={label} htmlFor="ca-search">Find a person</label>
+            <input id="ca-search" data-testid="client-admins-search" style={field} value={search} autoComplete="off"
+              onChange={(e) => setSearch(e.target.value)} placeholder="Name, email or mobile" />
+          </div>
+
+          {candLoading && <div style={{ fontSize: 12, color: 'var(--textTert)' }} data-testid="client-admins-candidates-loading">Looking…</div>}
+
+          {!candLoading && candidates.length === 0 && (
+            <div data-testid="client-admins-no-candidates" style={{ fontSize: 12, color: 'var(--textTert)', lineHeight: 1.6 }}>
+              {search
+                ? `Nobody here matches “${search}”.`
+                : `${clientName || 'This client'} has no other users to promote yet. Add their team first, or create a new login on the other tab.`}
+            </div>
+          )}
+
+          {!candLoading && candidates.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: 'var(--s2)', maxHeight: 280, overflowY: 'auto' }}>
+              {candidates.map((c, i) => (
+                <div key={c.id} data-testid={`client-admin-candidate-${c.id}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: i ? '1px solid var(--border)' : 'none', flexWrap: 'wrap' }}>
+                  <div style={{ flex: 1, minWidth: 170 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{c.name || '(no name)'}</span>
+                      <Tag color="var(--textTert)">{roleLabel(c.role)}</Tag>
+                      {/* Worth saying: promoting one of these also binds them to the client. */}
+                      {!c.in_client && <Tag color={AMBER}>Not in this client yet</Tag>}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--textTert)', marginTop: 2, overflowWrap: 'anywhere' }}>{[c.email, c.mobile].filter(Boolean).join(' · ') || '—'}</div>
+                  </div>
+                  {btn(busyId === c.id ? 'Making admin…' : 'Make admin', () => promote(c), { primary: true, disabled: !!busyId, testId: `client-admin-promote-${c.id}` })}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div>{btn('Cancel', () => { setAdding(false); setSearch(''); setErr(''); })}</div>
+        </div>
+      )}
+
+      {adding && mode === 'new' && (
         <div data-testid="client-admins-form" style={{ display: 'flex', flexDirection: 'column', gap: 12, borderTop: admins.length ? '1px solid var(--border)' : 'none', paddingTop: admins.length ? 14 : 0 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>New admin for {clientName || 'this client'}</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px 14px' }}>

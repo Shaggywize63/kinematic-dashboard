@@ -1066,7 +1066,7 @@ function RoutePlanContent() {
           CREATE PLAN MODAL
       ══════════════════════════════════════════════════════ */}
       {modal === 'auto' && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.88)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div style={{ background: C.s2, border: `1px solid ${C.borderL}`, borderRadius: 20, width: '100%', maxWidth: 620, maxHeight: '92vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
 
             {/* Header */}
@@ -1206,7 +1206,7 @@ function RoutePlanContent() {
       )}
 
       {modal === 'create' && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.88)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div style={{ background: C.s2, border: `1px solid ${C.borderL}`, borderRadius: 20, width: '100%', maxWidth: 660, maxHeight: '92vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
 
             {/* Header */}
@@ -1390,7 +1390,7 @@ function RoutePlanContent() {
           BULK IMPORT MODAL
       ══════════════════════════════════════════════════════ */}
       {modal === 'import' && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.88)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div style={{ background: C.s2, border: `1px solid ${C.borderL}`, borderRadius: 20, width: '100%', maxWidth: 580, maxHeight: '88vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
 
             {/* Header */}
@@ -1700,7 +1700,7 @@ function MappingBulkUpload({ onClose, onRefresh, users, activities, mapping }: {
     }
   };
 
-  const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', zIndex: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, backdropFilter: 'blur(5px)' };
+  const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, backdropFilter: 'blur(5px)' };
   const mbox: React.CSSProperties = { background: C.s2, border: `1px solid ${C.borderL}`, borderRadius: 20, padding: 28, width: '100%', maxWidth: 500, boxShadow: '0 24px 64px rgba(0,0,0,0.7)', color: C.white };
 
   return (

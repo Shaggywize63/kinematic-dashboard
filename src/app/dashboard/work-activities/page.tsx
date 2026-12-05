@@ -735,7 +735,7 @@ export default function WorkActivitiesPage() {
       {/* Lightbox */}
       {lightbox && (
         <div
-          style={{ position: 'fixed', inset: 0, zIndex: 2000, background: 'rgba(0,0,0,0.95)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          style={{ position: 'fixed', inset: 0, zIndex: 2000, background: 'var(--scrim)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           onClick={() => setLightbox(null)}
         >
           {/* Download the current image */}

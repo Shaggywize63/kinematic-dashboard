@@ -570,16 +570,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // module was explicitly granted (checked directly — hasModule() treats an empty
   // entitlement list as "allow all", which must never unlock billing data).
   const financeAllowed = isMasterAdmin(user) || (!isPlatformAdmin && enabledModules.includes('finance'));
-  // HRMS (preview) is the master admin's only: it runs on sample data and the backend does not exist yet. canUseHrms()
-  // is the single rule (the module's own layout enforces it too, for deep links). `user` is set after mount, so this
-  // cannot differ between the server render and the first client paint.
+  // HRMS is the master admin's, and a client's where it was granted in Client Management. canUseHrms() decides
+  // whether the section shows at all (the module's own layout enforces it too, for deep links); each ITEM is
+  // then gated on its own module below, so a client sees exactly the areas they hold. `user` is set after
+  // mount, so this cannot differ between the server render and the first client paint.
   const hrmsAllowed = canUseHrms(user);
 
   const filterNav = (items: any[]) => {
     const visibleAfterRole = items
       .filter((i) => !i.financeOnly || financeAllowed)
+      // WHERE HRMS APPEARS, if you are ever hunting for it: the sidebar's default layout is `workspace`, which
+      // shows ONE section at a time with a switcher for the rest (Sidebar.tsx — `showAllSections =
+      // navLayout !== 'workspace'`). So HRMS is not on /dashboard; it is the open workspace on an HRMS route,
+      // or picked from the switcher. Looking for HRMS links on /dashboard proves nothing, not even for the
+      // master admin. e2e/hrms-client-grant.spec.ts pins the real behaviour.
+      //
       // Not shown while the master admin is viewing AS a client or user: that view should look like theirs.
-      .filter((i) => !i.hrmsOnly || (hrmsAllowed && !(actingAs || impersonate)))
+      // For everyone else the item's own module decides, read STRICTLY — hasModule() treats an empty
+      // entitlement list as "allow everything", and that must never unlock personal data (PAN, bank
+      // accounts, dates of birth). Finance is gated the same way, for the same reason.
+      .filter((i) => !i.hrmsOnly || (
+        (actingAs || impersonate) ? false
+          : isMasterAdmin(user) ? true
+            : (hrmsAllowed && !isPlatformAdmin && !!i.module && enabledModules.includes(i.module))
+      ))
       .filter((i) => !i.superAdminOnly || isSuperAdmin)
       // A platform-operator surface (Website Chats): not shown while a super admin is viewing AS a client / user.
       .filter((i) => !i.hideWhenViewingAsClient || !(actingAs || impersonate));
@@ -749,7 +763,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/dashboard/crm/accounts',         label: 'Accounts',       icon: 'building', module: 'crm_accounts', hiddenForTata: true },
       { href: '/dashboard/crm/deals',            label: 'Deals',          icon: 'rupee', module: 'crm_deals' },
       { href: '/dashboard/crm/pipeline',         label: 'Pipeline',       icon: 'kanban', module: 'crm_pipeline', hiddenForBmw: true },
-      { href: '/dashboard/crm/incentives',       label: 'Daily Incentive', icon: 'rupee', module: 'crm_deals' },
+      { href: '/dashboard/crm/incentives',       label: 'Daily Incentive', icon: 'rupee', module: 'crm_incentives' },
       { href: '/dashboard/crm/products',         label: 'Products',       icon: 'package', module: 'crm_products', hiddenForKinematic: true },
       { href: '/dashboard/crm/activities',       label: 'Activities',     icon: 'clipboardCheck', module: 'crm_activities' },
       // Core CRM surface for EVERY tenant (no Spark gate): each signed-in user's
@@ -866,54 +880,54 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ]},
     // HRMS (preview): core HR, payroll, statutory compliance and employee lifecycle. Demo account only (sample data).
     { label: 'HRMS (Preview)', package: 'hrms', items: [
-      { href: '/dashboard/hrms',                label: 'Overview',        icon: 'dashboard',  hrmsOnly: true },
-      { href: '/dashboard/hrms/employees',      label: 'Employees',       icon: 'users',      hrmsOnly: true },
-      { href: '/dashboard/hrms/organization',   label: 'Organization',    icon: 'building',   hrmsOnly: true },
-      { href: '/dashboard/hrms/time',           label: 'Time & Leave',    icon: 'clock',      hrmsOnly: true },
-      { href: '/dashboard/hrms/payroll',        label: 'Payroll',         icon: 'banknote',   hrmsOnly: true },
-      { href: '/dashboard/hrms/statutory',      label: 'Statutory',       icon: 'landmark',   hrmsOnly: true },
-      { href: '/dashboard/hrms/lifecycle',      label: 'Lifecycle',       icon: 'userCheck',  hrmsOnly: true },
-      { href: '/dashboard/hrms/my',             label: 'My HR',           icon: 'contact',    hrmsOnly: true },
-      { href: '/dashboard/hrms/reports',        label: 'HR Reports',      icon: 'trending',   hrmsOnly: true },
-      { href: '/dashboard/hrms/privacy',        label: 'Privacy & Access', icon: 'shield',    hrmsOnly: true },
+      { href: '/dashboard/hrms',                label: 'Overview',        icon: 'dashboard',  hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/employees',      label: 'Employees',       icon: 'users',      hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/organization',   label: 'Organization',    icon: 'building',   hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/time',           label: 'Time & Leave',    icon: 'clock',      hrmsOnly: true, module: 'hrms_time' },
+      { href: '/dashboard/hrms/payroll',        label: 'Payroll',         icon: 'banknote',   hrmsOnly: true, module: 'hrms_payroll' },
+      { href: '/dashboard/hrms/statutory',      label: 'Statutory',       icon: 'landmark',   hrmsOnly: true, module: 'hrms_payroll' },
+      { href: '/dashboard/hrms/lifecycle',      label: 'Lifecycle',       icon: 'userCheck',  hrmsOnly: true, module: 'hrms_lifecycle' },
+      { href: '/dashboard/hrms/my',             label: 'My HR',           icon: 'contact',    hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/reports',        label: 'HR Reports',      icon: 'trending',   hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/privacy',        label: 'Privacy & Access', icon: 'shield',    hrmsOnly: true, module: 'hrms_privacy' },
     ]},
     { label: 'HRMS · Field force', package: 'hrms', items: [
-      { href: '/dashboard/hrms/field', label: 'Visit attendance', icon: 'mapPinned', hrmsOnly: true },
-      { href: '/dashboard/hrms/integrity', label: 'Integrity checks', icon: 'alert', hrmsOnly: true },
-      { href: '/dashboard/hrms/pay-checks', label: 'Pay-run checks', icon: 'listChecks', hrmsOnly: true },
-      { href: '/dashboard/hrms/incentives', label: 'Incentives', icon: 'gift', hrmsOnly: true },
-      { href: '/dashboard/hrms/travel', label: 'Travel & GPS', icon: 'route', hrmsOnly: true },
-      { href: '/dashboard/hrms/territory', label: 'Territory & beats', icon: 'map', hrmsOnly: true },
-      { href: '/dashboard/hrms/team-health', label: 'Team health', icon: 'activity', hrmsOnly: true },
+      { href: '/dashboard/hrms/field', label: 'Visit attendance', icon: 'mapPinned', hrmsOnly: true, module: 'hrms_bridge' },
+      { href: '/dashboard/hrms/integrity', label: 'Integrity checks', icon: 'alert', hrmsOnly: true, module: 'hrms_bridge' },
+      { href: '/dashboard/hrms/pay-checks', label: 'Pay-run checks', icon: 'listChecks', hrmsOnly: true, module: 'hrms_paychecks' },
+      { href: '/dashboard/hrms/incentives', label: 'Incentives', icon: 'gift', hrmsOnly: true, module: 'hrms_fieldpay' },
+      { href: '/dashboard/hrms/travel', label: 'Travel & GPS', icon: 'route', hrmsOnly: true, module: 'hrms_bridge' },
+      { href: '/dashboard/hrms/territory', label: 'Territory & beats', icon: 'map', hrmsOnly: true, module: 'hrms_bridge' },
+      { href: '/dashboard/hrms/team-health', label: 'Team health', icon: 'activity', hrmsOnly: true, module: 'hrms_bridge' },
     ]},
     { label: 'HRMS · Control & compliance', package: 'hrms', items: [
-      { href: '/dashboard/hrms/simulator', label: 'What-if simulator', icon: 'gauge', hrmsOnly: true },
-      { href: '/dashboard/hrms/rule-radar', label: 'Rule radar', icon: 'radio', hrmsOnly: true },
-      { href: '/dashboard/hrms/autopilot', label: 'Compliance autopilot', icon: 'clipboardCheck', hrmsOnly: true },
-      { href: '/dashboard/hrms/contract-labour', label: 'Contract labour', icon: 'briefcase', hrmsOnly: true },
-      { href: '/dashboard/hrms/wage-access', label: 'Wage access', icon: 'wallet', hrmsOnly: true },
-      { href: '/dashboard/hrms/kiosk', label: 'Site kiosk', icon: 'camera', hrmsOnly: true },
-      { href: '/dashboard/hrms/verified-onboarding', label: 'Verified onboarding', icon: 'userPlus', hrmsOnly: true },
-      { href: '/dashboard/hrms/monitoring', label: 'Monitoring ledger', icon: 'audit', hrmsOnly: true },
+      { href: '/dashboard/hrms/simulator', label: 'What-if simulator', icon: 'gauge', hrmsOnly: true, module: 'hrms_simulate' },
+      { href: '/dashboard/hrms/rule-radar', label: 'Rule radar', icon: 'radio', hrmsOnly: true, module: 'hrms_radar' },
+      { href: '/dashboard/hrms/autopilot', label: 'Compliance autopilot', icon: 'clipboardCheck', hrmsOnly: true, module: 'hrms_radar' },
+      { href: '/dashboard/hrms/contract-labour', label: 'Contract labour', icon: 'briefcase', hrmsOnly: true, module: 'hrms_contract' },
+      { href: '/dashboard/hrms/wage-access', label: 'Wage access', icon: 'wallet', hrmsOnly: true, module: 'hrms_wage' },
+      { href: '/dashboard/hrms/kiosk', label: 'Site kiosk', icon: 'camera', hrmsOnly: true, module: 'hrms_kiosk' },
+      { href: '/dashboard/hrms/verified-onboarding', label: 'Verified onboarding', icon: 'userPlus', hrmsOnly: true, module: 'hrms_verify' },
+      { href: '/dashboard/hrms/monitoring', label: 'Monitoring ledger', icon: 'audit', hrmsOnly: true, module: 'hrms_monitoring' },
     ]},
     { label: 'HRMS · Assistant & policy', package: 'hrms', items: [
-      { href: '/dashboard/hrms/assistant', label: 'HR assistant', icon: 'sparkles', hrmsOnly: true },
-      { href: '/dashboard/hrms/policies', label: 'Policies & POSH', icon: 'fileText', hrmsOnly: true },
-      { href: '/dashboard/hrms/org-chart', label: 'Org chart', icon: 'network', hrmsOnly: true },
+      { href: '/dashboard/hrms/assistant', label: 'HR assistant', icon: 'sparkles', hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/policies', label: 'Policies & POSH', icon: 'fileText', hrmsOnly: true, module: 'hrms_core' },
+      { href: '/dashboard/hrms/org-chart', label: 'Org chart', icon: 'network', hrmsOnly: true, module: 'hrms_core' },
     ]},
     { label: 'HRMS · Talent', package: 'hrms', items: [
-      { href: '/dashboard/hrms/recruitment', label: 'Recruitment', icon: 'userCheck', hrmsOnly: true },
-      { href: '/dashboard/hrms/performance', label: 'Performance', icon: 'target', hrmsOnly: true },
-      { href: '/dashboard/hrms/learning', label: 'Learning', icon: 'book', hrmsOnly: true },
-      { href: '/dashboard/hrms/talent', label: 'Talent & succession', icon: 'layers', hrmsOnly: true },
-      { href: '/dashboard/hrms/workforce-planning', label: 'Workforce planning', icon: 'lineChart', hrmsOnly: true },
+      { href: '/dashboard/hrms/recruitment', label: 'Recruitment', icon: 'userCheck', hrmsOnly: true, module: 'hrms_recruitment' },
+      { href: '/dashboard/hrms/performance', label: 'Performance', icon: 'target', hrmsOnly: true, module: 'hrms_performance' },
+      { href: '/dashboard/hrms/learning', label: 'Learning', icon: 'book', hrmsOnly: true, module: 'hrms_learning' },
+      { href: '/dashboard/hrms/talent', label: 'Talent & succession', icon: 'layers', hrmsOnly: true, module: 'hrms_talent' },
+      { href: '/dashboard/hrms/workforce-planning', label: 'Workforce planning', icon: 'lineChart', hrmsOnly: true, module: 'hrms_planning' },
     ]},
     { label: 'HRMS · Workplace', package: 'hrms', items: [
-      { href: '/dashboard/hrms/engagement', label: 'Engagement', icon: 'chatText', hrmsOnly: true },
-      { href: '/dashboard/hrms/assets', label: 'Assets', icon: 'package', hrmsOnly: true },
-      { href: '/dashboard/hrms/benefits', label: 'Benefits', icon: 'creditCard', hrmsOnly: true },
-      { href: '/dashboard/hrms/compensation', label: 'Compensation', icon: 'rupee', hrmsOnly: true },
-      { href: '/dashboard/hrms/work-logs', label: 'Timesheets', icon: 'timer', hrmsOnly: true },
+      { href: '/dashboard/hrms/engagement', label: 'Engagement', icon: 'chatText', hrmsOnly: true, module: 'hrms_engagement' },
+      { href: '/dashboard/hrms/assets', label: 'Assets', icon: 'package', hrmsOnly: true, module: 'hrms_assets' },
+      { href: '/dashboard/hrms/benefits', label: 'Benefits', icon: 'creditCard', hrmsOnly: true, module: 'hrms_benefits' },
+      { href: '/dashboard/hrms/compensation', label: 'Compensation', icon: 'rupee', hrmsOnly: true, module: 'hrms_compensation' },
+      { href: '/dashboard/hrms/work-logs', label: 'Timesheets', icon: 'timer', hrmsOnly: true, module: 'hrms_timesheets' },
     ]},
     { label: 'System Management', package: 'system', items: [
       { href: '/dashboard/other-management/cities',  label: 'Cities',          icon: 'landmark', module: 'cities' },
@@ -956,7 +970,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       // (Leave's flag was removed so People & Support no longer leaks into
       // CRM-only tenants like BMW / SRS), so this filters every non-CRM section
       // down to an empty list, and sectionVisible then drops it entirely.
-      if (isCrmOnlyClient && g.package && g.package !== 'crm') {
+      // HRMS is exempt: it is granted per area in Client Management, so a CRM client who was given
+      // Recruitment must still see it. Without this a CRM-only tenant would have the grant and never the nav.
+      if (isCrmOnlyClient && g.package && g.package !== 'crm' && g.package !== 'hrms') {
         items = items.filter((i: any) => i.crmVisible);
       }
       return { ...g, items };
@@ -1047,7 +1063,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         )}
         {isMobile && drawerOpen && (
           <div onClick={() => setDrawerOpen(false)} style={{
-            position:'fixed', inset:0, background:'rgba(10,14,26,0.45)', zIndex:998,
+            position:'fixed', inset:0, background: 'var(--scrim)', zIndex:998,
           }}/>
         )}
 

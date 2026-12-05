@@ -170,7 +170,7 @@ export default function ChatLauncher() {
       {open && isMobile && (
         <>
           {/* Mobile sheet backdrop */}
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1000 }} />
+          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000 }} />
           {/* Full-screen sheet */}
           <div ref={panelRef} role="dialog" aria-label="Messages" style={{
             position: 'fixed',

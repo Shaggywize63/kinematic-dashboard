@@ -308,6 +308,25 @@ export interface ClientAdminsResponse {
   seats: { allocated: number | null; active: number };
 }
 
+/** An existing login that could be made one of this client's admins. */
+export interface ClientAdminCandidate {
+  id: string;
+  name: string | null;
+  email: string | null;
+  mobile: string | null;
+  /** What they are today — a supervisor, a field executive, and so on. */
+  role: string | null;
+  /** False for an unbound login in the client's org; promoting it also binds it to the client. */
+  in_client: boolean;
+}
+
+/**
+ * Roles an admin can be put back to. Mirrors DEMOTABLE_ROLES on the server, which refuses every
+ * admin-tier role — that refusal is the real guard; this list only decides what the chooser offers.
+ */
+export const DEMOTABLE_ROLES = ['supervisor', 'city_manager', 'sub_admin', 'executive', 'field_executive', 'hr'] as const;
+export type DemotableRole = (typeof DEMOTABLE_ROLES)[number];
+
 export interface ClientDocument {
   id: string;
   name: string;
@@ -737,6 +756,28 @@ class ApiClient {
   /** Switch one of a client's admins on or off. */
   async setClientAdminActive(clientId: string, userId: string, isActive: boolean): Promise<ClientAdmin> {
     return unwrapData<ClientAdmin>(await this.patch(`/api/v1/clients/${clientId}/admins/${userId}`, { is_active: isActive }));
+  }
+
+  /**
+   * Existing logins that could be made an admin of this client — its own people and unbound logins in
+   * its org. The server never offers another client's user, so the list is safe to show as it comes.
+   */
+  async listClientAdminCandidates(clientId: string, q?: string): Promise<ClientAdminCandidate[]> {
+    const query = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+    const r = unwrapData<{ candidates?: ClientAdminCandidate[] } | null>(
+      await this.get(`/api/v1/clients/${clientId}/admins/candidates${query}`, { noCache: true } as RequestInit),
+    );
+    return r && Array.isArray(r.candidates) ? r.candidates : [];
+  }
+
+  /** Make an existing login one of this client's admins. Their sign-in does not change. */
+  async addClientAdminFromUser(clientId: string, userId: string): Promise<ClientAdmin> {
+    return unwrapData<ClientAdmin>(await this.post(`/api/v1/clients/${clientId}/admins/from-user`, { user_id: userId }));
+  }
+
+  /** Take admin access away but keep the login, putting the person on the role you choose. */
+  async demoteClientAdmin(clientId: string, userId: string, role: DemotableRole): Promise<{ id: string; role: string }> {
+    return unwrapData<{ id: string; role: string }>(await this.post(`/api/v1/clients/${clientId}/admins/${userId}/demote`, { role }));
   }
 
   /** Client Management → Documents: reference files (e.g. the client's own price list) attached to this client row. */

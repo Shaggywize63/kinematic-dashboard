@@ -136,7 +136,7 @@ export default function LeadFilterDrawer({
 
   return (
     <>
-      <div onClick={onClose} aria-hidden style={{ position: 'fixed', inset: 0, background: 'rgba(10,14,26,0.5)', zIndex: 1100 }} />
+      <div onClick={onClose} aria-hidden style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1100 }} />
       <aside
         role="dialog"
         aria-modal="true"

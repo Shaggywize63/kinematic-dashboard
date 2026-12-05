@@ -11,6 +11,11 @@ export interface ConfirmOptions {
   tone?: 'danger' | 'default';
   irreversible?: boolean;
   icon?: ReactNode;
+  /**
+   * A sentence shown after the name, on its own line — for what happens to the data. It cannot go in
+   * `message`, which the dialog cuts off mid-sentence to slot the name in. See ConfirmModal.
+   */
+  note?: string;
 }
 
 type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>;
@@ -54,6 +59,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         tone={pending?.tone}
         irreversible={pending?.irreversible}
         icon={pending?.icon}
+        note={pending?.note}
       />
     </ConfirmCtx.Provider>
   );

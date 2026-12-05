@@ -997,7 +997,7 @@ export default function LeadsListPage() {
 
       {showPreview && !dockPreview && previewLead && (
         <>
-          <div onClick={() => setPreviewId(null)} aria-hidden style={{ position: 'fixed', inset: 0, background: 'rgba(10,14,26,0.35)', zIndex: 1000 }} />
+          <div onClick={() => setPreviewId(null)} aria-hidden style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 1000 }} />
           <LeadPreviewPanel
             lead={previewLead}
             mode="overlay"

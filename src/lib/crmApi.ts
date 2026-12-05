@@ -1354,6 +1354,31 @@ export const crmSettings = {
   update: (body: { config?: Record<string, unknown>; business_type?: BusinessType }) =>
     api.patch<Wrapped<CrmSettings>>(`${BASE}/settings`, body),
   seedDefaults: () => api.post<Wrapped<{ seeded: number }>>(`${BASE}/settings/seed-defaults`, {}),
+
+  // ── Section overrides (Client Management) ─────────────────────────────────
+  //
+  // Which cards a client's pages show, and what they are called. The client id goes in the PATH, not in the
+  // X-Client-Id header: in Client Management the operator is NOT acting as the client, so the server has to
+  // resolve the CLIENT's own organisation to reach the settings row their apps read. Sent as a header, this
+  // would write the operator's own row and never reach a device.
+  //
+  // `get`/`update` above stay as they are — the client-facing read the apps and the settings pages use.
+  getSections: (clientId: string) =>
+    api.get<Wrapped<{
+      org_id: string;
+      section_overrides: Record<string, { hidden?: boolean; label?: string; order?: number }>;
+      sections: Array<{ key: string; locked?: boolean }>;
+    }>>(`${BASE}/section-overrides/${clientId}`),
+  // A patch in effect: send only what changed. `null` for a whole section, or for one property, resets it to
+  // the built-in default rather than storing a decision.
+  saveSections: (
+    clientId: string,
+    section_overrides: Record<string, { hidden?: boolean | null; label?: string | null; order?: number | null } | null>,
+  ) =>
+    api.put<Wrapped<{ org_id: string; section_overrides: Record<string, { hidden?: boolean; label?: string; order?: number }> }>>(
+      `${BASE}/section-overrides/${clientId}`,
+      { section_overrides },
+    ),
 };
 
 // ── Scheduled report digests ─────────────────────────────────────────────────
@@ -1416,6 +1441,14 @@ export const crmIntegrations = {
    *  (no auth header — Meta redirects there directly) can attribute the
    *  connected Page(s) to the right tenant. */
   metaAuthorize: () => api.get<{ url: string }>(`${INTEGRATIONS_BASE}/meta/authorize`),
+  /** IndiaMART only — pull the Lead Manager Pull API right now instead of
+   *  waiting for the 5-minute scheduler. `force` skips the 5-minute floor;
+   *  leave it off unless backfilling, because more than 5 hits a minute gets
+   *  IndiaMART to block the seller's key for 15 minutes. */
+  sync: (id: string, force = false) =>
+    api.post<Wrapped<{ integrations: number; attempted: number; created: number; merged: number; skipped: number; errors: number }>>(
+      `${INTEGRATIONS_BASE}/${id}/sync`, { force },
+    ),
 };
 
 // --- Consent ledger (DPDP §6/§7/§9) ---

@@ -64,7 +64,7 @@ export default function SupportIntroModal({ onClose }: { onClose: () => void }) 
     <div
       onClick={onClose}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(10,14,26,0.55)', zIndex: 120,
+        position: 'fixed', inset: 0, background: 'var(--scrim)', zIndex: 120,
         display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
         padding: narrow ? '18px 12px' : '40px 20px', overflowY: 'auto',
       }}

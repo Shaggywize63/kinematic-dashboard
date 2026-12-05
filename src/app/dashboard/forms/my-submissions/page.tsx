@@ -301,7 +301,7 @@ export default function MySubmissionsPage() {
 
       {selected && (
         <div onClick={(e) => { if (e.target === e.currentTarget) setSelected(null); }}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.85)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:16, backdropFilter:'blur(4px)' }}>
+          style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', padding:16, backdropFilter:'blur(4px)' }}>
           <div data-testid="my-sub-detail" style={{ background:C.bg, border:`1px solid ${C.border}`, borderRadius:22, width:'100%', maxWidth:560, maxHeight:'92vh', overflowY:'auto', position:'relative', boxShadow:'0 20px 50px rgba(0,0,0,0.5)' }}>
             <div style={{ padding:'20px 22px', borderBottom:`1px solid ${C.border}`, position:'sticky', top:0, background:C.bg, zIndex:10, display:'flex', justifyContent:'space-between', alignItems:'center', gap:10 }}>
               <div style={{ minWidth:0 }}>

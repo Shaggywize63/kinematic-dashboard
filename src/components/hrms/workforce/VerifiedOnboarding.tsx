@@ -2,7 +2,7 @@
 // Verified onboarding: pre-joining checks for the people about to join. Every external check is a SIMULATION with
 // repeatable canned answers. Clearing a person writes the verified details to their employee record.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Badge, Button, HrmsPage, Loading, Note, ProgressBar, T, useIsCompact } from '../ui';
@@ -10,6 +10,9 @@ import { useHrmsDb } from '../../../lib/hrms/db';
 import { fmtDate } from '../../../lib/hrms/format';
 import { clearToJoin, workforceStore } from '../../../lib/hrms/workforce/store';
 import { MANDATORY, SIMULATION_LABEL, STEP_ORDER, readiness } from '../../../lib/hrms/workforce/verifyEngine';
+import {
+  ensureVerifyLoaded, reloadVerify, useLiveVerifySnapshot, useLiveVerifyStatus,
+} from '../../../lib/hrms/workforce/live/verifySource';
 import { Panel, muted, strong } from './shared';
 import VerifyStepRow from './VerifyStepRow';
 
@@ -18,17 +21,43 @@ export default function VerifiedOnboarding() {
   const wf = workforceStore.use();
   const narrow = useIsCompact(900);
   const [pick, setPick] = useState<string | null>(null);
+  const liveStatus = useLiveVerifyStatus();
+  const liveVerify = useLiveVerifySnapshot();
+  const isLiveMode = liveStatus.source === 'live';
+
+  // Idempotent: the source loads once per readiness change and ignores the rest.
+  useEffect(() => { ensureVerifyLoaded(); }, [liveStatus.source, liveStatus.phase]);
+
   if (!db || !wf) return <Loading />;
+  if (isLiveMode && liveStatus.phase === 'loading') return <Loading />;
+  if (isLiveMode && (liveStatus.phase === 'not_ready' || liveStatus.phase === 'error')) {
+    return (
+      <HrmsPage eyebrow="HRMS · Verified onboarding" title="Verified onboarding"
+        description="Check a joiner's PAN, Aadhaar, bank account, UAN, education and last employer before day one.">
+        <Note tone={liveStatus.phase === 'not_ready' ? 'warn' : 'red'}>
+          <span data-testid="verify-live-error">{liveStatus.message || 'The onboarding data could not be loaded from the server.'}</span>{' '}
+          <button type="button" onClick={() => reloadVerify()} style={{ background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>Try again</button>
+        </Note>
+      </HrmsPage>
+    );
+  }
 
   const cases = wf.verify.cases;
+  /**
+   * In live mode the SERVER says whether the checks are real; `simulation_notice` is null once a vendor is wired in.
+   * The page shows the server's sentence rather than a banner compiled into the client, so it stops claiming
+   * "simulated" the moment that stops being true.
+   */
+  const notice = isLiveMode ? liveVerify.simulationNotice : SIMULATION_LABEL;
+  const providerLabel = isLiveMode ? liveVerify.provider.label : 'Simulation';
   const sel = cases.find((c) => c.id === pick) ?? cases[0];
   const idx = sel ? cases.indexOf(sel) : 0;
   const r = sel ? readiness(sel) : null;
   const emp = sel?.employeeId ? db.employees.find((e) => e.id === sel.employeeId) : undefined;
 
-  const clear = () => {
+  const clear = async () => {
     if (!sel) return;
-    const res = clearToJoin(sel.id);
+    const res = await clearToJoin(sel.id);
     if (!res.ok) toast.error(res.error);
     else toast.success(res.value.wroteToEmployee ? `${sel.name} is cleared to join. The verified details are on the employee record.` : `${sel.name} is cleared to join. There is no employee record yet to update.`);
   };
@@ -38,11 +67,22 @@ export default function VerifiedOnboarding() {
       eyebrow="HRMS · Verified onboarding"
       title="Verified onboarding"
       description="Check a joiner's PAN, Aadhaar, bank account, UAN, education and last employer before day one."
-      actions={<Badge tone="warn" mono>All checks simulated</Badge>}
+      actions={notice
+        ? <Badge tone="warn" mono>All checks simulated</Badge>
+        : <Badge tone="ok" mono>{providerLabel}</Badge>}
     >
-      <div data-testid="sim-banner" role="note" style={{ padding: '12px 14px', borderRadius: 8, background: 'var(--warn-w)', color: 'var(--warn)', fontSize: 13.5, lineHeight: 1.55 }}>
-        <b>Every external check on this page is a simulation.</b> {SIMULATION_LABEL} The format checks are real (PAN shape, Aadhaar checksum, IFSC, account number, UAN). The answer from the &ldquo;registry&rdquo; is canned and repeatable, so the same input always gives the same result. A live version needs vendors, consent flows and contracts.
-      </div>
+      {notice && (
+        <div data-testid="sim-banner" role="note" style={{ padding: '12px 14px', borderRadius: 8, background: 'var(--warn-w)', color: 'var(--warn)', fontSize: 13.5, lineHeight: 1.55 }}>
+          <b>Every external check on this page is a simulation.</b>{' '}
+          {isLiveMode
+            // The server's own sentence, verbatim: it names exactly what is not sent anywhere.
+            ? notice
+            : <>{notice} The format checks are real (PAN shape, Aadhaar checksum, IFSC, account number, UAN). The answer from the &ldquo;registry&rdquo; is canned and repeatable, so the same input always gives the same result. A live version needs vendors, consent flows and contracts.</>}
+        </div>
+      )}
+      {isLiveMode && cases.length === 0 && (
+        <Note tone="info"><span data-testid="verify-empty">Nobody is in onboarding yet. A case is created when a joiner&rsquo;s details are entered, and the identity documents stay on the server &mdash; this page only ever sees them masked.</span></Note>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }} role="list" aria-label="People in onboarding">
         {cases.map((c) => {
@@ -78,7 +118,7 @@ export default function VerifiedOnboarding() {
               {sel.cleared ? (
                 <Badge tone="ok" dot>Cleared to join</Badge>
               ) : (
-                <Button variant="primary" data-testid="clear-join" disabled={!r.canClear} title={r.canClear ? undefined : `Blocked by: ${r.blocking.map((b) => b.label).join(', ')}`} onClick={clear}>Clear to join</Button>
+                <Button variant="primary" data-testid="clear-join" disabled={!r.canClear} title={r.canClear ? undefined : `Blocked by: ${r.blocking.map((b) => b.label).join(', ')}`} onClick={() => { void clear(); }}>Clear to join</Button>
               )}
             </div>
             {sel.cleared ? (

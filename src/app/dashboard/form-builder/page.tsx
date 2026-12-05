@@ -278,7 +278,7 @@ function RenameModal({ title, label, initial, onSave, onClose }:{ title:string; 
   const btn:React.CSSProperties = { padding:'9px 18px', borderRadius:10, fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:"'DM Sans',sans-serif" };
   return (
     <div onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget && !busy) onClose(); }}
-      style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.78)', zIndex:1000, display:'flex', alignItems:'center', justifyContent:'center', padding:20, backdropFilter:'blur(6px)' }}>
+      style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:1000, display:'flex', alignItems:'center', justifyContent:'center', padding:20, backdropFilter:'blur(6px)' }}>
       <div role="dialog" aria-label={title} style={{ background:C.s2, border:`1px solid ${C.border}`, borderRadius:20, padding:28, width:'100%', maxWidth:420 }}>
         <div style={{ fontFamily:"'Syne',sans-serif", fontSize:18, fontWeight:800, color:C.white, marginBottom:16 }}>{title}</div>
         <label style={{ fontSize:12, color:C.gray, display:'block', marginBottom:6 }}>{label}</label>
@@ -688,7 +688,7 @@ function AIGenerateModal({ onGenerated, onClose }:{ onGenerated:(f:BForm)=>void;
   };
 
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.85)', zIndex:400, display:'flex', alignItems:'center', justifyContent:'center', backdropFilter:'blur(10px)' }}>
+    <div style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:400, display:'flex', alignItems:'center', justifyContent:'center', backdropFilter:'blur(10px)' }}>
       <div style={{ background:C.s2, border:`1px solid ${C.blue}40`, borderRadius:28, padding:'40px', width:520, boxShadow:`0 0 100px ${C.blue}20`, position:'relative', overflow:'hidden' }}>
         
         {/* Shimmer effect when thinking */}
@@ -822,7 +822,7 @@ function CreateFormModal({ onCreated, onClose }:{ onCreated:(f:BForm)=>void; onC
   };
 
   return (
-    <div style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.75)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', backdropFilter:'blur(20px)' }}>
+    <div style={{ position:'fixed', inset:0, background: 'var(--scrim)', zIndex:300, display:'flex', alignItems:'center', justifyContent:'center', backdropFilter:'blur(20px)' }}>
       <div style={{ background:C.s2, border:`1px solid ${C.border}`, borderRadius:28, padding:32, width:460, boxShadow:'0 32px 100px rgba(0,0,0,.9)', position:'relative' }}>
         <button onClick={onClose} style={{ position:'absolute', top:24, right:24, width:32, height:32, borderRadius:12, background:C.s3, border:`1px solid ${C.border}`, cursor:'pointer', color:C.gray, fontSize:16, display:'flex', alignItems:'center', justifyContent:'center' }}>✕</button>
         <div style={{ fontFamily:"'Syne',sans-serif", fontSize:24, fontWeight:800, color:C.white, marginBottom:6 }}>Create Form</div>

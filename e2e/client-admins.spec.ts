@@ -14,10 +14,25 @@ type Admin = { id: string; name: string; email: string; mobile: string | null; r
 const OWNER: Admin = { id: 'u-owner', name: 'Acme Owner', email: 'owner@acme.co', mobile: null, role: 'client', is_active: true, created_at: '2026-01-01T00:00:00Z', is_primary: true, in_client_org: true };
 const MISPLACED: Admin = { id: 'u-misplaced', name: 'Ravi Old', email: 'ravi@acme.co', mobile: '9000000001', role: 'client', is_active: true, created_at: '2026-02-01T00:00:00Z', is_primary: false, in_client_org: false };
 
-async function open(page: Page, opts: { admins?: Admin[]; seats?: { allocated: number | null; active: number }; postStatus?: number } = {}) {
+/** Existing logins the SERVER says could be promoted. It never offers another client's user, so the
+ *  panel shows this list as it comes — which is what makes the rule testable in one place. */
+type Candidate = { id: string; name: string; email: string; mobile: string | null; role: string; in_client: boolean };
+const CANDIDATES: Candidate[] = [
+  { id: 'u-sup', name: 'Meera Rao', email: 'meera@acme.co', mobile: '9000000002', role: 'supervisor', in_client: true },
+  { id: 'u-fe', name: 'Arjun Das', email: 'arjun@acme.co', mobile: null, role: 'field_executive', in_client: true },
+  { id: 'u-free', name: 'Org Floater', email: 'floater@acme.co', mobile: null, role: 'executive', in_client: false },
+];
+
+async function open(page: Page, opts: {
+  admins?: Admin[]; seats?: { allocated: number | null; active: number }; postStatus?: number;
+  candidates?: Candidate[]; promoteStatus?: number; demoteStatus?: number;
+} = {}) {
   let admins = [...(opts.admins ?? [OWNER, MISPLACED])];
   const posts: Array<Record<string, unknown>> = [];
   const patches: Array<{ id: string; body: Record<string, unknown> }> = [];
+  const promotes: Array<Record<string, unknown>> = [];
+  const demotes: Array<{ id: string; body: Record<string, unknown> }> = [];
+  const candidateQueries: string[] = [];
   await seedSession(page, SEED_USER);
   await mockApi(page, {
     onRequest: async (route, url, method) => {
@@ -39,6 +54,39 @@ async function open(page: Page, opts: { admins?: Admin[]; seats?: { allocated: n
         await route.fulfill({ status: 201, json: { success: true, data: { ...made, project: 'kinematic' } } });
         return true;
       }
+      if (method === 'GET' && path === `/api/v1/clients/${CLIENT.id}/admins/candidates`) {
+        const q = (new URL(url).searchParams.get('q') ?? '').toLowerCase();
+        candidateQueries.push(q);
+        const all = opts.candidates ?? CANDIDATES;
+        const hit = q ? all.filter((c) => [c.name, c.email, c.mobile].some((v) => String(v ?? '').toLowerCase().includes(q))) : all;
+        await route.fulfill({ json: { success: true, data: { candidates: hit, project: 'kinematic' } } });
+        return true;
+      }
+      if (method === 'POST' && path === `/api/v1/clients/${CLIENT.id}/admins/from-user`) {
+        const body = route.request().postDataJSON();
+        promotes.push(body);
+        if (opts.promoteStatus && opts.promoteStatus >= 400) {
+          await route.fulfill({ status: opts.promoteStatus, json: { success: false, error: 'That login belongs to another client. Only this client’s own users can be made its admins.', code: 'VALIDATION_ERROR' } });
+          return true;
+        }
+        const c = (opts.candidates ?? CANDIDATES).find((x) => x.id === body.user_id)!;
+        const made: Admin = { id: c.id, name: c.name, email: c.email, mobile: c.mobile, role: 'client', is_active: true, created_at: '2026-12-02T09:00:00Z', is_primary: false, in_client_org: true };
+        admins = [...admins, made];
+        await route.fulfill({ json: { success: true, data: made } });
+        return true;
+      }
+      const dem = path.match(new RegExp(`^/api/v1/clients/${CLIENT.id}/admins/([^/]+)/demote$`));
+      if (method === 'POST' && dem) {
+        const body = route.request().postDataJSON();
+        demotes.push({ id: dem[1], body });
+        if (opts.demoteStatus && opts.demoteStatus >= 400) {
+          await route.fulfill({ status: opts.demoteStatus, json: { success: false, error: 'This is the client’s own contact login. Add another admin first, then remove this one.', code: 'VALIDATION_ERROR' } });
+          return true;
+        }
+        admins = admins.filter((a) => a.id !== dem[1]);
+        await route.fulfill({ json: { success: true, data: { id: dem[1], role: body.role } } });
+        return true;
+      }
       const m = path.match(new RegExp(`^/api/v1/clients/${CLIENT.id}/admins/([^/]+)$`));
       if (method === 'PATCH' && m) {
         const body = route.request().postDataJSON();
@@ -52,7 +100,7 @@ async function open(page: Page, opts: { admins?: Admin[]; seats?: { allocated: n
   });
   await page.goto('/dashboard/clients');
   await expect(page.getByText(CLIENT.name, { exact: true })).toBeVisible({ timeout: 45_000 });
-  return { posts, patches };
+  return { posts, patches, promotes, demotes, candidateQueries };
 }
 
 const openAdmins = async (page: Page) => {
@@ -196,5 +244,138 @@ test.describe('Settings → Users: a "Client" administrator', () => {
     await expect.poll(() => clientPosts.length).toBe(1);
     expect(clientPosts[0]).toEqual({ name: 'Priya Nair', email: 'priya@acme.co', password: 'Harbour-Lantern-58' });
     expect(userPosts).toBe(0);
+  });
+});
+
+// ── Adding an admin who already has a login ─────────────────────────────────────────────────────────
+//
+// The gap: "New login" creates an account and the server REFUSES an email that already has one, so a
+// supervisor or field executive could only be made an admin by inventing them a second address. These
+// cover the second tab, and the way back out again.
+
+test.describe('Client admins: promote an existing user', () => {
+  test('the Existing user tab lists the client’s own people with their current role', async ({ page }) => {
+    await open(page);
+    await openAdmins(page);
+    await page.getByTestId('client-admins-add').click();
+    await page.getByTestId('client-admins-mode-existing').click();
+
+    const list = page.getByTestId('client-admins-existing');
+    await expect(list).toBeVisible();
+    await expect(page.getByTestId('client-admin-candidate-u-sup')).toContainText('Meera Rao');
+    await expect(page.getByTestId('client-admin-candidate-u-sup')).toContainText('Supervisor');
+    await expect(page.getByTestId('client-admin-candidate-u-fe')).toContainText('Field executive');
+    // An unbound org login says so, because promoting it also binds it to the client.
+    await expect(page.getByTestId('client-admin-candidate-u-free')).toContainText('Not in this client yet');
+  });
+
+  test('searching asks the server, and does not fire on every keystroke', async ({ page }) => {
+    const { candidateQueries } = await open(page);
+    await openAdmins(page);
+    await page.getByTestId('client-admins-add').click();
+    await page.getByTestId('client-admins-mode-existing').click();
+    await expect(page.getByTestId('client-admin-candidate-u-sup')).toBeVisible();
+
+    await page.getByTestId('client-admins-search').fill('meera');
+    await expect(page.getByTestId('client-admin-candidate-u-sup')).toBeVisible();
+    await expect(page.getByTestId('client-admin-candidate-u-fe')).toHaveCount(0);
+    expect(candidateQueries).toContain('meera');
+    // 'm', 'me', 'mee'… would be five more reads of the client's whole org; the box is debounced.
+    expect(candidateQueries.filter((q) => q && 'meera'.startsWith(q) && q !== 'meera')).toEqual([]);
+  });
+
+  test('promoting sends the user id and the new admin appears in the list', async ({ page }) => {
+    const { promotes } = await open(page);
+    await openAdmins(page);
+    await page.getByTestId('client-admins-add').click();
+    await page.getByTestId('client-admins-mode-existing').click();
+    await page.getByTestId('client-admin-promote-u-sup').click();
+
+    // It asks first — this hands somebody the run of the client's workspace.
+    const dialog = page.getByTestId('confirm-dialog');
+    await expect(dialog).toContainText('Make Meera Rao an admin?');
+    await expect(dialog).toContainText('meera@acme.co');
+    await expect(dialog).toContainText('password');          // says their sign-in does not change
+    await dialog.getByRole('button', { name: 'Make admin' }).click();
+
+    expect(promotes).toEqual([{ user_id: 'u-sup' }]);
+    await expect(page.getByTestId('client-admin-u-sup')).toContainText('Meera Rao');
+    await expect(page.getByTestId('client-admins-panel')).toContainText('sign in with the email they already use');
+  });
+
+  test('a refusal from the server is shown and nothing is added', async ({ page }) => {
+    await open(page, { promoteStatus: 400 });
+    await openAdmins(page);
+    await page.getByTestId('client-admins-add').click();
+    await page.getByTestId('client-admins-mode-existing').click();
+    await page.getByTestId('client-admin-promote-u-sup').click();
+    await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Make admin' }).click();
+
+    await expect(page.getByTestId('client-admins-panel')).toContainText('belongs to another client');
+    await expect(page.getByTestId('client-admin-u-sup')).toHaveCount(0);
+  });
+
+  test('an empty list explains itself rather than showing nothing', async ({ page }) => {
+    await open(page, { candidates: [] });
+    await openAdmins(page);
+    await page.getByTestId('client-admins-add').click();
+    await page.getByTestId('client-admins-mode-existing').click();
+    await expect(page.getByTestId('client-admins-no-candidates')).toContainText('no other users to promote');
+  });
+
+  test('the two tabs are exclusive — the password form is not on the Existing user tab', async ({ page }) => {
+    await open(page);
+    await openAdmins(page);
+    await page.getByTestId('client-admins-add').click();
+    await expect(page.getByTestId('client-admins-form')).toBeVisible();
+    await page.getByTestId('client-admins-mode-existing').click();
+    await expect(page.getByTestId('client-admins-form')).toHaveCount(0);
+    await page.getByTestId('client-admins-mode-new').click();
+    await expect(page.getByTestId('client-admins-existing')).toHaveCount(0);
+    await expect(page.getByTestId('client-admins-form')).toBeVisible();
+  });
+});
+
+test.describe('Client admins: remove admin access', () => {
+  test('keeps the login and sends the chosen role', async ({ page }) => {
+    const { demotes } = await open(page);
+    await openAdmins(page);
+    await page.getByTestId(`client-admin-demote-${MISPLACED.id}`).click();
+
+    const form = page.getByTestId(`client-admin-demote-form-${MISPLACED.id}`);
+    await expect(form).toContainText('Their login stays');
+    await form.getByTestId(`client-admin-demote-role-${MISPLACED.id}`).selectOption('field_executive');
+    await page.getByTestId(`client-admin-demote-save-${MISPLACED.id}`).click();
+
+    expect(demotes).toEqual([{ id: MISPLACED.id, body: { role: 'field_executive' } }]);
+    await expect(page.getByTestId('client-admins-panel')).toContainText('no longer an admin');
+  });
+
+  test('is not offered on the client’s own contact login', async ({ page }) => {
+    await open(page);
+    await openAdmins(page);
+    // The server refuses it — demoting the login a client gets in by can lock them out — so the panel
+    // does not dangle the button in front of you.
+    await expect(page.getByTestId(`client-admin-demote-${OWNER.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`client-admin-demote-${MISPLACED.id}`)).toBeVisible();
+  });
+
+  test('the role chooser offers no admin-tier role', async ({ page }) => {
+    await open(page);
+    await openAdmins(page);
+    await page.getByTestId(`client-admin-demote-${MISPLACED.id}`).click();
+    const values = await page.getByTestId(`client-admin-demote-role-${MISPLACED.id}`)
+      .locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    for (const banned of ['client', 'admin', 'main_admin', 'super_admin']) expect(values).not.toContain(banned);
+    expect(values).toContain('supervisor');
+  });
+
+  test('a refusal is shown and the admin stays', async ({ page }) => {
+    await open(page, { demoteStatus: 400 });
+    await openAdmins(page);
+    await page.getByTestId(`client-admin-demote-${MISPLACED.id}`).click();
+    await page.getByTestId(`client-admin-demote-save-${MISPLACED.id}`).click();
+    await expect(page.getByTestId('client-admins-panel')).toContainText('contact login');
+    await expect(page.getByTestId(`client-admin-${MISPLACED.id}`)).toBeVisible();
   });
 });

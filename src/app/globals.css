@@ -58,6 +58,13 @@
   --ring:     rgba(77, 157, 255, 0.28);
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
 
+  /* The ONE modal backdrop. Dialogs used to each pick their own, which is how the app ended up with
+     27 different scrims between 0.10 and 0.95 — the heaviest of them (0.78 black under a 6px blur, on
+     the delete confirmations) blacked the page out behind a small card. Navy rather than pure black so
+     it reads as the product's own dark rather than as a hole, and light enough that you can still see
+     what you are acting on, which is the point of a confirmation. */
+  --scrim: rgba(10, 14, 26, 0.52);
+
   /* Legacy role tokens. --primary is the ONE action colour (brand red);
      --accent is for links / focus / informational emphasis. */
   --primary:  var(--k-red);
@@ -108,6 +115,10 @@
   --warn-w:   rgba(201, 122, 0, 0.10);
   --ring:     rgba(0, 102, 255, 0.22);
   --shadow-pop: 0 12px 32px rgba(10, 14, 26, 0.12);
+
+  /* Lighter again on a light page: the card is already white and carries a shadow, so the backdrop
+     only has to push the page back, not hide it. */
+  --scrim: rgba(10, 14, 26, 0.34);
 
   --primary:  var(--k-red);
   --accent:   var(--info);

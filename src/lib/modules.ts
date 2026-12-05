@@ -23,6 +23,7 @@ export type ModulePackage =
   | 'system'
   | 'people'
   | 'finance'
+  | 'hrms'
   | 'audit';
 
 export type ModuleGroup =
@@ -34,6 +35,14 @@ export type ModuleGroup =
   | 'System'
   | 'People'
   | 'Finance'
+  // HRMS is split the way the sidebar is, so a long list stays navigable in the collapsible
+  // Client Management selector. Every id below maps 1:1 to a backend route mount, which is what
+  // makes per-area enforcement possible rather than one all-or-nothing HRMS switch.
+  | 'HRMS'
+  | 'HRMSField'
+  | 'HRMSControl'
+  | 'HRMSTalent'
+  | 'HRMSWorkplace'
   | 'Audit';
 
 export interface ModuleEntry {
@@ -85,6 +94,10 @@ export const ALL_MODULES: ModuleEntry[] = [
   { id: 'crm_deals',          l: 'Deals',            group: 'CRM', package: 'crm' },
   { id: 'crm_pipeline',       l: 'Pipeline',         group: 'CRM', package: 'crm' },
   { id: 'crm_products',       l: 'CRM Products',     group: 'CRM', package: 'crm' },
+  // Daily unit-slab incentive (rep's own earnings + a manager's team referral,
+  // plus the admin rate editor). NOT 'distribution_incentives', which is the
+  // flat-percentage-of-order-value engine in the Distribution package.
+  { id: 'crm_incentives',     l: 'Daily Incentive',  group: 'CRM', package: 'crm' },
   { id: 'crm_activities',     l: 'CRM Activities',   group: 'CRM', package: 'crm' },
   { id: 'crm_conversation_intel', l: 'Call Insights', group: 'CRM', package: 'crm' },
   // Per-client toggle (OFF by default): the "IVR Call" button (recorded click-to-call
@@ -162,11 +175,51 @@ export const ALL_MODULES: ModuleEntry[] = [
   // granting this module in Client Management. Backend module id 'finance'.
   { id: 'finance', l: 'Finance (Invoicing)', group: 'Finance', package: 'finance' },
 
+  // ── HRMS ────────────────────────────────────────────────────────────────────
+  //
+  // One module per backend route mount (src/routes/hrms.routes.ts), NOT per sidebar page: the mount is where
+  // the server can actually enforce the grant, so a client given Recruitment cannot reach payroll bank details.
+  // `hrms_core` covers the base router — employees, organisation, the overview, HR reports and the org chart.
+  //
+  // HRMS holds personal data (PAN, bank accounts, dates of birth) and its rows are org-level, so the backend
+  // additionally refuses a client whose org is shared with another client. See middleware/hrmsAccess.ts.
+  { id: 'hrms_core',         l: 'Employees & Org',      group: 'HRMS', package: 'hrms' },
+  { id: 'hrms_time',         l: 'Time & Leave',         group: 'HRMS', package: 'hrms' },
+  { id: 'hrms_payroll',      l: 'Payroll',              group: 'HRMS', package: 'hrms' },
+  { id: 'hrms_lifecycle',    l: 'Lifecycle',            group: 'HRMS', package: 'hrms' },
+  { id: 'hrms_privacy',      l: 'Privacy & Access',     group: 'HRMS', package: 'hrms' },
+
+  { id: 'hrms_bridge',       l: 'Visit attendance',     group: 'HRMSField', package: 'hrms' },
+  { id: 'hrms_paychecks',    l: 'Pay-run checks',       group: 'HRMSField', package: 'hrms' },
+  { id: 'hrms_fieldpay',     l: 'Field incentives',     group: 'HRMSField', package: 'hrms' },
+  { id: 'hrms_leave_bridge', l: 'Leave bridge',         group: 'HRMSField', package: 'hrms' },
+  { id: 'hrms_identity',     l: 'Identity link',        group: 'HRMSField', package: 'hrms' },
+
+  { id: 'hrms_simulate',     l: 'What-if simulator',    group: 'HRMSControl', package: 'hrms' },
+  { id: 'hrms_radar',        l: 'Rule radar',           group: 'HRMSControl', package: 'hrms' },
+  { id: 'hrms_contract',     l: 'Contract labour',      group: 'HRMSControl', package: 'hrms' },
+  { id: 'hrms_wage',         l: 'Wage access',          group: 'HRMSControl', package: 'hrms' },
+  { id: 'hrms_kiosk',        l: 'Site kiosk',           group: 'HRMSControl', package: 'hrms' },
+  { id: 'hrms_verify',       l: 'Verified onboarding',  group: 'HRMSControl', package: 'hrms' },
+  { id: 'hrms_monitoring',   l: 'Monitoring ledger',    group: 'HRMSControl', package: 'hrms' },
+
+  { id: 'hrms_recruitment',  l: 'Recruitment',          group: 'HRMSTalent', package: 'hrms' },
+  { id: 'hrms_performance',  l: 'Performance',          group: 'HRMSTalent', package: 'hrms' },
+  { id: 'hrms_learning',     l: 'Learning',             group: 'HRMSTalent', package: 'hrms' },
+  { id: 'hrms_talent',       l: 'Talent & succession',  group: 'HRMSTalent', package: 'hrms' },
+  { id: 'hrms_planning',     l: 'Workforce planning',   group: 'HRMSTalent', package: 'hrms' },
+
+  { id: 'hrms_engagement',   l: 'Engagement',           group: 'HRMSWorkplace', package: 'hrms' },
+  { id: 'hrms_assets',       l: 'Assets',               group: 'HRMSWorkplace', package: 'hrms' },
+  { id: 'hrms_benefits',     l: 'Benefits',             group: 'HRMSWorkplace', package: 'hrms' },
+  { id: 'hrms_compensation', l: 'Compensation',         group: 'HRMSWorkplace', package: 'hrms' },
+  { id: 'hrms_timesheets',   l: 'Timesheets',           group: 'HRMSWorkplace', package: 'hrms' },
+
   // Audit (super-admin only — never granted to clients)
   { id: 'audit_log', l: 'Activity Log', group: 'Audit', package: 'audit' },
 ];
 
-export const MODULE_GROUPS: ModuleGroup[] = ['FieldForce', 'CRM', 'SupplyChain', 'Distribution', 'Business', 'System', 'People', 'Finance', 'Audit'];
+export const MODULE_GROUPS: ModuleGroup[] = ['FieldForce', 'CRM', 'SupplyChain', 'Distribution', 'Business', 'System', 'People', 'Finance', 'HRMS', 'HRMSField', 'HRMSControl', 'HRMSTalent', 'HRMSWorkplace', 'Audit'];
 
 /** Friendly display labels for `MODULE_GROUPS` (used in admin permission UIs). */
 export const MODULE_GROUP_LABELS: Record<ModuleGroup, string> = {
@@ -178,6 +231,11 @@ export const MODULE_GROUP_LABELS: Record<ModuleGroup, string> = {
   System:       'System Management',
   People:       'People & Support',
   Finance:      'Finance',
+  HRMS:          'HRMS',
+  HRMSField:     'HRMS · Field force',
+  HRMSControl:   'HRMS · Control & compliance',
+  HRMSTalent:    'HRMS · Talent',
+  HRMSWorkplace: 'HRMS · Workplace',
   Audit:        'Audit',
 };
 
@@ -190,6 +248,7 @@ export const PACKAGE_LABELS: Record<ModulePackage, string> = {
   system:       'System',
   people:       'People & Support',
   finance:      'Finance (Invoicing)',
+  hrms:         'HRMS',
   audit:        'Audit (super-admin only)',
 };
 
