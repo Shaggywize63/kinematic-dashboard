@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Info, Lock, Target } from 'lucide-react';
 import AiBadge from './shared/AiBadge';
 import { AuroraDonut, NewDesignSwap } from '../charts/AuroraDonut';
@@ -130,6 +130,12 @@ function ExplainerModal({
   probability: number;
   color: string;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -138,11 +144,20 @@ function ExplainerModal({
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
       }}
     >
-      <div style={{
-        background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14,
-        padding: 'clamp(16px, 4vw, 24px)',
-        maxWidth: 540, width: '100%', maxHeight: '90vh', overflowY: 'auto',
-      }}>
+      {/* role + aria-modal are not decoration here: under the New design they are what
+          makes this an OPAQUE pane. `--s2` is glass (rgba), so without them the deal page
+          read straight through the dialog while the --s3 boxes inside it stayed solid —
+          one dialog looking like several popups on a see-through sheet. */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="How the win probability is calculated"
+        style={{
+          background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14,
+          padding: 'clamp(16px, 4vw, 24px)',
+          maxWidth: 540, width: '100%', maxHeight: '90vh', overflowY: 'auto',
+        }}
+      >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6, gap: 12 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>How is this calculated?</div>
@@ -153,8 +168,8 @@ function ExplainerModal({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: 'var(--s3)', borderRadius: 10, marginTop: 14, marginBottom: 14, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 36, fontWeight: 800, color }}>{probability}%</div>
-          <div style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)', minWidth: 200 }}>
-            {breakdown?.short_circuit ? breakdown.short_circuit_message : reasoning || 'Heuristic estimate from stage probability, deal age, and recent engagement.'}
+          <div style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)', minWidth: 200, lineHeight: 1.5 }}>
+            <Emphasis text={(breakdown?.short_circuit ? breakdown.short_circuit_message : reasoning) || 'Heuristic estimate from stage probability, deal age, and recent engagement.'} />
           </div>
         </div>
 
@@ -173,6 +188,29 @@ function ExplainerModal({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The reasoning sentence is written by KINI AI, and the model emphasises with
+ * markdown. It was printed verbatim, so reps read `**7% baseline win
+ * probability**` — asterisks and all. Render the two marks the model actually
+ * uses and leave every other character exactly as it came.
+ */
+function Emphasis({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g).filter(Boolean);
+  return (
+    <>
+      {parts.map((p, i) => {
+        if (p.length > 4 && p.startsWith('**') && p.endsWith('**')) {
+          return <strong key={i} style={{ color: 'var(--text)', fontWeight: 700 }}>{p.slice(2, -2)}</strong>;
+        }
+        if (p.length > 2 && p.startsWith('*') && p.endsWith('*')) {
+          return <em key={i}>{p.slice(1, -1)}</em>;
+        }
+        return <span key={i}>{p}</span>;
+      })}
+    </>
   );
 }
 
