@@ -18,6 +18,7 @@ import { useLeadOwnerAccess } from '../../../../../lib/leadOwnerAccess';
 import { isConsumerChampion, isTataTiscanActive, isBmwActive } from '../../../../../lib/clientFeatures';
 import { isHorizonOrg } from '../../../../../lib/crmFeatureGates';
 import { buildFieldHelpers, extractFieldOverrides, type FieldOverrides } from '../../../../../lib/crmFieldOverrides';
+import { buildSectionHelpers, extractSectionOverrides, type SectionOverrides } from '../../../../../lib/crmSections';
 import { extractLeadStatuses, type LeadStatusOption } from '../../../../../lib/crmLeadStatuses';
 import { DEFAULT_LEAD_FORM, extractLeadForm, segmentName, type LeadFormConfig } from '../../../../../lib/crmLeadForm';
 import { Button, Card, EmptyState, T, useIsCompact } from '../../../../../components/ui';
@@ -114,12 +115,29 @@ export default function LeadDetailPage() {
   const [leadStatuses, setLeadStatuses] = useState<LeadStatusOption[] | null>(null);
   // Client's own names for the lead types ("Dealer" / "Farmers"); B2B / B2C otherwise.
   const [leadForm, setLeadForm] = useState<LeadFormConfig>(DEFAULT_LEAD_FORM);
+  // Per-client SECTION overrides — which whole cards this page shows, and what they are called. Set by the
+  // operator in Client Management → Pages & Sections, and carried on the same settings read as the fields.
+  const [sectionOverrides, setSectionOverrides] = useState<SectionOverrides>({});
   useEffect(() => {
     crmSettings.get()
-      .then((r) => { setFieldOverrides(extractFieldOverrides(r.data)); setLeadStatuses(extractLeadStatuses(r.data)); setLeadForm(extractLeadForm(r.data)); })
+      .then((r) => {
+        setFieldOverrides(extractFieldOverrides(r.data));
+        setSectionOverrides(extractSectionOverrides(r.data));
+        setLeadStatuses(extractLeadStatuses(r.data));
+        setLeadForm(extractLeadForm(r.data));
+      })
       .catch(() => { /* defaults: nothing hidden, built-in statuses */ })
       .finally(() => setSettingsLoaded(true));
   }, []);
+  const sections = useMemo(() => buildSectionHelpers(sectionOverrides), [sectionOverrides]);
+  /**
+   * Show a card? Hidden by the admin, no. Settings not back yet, also no — the page must not flash a card the
+   * admin switched off, the same race the field overrides already defer on via `settingsLoaded`.
+   */
+  const showSection = useCallback(
+    (key: string) => settingsLoaded && !sections.isHidden(key),
+    [settingsLoaded, sections],
+  );
   const fields = useMemo(
     () => buildFieldHelpers(fieldOverrides, 'lead', lead?.is_b2c ? 'b2c' : 'b2b'),
     [fieldOverrides, lead?.is_b2c],
@@ -416,13 +434,17 @@ export default function LeadDetailPage() {
     setConvertOpen(true);
   };
 
-  const showScore = !isChampion && !isTataActive && !fields.isHidden('score');
-  const hasInsights = !hideConversations && conversations.length > 0;
+  // The existing per-tenant rules AND the admin's section switch. Both have to agree before a card shows:
+  // the hard-coded exclusions encode flows that genuinely do not use the card, the switch is the client's own
+  // choice, and neither overrides the other.
+  const showScore = !isChampion && !isTataActive && !fields.isHidden('score') && showSection('lead_detail.score');
+  const hasInsights = !hideConversations && conversations.length > 0 && showSection('lead_detail.conversations');
+  const showDeals = showSection('lead_detail.related_deals');
   const tabs: TabDef[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'timeline', label: 'Timeline', count: updates.items.length + activities.length, icon: History },
-    { id: 'deals', label: 'Deals', count: deals.length, icon: Handshake },
-    ...(hasInsights ? [{ id: 'insights' as const, label: 'Call insights', count: conversations.length, icon: Mic }] : []),
+    { id: 'timeline', label: sections.labelFor('lead_detail.recent_updates', 'Timeline'), count: updates.items.length + activities.length, icon: History },
+    ...(showDeals ? [{ id: 'deals' as const, label: sections.labelFor('lead_detail.related_deals', 'Deals'), count: deals.length, icon: Handshake }] : []),
+    ...(hasInsights ? [{ id: 'insights' as const, label: sections.labelFor('lead_detail.conversations', 'Call insights'), count: conversations.length, icon: Mic }] : []),
   ];
   const activeTab: LeadTab = tabs.some((t) => t.id === tab) ? tab : 'overview';
 
@@ -529,6 +551,7 @@ export default function LeadDetailPage() {
                 lead={lead}
                 fields={fields}
                 contactFields={contactFields}
+                sections={{ show: showSection, labelFor: sections.labelFor, labelOverride: sections.labelOverride }}
                 contacts={contacts}
                 canEditContacts={canEditLead}
                 hideEmail={isTataActive}
@@ -558,7 +581,7 @@ export default function LeadDetailPage() {
                 onActivitiesChanged={() => { void reload(); }}
               />
             )}
-            {activeTab === 'deals' && <DealsTab leadId={id} deals={deals} canConvert={!isClosed} onConvert={onConvert} hideWon={isBmw} showFulfillBalance={isBmw} spark={isB2bClientActive()} newDealHref={isB2bClientActive() ? `/dashboard/crm/deals/new?lead_id=${id}${lead.converted_account_id ? `&account_id=${lead.converted_account_id}` : ''}` : undefined} />}
+            {activeTab === 'deals' && showDeals && <DealsTab leadId={id} deals={deals} canConvert={!isClosed} onConvert={onConvert} hideWon={isBmw} showFulfillBalance={isBmw} spark={isB2bClientActive()} newDealHref={isB2bClientActive() ? `/dashboard/crm/deals/new?lead_id=${id}${lead.converted_account_id ? `&account_id=${lead.converted_account_id}` : ''}` : undefined} />}
             {activeTab === 'insights' && hasInsights && <InsightsTab conversations={conversations} />}
           </div>
         </div>
@@ -566,7 +589,7 @@ export default function LeadDetailPage() {
         <aside aria-label="Lead intelligence" style={{ minWidth: 0 }}>
           <ReorderablePanels order={sidebarPanelOrder} onReorder={setSidebarPanelOrder} panels={{
             // Connected-B2B (Spark & Ray): the customer people on this lead, with "Make primary" to change the nodal contact.
-            people: <LeadPeopleCard leadId={id} onChanged={reload} />,
+            ...(showSection('lead_detail.people') ? { people: <LeadPeopleCard leadId={id} onChanged={reload} /> } : {}),
             // Primary owner (reassignable here) + co-owners (peers who also see this lead).
             coowners: <CoOwnersCard entity="leads" id={id} primaryOwnerId={lead.owner_id} primaryOwnerName={lead.owner_name} allowOwnerChange />,
             // Connected-B2B: what was spent on this lead (claims linked to it) vs. the deal value. Gated here
@@ -587,8 +610,11 @@ export default function LeadDetailPage() {
                 </>
               ),
             } : {}),
-            // Next Best Action — AI manager-tier surface; hidden for the Consumer Champion FE flow since they don't act on it, and removed entirely for BMW.
-            ...((!isChampion && !isBmw) ? { nba: <NextBestActionCard action={nba} onLoad={loadNba} loading={nbaLoading} leadId={id} /> } : {}),
+            // Next Best Action — AI manager-tier surface; hidden for the Consumer Champion FE flow since they
+            // don't act on it, removed entirely for BMW, and switchable off per client in Client Management.
+            ...((!isChampion && !isBmw && showSection('lead_detail.next_best_action'))
+              ? { nba: <NextBestActionCard action={nba} onLoad={loadNba} loading={nbaLoading} leadId={id} title={sections.labelFor('lead_detail.next_best_action', 'Next Best Action')} /> }
+              : {}),
           }} />
         </aside>
       </div>

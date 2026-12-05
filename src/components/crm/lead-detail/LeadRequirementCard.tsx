@@ -15,7 +15,12 @@ import SectionCard from './SectionCard';
  * has since captured a requirement included), and renders nothing when the lead
  * has neither a requirement nor product lines, or for other tenants.
  */
-export default function LeadRequirementCard({ leadId, requirement, fields }: { leadId: string; requirement?: string | null; fields: FieldHelpers }) {
+export default function LeadRequirementCard(
+  // `title` is the client's own name for this card (Client Management -> Pages & Sections). It wins over
+  // the field label, which only names the `requirement` FIELD inside it.
+  { leadId, requirement, fields, title }:
+  { leadId: string; requirement?: string | null; fields: FieldHelpers; title?: string },
+) {
   const [lines, setLines] = useState<LeadProductLine[]>([]);
   useEffect(() => {
     let off = false;
@@ -28,7 +33,7 @@ export default function LeadRequirementCard({ leadId, requirement, fields }: { l
   if (!hasReq && lines.length === 0) return null;
 
   return (
-    <SectionCard title={fields.labelFor('requirement', 'Requirement')} icon={ClipboardList} count={lines.length || undefined}>
+    <SectionCard title={title || fields.labelFor('requirement', 'Requirement')} icon={ClipboardList} count={lines.length || undefined}>
       {hasReq && (
         <div style={{ fontSize: 13.5, lineHeight: 1.5, color: T.text, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginBottom: lines.length ? 12 : 0 }}>
           {requirement}
