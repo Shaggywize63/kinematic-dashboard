@@ -550,22 +550,26 @@ function ActivitiesPageInner() {
             </span>
             {/* One way out of BOTH tile rows — a status filter has no
                 clear of its own, so a status with no matches used to leave
-                an empty list and nothing obvious to click. */}
-            {(view !== 'all' || !!statusFilter) && (
-              <button
-                type="button"
-                onClick={() => { setView('all'); setStatusFilter(''); }}
-                style={{
-                  background: 'transparent', border: '1px dashed var(--border)',
-                  color: 'var(--text-dim)', padding: '4px 10px',
-                  borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-                  display: 'inline-flex', alignItems: 'center', gap: 4,
-                }}
-                title="Clear the tile filter — show all activities again"
-              >
-                <InlineIcon icon={X} size={12} />Clear filter
-              </button>
-            )}
+                an empty list and nothing obvious to click. Always rendered
+                (visibility, not presence) so the header's height never
+                changes and the tile grid below it never shifts vertically
+                — the exact bug this row's gating fix exists to prevent. */}
+            <button
+              type="button"
+              onClick={() => { setView('all'); setStatusFilter(''); }}
+              style={{
+                background: 'transparent', border: '1px dashed var(--border)',
+                color: 'var(--text-dim)', padding: '4px 10px',
+                borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                display: 'inline-flex', alignItems: 'center', gap: 4,
+                visibility: (view !== 'all' || !!statusFilter) ? 'visible' : 'hidden',
+              }}
+              tabIndex={(view !== 'all' || !!statusFilter) ? 0 : -1}
+              aria-hidden={!(view !== 'all' || !!statusFilter)}
+              title="Clear the tile filter — show all activities again"
+            >
+              <InlineIcon icon={X} size={12} />Clear filter
+            </button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
             {([
