@@ -261,9 +261,13 @@ function ActivitiesPageInner() {
       // sort) so the tiles reflect the same scope. `view` is the
       // tile-active filter — we don't forward it to /summary, otherwise
       // selecting "Overdue" would zero out the other tiles.
+      // `status` is left out for the same reason as `view`, and it matters more:
+      // the summary IS the by-status breakdown, so filtering it by status would
+      // make it self-referential — pick "Pending" and every other status tile
+      // reads 0. (The backend ignores the param today, so sending it only
+      // invited someone to "fix" that and zero the tiles.)
       const summaryParams: Record<string, string | number> = {};
       if (type) summaryParams.type = type;
-      if (statusFilter) summaryParams.status = statusFilter;
       if (showAssigneeFilter && feFilter) summaryParams.owner_id = feFilter;
       if (leadFilterId) summaryParams.lead_id = leadFilterId;
       if (spark && accountFilterId) summaryParams.account_id = accountFilterId;
@@ -427,6 +431,24 @@ function ActivitiesPageInner() {
   const completed = filtered.filter((a) => !!a.completed_at);
   const filtersActive = !!feFilter || !!accountFilterId;
 
+  // ── Why the KPI tiles are sized and gated the way they are ───────────────────
+  //
+  // A tile is a filter control, so NOTHING a tile changes may move or remove a
+  // tile. Both rules below existed to be broken, and both were:
+  //
+  //  1. The rows were gated on the LIST's own total, which the tiles filter. Pick
+  //     a status with no matches and the whole view-tile row unmounted: the status
+  //     row leapt 91px up the page, Overdue / Upcoming / No Date disappeared, and
+  //     the list — whose first button in every row is "Mark Complete" — rode that
+  //     jump up under the pointer. The summary ignores both tile filters (view and
+  //     status), so its total is the stable measure of "this scope has anything".
+  //  2. Tiles were content-width (`minWidth: 110`), and selecting one swaps its
+  //     sub-label to a longer string, so the tile grew to 125px and every tile to
+  //     its right shifted 15px. Clicking two filters in a row meant clicking the
+  //     wrong one. A fixed width holds every tile still, whatever it says.
+  const tileScopeTotal = summary ? summary.total : (pagination?.total ?? 0);
+  const TILE: React.CSSProperties = { width: 140, flexShrink: 0 };
+
   return (
     <div>
       {/* Admin summary — every tile is a one-click filter. Selecting
@@ -435,7 +457,7 @@ function ActivitiesPageInner() {
           upcoming = future-due + uncompleted, completed = has
           completed_at). Active tile is highlighted; clicking it again
           (or "Total") clears the view filter back to all activities. */}
-      {isAdmin && pagination && pagination.total > 0 && (
+      {isAdmin && tileScopeTotal > 0 && pagination && (
         <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
           {([
             // Row 1: TOTAL + attention buckets (rows that need a date
@@ -465,7 +487,7 @@ function ActivitiesPageInner() {
                 style={{
                   background: active ? color : 'var(--s2)',
                   border: `2px solid ${active ? color : 'var(--border)'}`,
-                  borderRadius: 10, padding: '8px 16px', minWidth: 110, textAlign: 'center',
+                  borderRadius: 10, padding: '8px 16px', ...TILE, textAlign: 'center',
                   cursor: 'pointer', color: 'inherit',
                   boxShadow: active ? `0 4px 14px ${color}40` : 'none',
                 }}
@@ -483,10 +505,13 @@ function ActivitiesPageInner() {
               </button>
             );
           })}
-          {view !== 'all' && (
+          {/* One way out of BOTH tile rows. A status filter is set from the row below,
+              which has no clear of its own, so a status with no matches used to leave
+              an empty list and nothing obvious to click. */}
+          {(view !== 'all' || !!statusFilter) && (
             <button
               type="button"
-              onClick={() => setView('all')}
+              onClick={() => { setView('all'); setStatusFilter(''); }}
               style={{
                 background: 'transparent', border: '1px dashed var(--border)',
                 color: 'var(--text-dim)', padding: '6px 12px',
@@ -506,7 +531,7 @@ function ActivitiesPageInner() {
           completed partitions every activity in scope, so this row
           tallies exactly to Total. Each tile is also a one-click
           status filter (sets ?status=<x>). */}
-      {isAdmin && summary && summary.total > 0 && (
+      {isAdmin && summary && tileScopeTotal > 0 && (
         <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
           {([
             // `unset` is a synthetic value handled server-side: the
@@ -532,7 +557,7 @@ function ActivitiesPageInner() {
                 style={{
                   background: active ? color : 'var(--s2)',
                   border: `2px solid ${active ? color : 'var(--border)'}`,
-                  borderRadius: 10, padding: '8px 16px', minWidth: 110, textAlign: 'center',
+                  borderRadius: 10, padding: '8px 16px', ...TILE, textAlign: 'center',
                   cursor: 'pointer', color: 'inherit',
                   boxShadow: active ? `0 4px 14px ${color}40` : 'none',
                 }}
