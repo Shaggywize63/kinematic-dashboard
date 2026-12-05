@@ -103,8 +103,25 @@ export function extractSectionOverrides(settingsData: unknown): SectionOverrides
 export type SectionHelpers = {
   /** Hidden by the admin? A locked section is never hidden, whatever is stored. */
   isHidden: (key: string) => boolean;
-  /** The admin's name for the card, else the built-in one, else the fallback passed in. */
+  /**
+   * What to call this card: the admin's override if they set one, otherwise the `fallback` THE CALL SITE
+   * passes — its own built-in text.
+   *
+   * The registry's `label` is NOT the fallback, and that order matters. The registry names the SWITCH in
+   * Client Management, where "Recent updates" and "Related deals" read well in a list of cards. The product
+   * calls those same places "Timeline" and "Deals". Preferring the registry renamed three tabs the moment
+   * this shipped — which the e2e suite caught by looking for a tab named Timeline and not finding one.
+   */
   labelFor: (key: string, fallback?: string) => string;
+  /**
+   * Only the admin's override, or undefined.
+   *
+   * For a card that already derives its own title (the requirement card titles itself from the `requirement`
+   * FIELD's label, which an admin can also relabel). Passing `labelFor`'s result there would override that
+   * existing behaviour even when nobody asked for a section label; this lets the card keep its own logic
+   * until an admin genuinely sets one.
+   */
+  labelOverride: (key: string) => string | undefined;
   /** Sort key for a card; unplaced sections keep their built-in order. */
   orderOf: (key: string) => number;
 };
@@ -128,7 +145,12 @@ export function buildSectionHelpers(overrides: SectionOverrides | undefined): Se
     labelFor: (key, fallback) => {
       const o = map[key]?.label;
       if (o && o.trim()) return o.trim();
-      return BY_KEY.get(key)?.label ?? fallback ?? key;
+      // The call site's own text wins over the registry's — see the type above for why.
+      return fallback ?? BY_KEY.get(key)?.label ?? key;
+    },
+    labelOverride: (key) => {
+      const o = map[key]?.label;
+      return o && o.trim() ? o.trim() : undefined;
     },
     orderOf: (key) => {
       const o = map[key]?.order;

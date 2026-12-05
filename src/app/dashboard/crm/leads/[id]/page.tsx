@@ -551,7 +551,7 @@ export default function LeadDetailPage() {
                 lead={lead}
                 fields={fields}
                 contactFields={contactFields}
-                sections={{ show: showSection, labelFor: sections.labelFor }}
+                sections={{ show: showSection, labelFor: sections.labelFor, labelOverride: sections.labelOverride }}
                 contacts={contacts}
                 canEditContacts={canEditLead}
                 hideEmail={isTataActive}
@@ -613,7 +613,7 @@ export default function LeadDetailPage() {
             // Next Best Action — AI manager-tier surface; hidden for the Consumer Champion FE flow since they
             // don't act on it, removed entirely for BMW, and switchable off per client in Client Management.
             ...((!isChampion && !isBmw && showSection('lead_detail.next_best_action'))
-              ? { nba: <NextBestActionCard action={nba} onLoad={loadNba} loading={nbaLoading} leadId={id} title={sections.labelFor('lead_detail.next_best_action')} /> }
+              ? { nba: <NextBestActionCard action={nba} onLoad={loadNba} loading={nbaLoading} leadId={id} title={sections.labelFor('lead_detail.next_best_action', 'Next Best Action')} /> }
               : {}),
           }} />
         </aside>

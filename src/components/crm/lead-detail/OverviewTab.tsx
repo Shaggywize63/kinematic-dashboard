@@ -32,7 +32,12 @@ export default function OverviewTab({
    * Per-client section switches (Client Management → Pages & Sections). Already settled by the page: it only
    * answers true once the settings are back, so a card the admin switched off never flashes up first.
    */
-  sections: { show: (key: string) => boolean; labelFor: (key: string, fallback?: string) => string };
+  sections: {
+    show: (key: string) => boolean;
+    labelFor: (key: string, fallback?: string) => string;
+    /** Only an admin's explicit override — for cards that already derive their own title. */
+    labelOverride: (key: string) => string | undefined;
+  };
   // Field-override helper scoped to the `contact` entity (contacts are a
   // separate built-in-field namespace from the lead), for the captured
   // contact-persons card.
@@ -198,13 +203,13 @@ export default function OverviewTab({
           surfaced on the detail page for any lead type, since the header only
           shows the requirement abbreviated. Renders nothing without one. */}
       {sections.show('lead_detail.products') && (
-        <LeadRequirementCard leadId={lead.id} requirement={lead.requirement} fields={fields} title={sections.labelFor('lead_detail.products')} />
+        <LeadRequirementCard leadId={lead.id} requirement={lead.requirement} fields={fields} title={sections.labelOverride('lead_detail.products')} />
       )}
 
       {/* Contact-persons + requirements captured on this lead — the revisit
           view, so opening an already-visited lead shows who was logged on it. */}
       {sections.show('lead_detail.contacts') && (
-        <LeadContactsCard contacts={contacts} fields={contactFields} canEdit={canEditContacts} title={sections.labelFor('lead_detail.contacts')} />
+        <LeadContactsCard contacts={contacts} fields={contactFields} canEdit={canEditContacts} title={sections.labelOverride('lead_detail.contacts')} />
       )}
 
       {/* Comprehensive categorised detail panel — every lead field grouped by Contact / Company / Personal /
