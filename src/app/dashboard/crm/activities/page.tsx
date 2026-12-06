@@ -524,12 +524,14 @@ function ActivitiesPageInner() {
   //     the list — whose first button in every row is "Mark Complete" — rode that
   //     jump up under the pointer. The summary ignores both tile filters (view and
   //     status), so its total is the stable measure of "this scope has anything".
-  //  2. Tiles were content-width (`minWidth: 110`), and selecting one swaps its
-  //     sub-label to a longer string, so the tile grew to 125px and every tile to
-  //     its right shifted 15px. Clicking two filters in a row meant clicking the
-  //     wrong one. A fixed width holds every tile still, whatever it says.
+  //  2. Tiles were content-width (`minWidth: 110`) in a flex-wrap row, and
+  //     selecting one swaps its sub-label to a longer string, so the tile grew
+  //     wide enough to overlap or shift the tile beside it. Clicking two
+  //     filters in a row meant clicking the wrong one. Each row is now a CSS
+  //     grid (`repeat(auto-fit, minmax(130px, 1fr))`), so column widths come
+  //     from the row's own width, not any one tile's content, and nothing
+  //     shifts when a tile's text changes.
   const tileScopeTotal = summary ? summary.total : (pagination?.total ?? 0);
-  const TILE: React.CSSProperties = { width: 140, flexShrink: 0 };
 
   return (
     <div>
@@ -541,72 +543,83 @@ function ActivitiesPageInner() {
           completed_at). Active tile is highlighted; clicking it again
           (or "Total") clears the view filter back to all activities. */}
       {isAdmin && tileScopeTotal > 0 && pagination && (
-        <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-          {([
-            // Row 1: TOTAL + attention buckets (rows that need a date
-            // or that already missed a date). "Completed" lives only
-            // on the status-axis row below — it was duplicated here
-            // before and confused reps.
-            //   overdue  = past-due + uncompleted
-            //   upcoming = future-due + uncompleted
-            //   undated  = no due_at AND no completed_at
-            { key: 'all',       label: 'Total',     value: summary?.total     ?? pagination.total, color: 'var(--primary)', icon: CheckSquare },
-            { key: 'overdue',   label: 'Overdue',   value: summary?.overdue   ?? overdue.length,   color: '#ef4444',        icon: AlertTriangle },
-            { key: 'upcoming',  label: 'Upcoming',  value: summary?.upcoming  ?? upcoming.length,  color: '#f59e0b',        icon: CalendarClock },
-            { key: 'undated',   label: 'No Date',   value: summary?.undated   ?? 0,                color: '#8b5cf6',        icon: CalendarOff },
-          ] as Array<{ key: ActivityView; label: string; value: number; color: string; icon: LucideIcon }>).map(({ key, label, value, color, icon }) => {
-            const active = view === key;
-            // Every tile is now a server-wide head count under the
-            // current filters, so the sub-label is the same for all.
-            const sub = active ? 'filtering by this' : 'all matching filter';
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setView(key)}
-                aria-pressed={active}
-                title={key === 'all' ? 'Show all activities' : `Filter list to ${label.toLowerCase()} activities`}
-                className="km-clickable"
-                style={{
-                  background: active ? color : 'var(--s2)',
-                  border: `2px solid ${active ? color : 'var(--border)'}`,
-                  borderRadius: 10, padding: '8px 16px', ...TILE, textAlign: 'center',
-                  cursor: 'pointer', color: 'inherit',
-                  boxShadow: active ? `0 4px 14px ${color}40` : 'none',
-                }}
-              >
-                <div style={{ fontSize: 20, fontWeight: 800, color: active ? '#fff' : color }}>
-                  {value.toLocaleString()}
-                </div>
-                <div style={{ fontSize: 11, color: active ? '#fff' : 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                  <InlineIcon icon={icon} size={12} />
-                  {label}
-                </div>
-                <div style={{ fontSize: 9, color: active ? 'rgba(255,255,255,0.85)' : 'var(--text-dim)', marginTop: 2 }}>
-                  {sub}
-                </div>
-              </button>
-            );
-          })}
-          {/* One way out of BOTH tile rows. A status filter is set from the row below,
-              which has no clear of its own, so a status with no matches used to leave
-              an empty list and nothing obvious to click. */}
-          {(view !== 'all' || !!statusFilter) && (
+        <div style={{ background: 'var(--s1)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <span style={{ fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>
+              By due date
+            </span>
+            {/* One way out of BOTH tile rows — a status filter has no
+                clear of its own, so a status with no matches used to leave
+                an empty list and nothing obvious to click. Always rendered
+                (visibility, not presence) so the header's height never
+                changes and the tile grid below it never shifts vertically
+                — the exact bug this row's gating fix exists to prevent. */}
             <button
               type="button"
               onClick={() => { setView('all'); setStatusFilter(''); }}
               style={{
                 background: 'transparent', border: '1px dashed var(--border)',
-                color: 'var(--text-dim)', padding: '6px 12px',
+                color: 'var(--text-dim)', padding: '4px 10px',
                 borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-                alignSelf: 'center',
                 display: 'inline-flex', alignItems: 'center', gap: 4,
+                visibility: (view !== 'all' || !!statusFilter) ? 'visible' : 'hidden',
               }}
+              tabIndex={(view !== 'all' || !!statusFilter) ? 0 : -1}
+              aria-hidden={!(view !== 'all' || !!statusFilter)}
               title="Clear the tile filter — show all activities again"
             >
               <InlineIcon icon={X} size={12} />Clear filter
             </button>
-          )}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
+            {([
+              // Row 1: TOTAL + attention buckets (rows that need a date
+              // or that already missed a date). "Completed" lives only
+              // on the status-axis row below — it was duplicated here
+              // before and confused reps.
+              //   overdue  = past-due + uncompleted
+              //   upcoming = future-due + uncompleted
+              //   undated  = no due_at AND no completed_at
+              { key: 'all',       label: 'Total',     value: summary?.total     ?? pagination.total, color: 'var(--primary)', icon: CheckSquare },
+              { key: 'overdue',   label: 'Overdue',   value: summary?.overdue   ?? overdue.length,   color: '#ef4444',        icon: AlertTriangle },
+              { key: 'upcoming',  label: 'Upcoming',  value: summary?.upcoming  ?? upcoming.length,  color: '#f59e0b',        icon: CalendarClock },
+              { key: 'undated',   label: 'No Date',   value: summary?.undated   ?? 0,                color: '#8b5cf6',        icon: CalendarOff },
+            ] as Array<{ key: ActivityView; label: string; value: number; color: string; icon: LucideIcon }>).map(({ key, label, value, color, icon }) => {
+              const active = view === key;
+              // Every tile is now a server-wide head count under the
+              // current filters, so the sub-label is the same for all.
+              const sub = active ? 'filtering by this' : 'all matching filter';
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setView(key)}
+                  aria-pressed={active}
+                  title={key === 'all' ? 'Show all activities' : `Filter list to ${label.toLowerCase()} activities`}
+                  className="km-clickable"
+                  style={{
+                    width: '100%', boxSizing: 'border-box', minHeight: 76,
+                    background: active ? color : 'var(--s2)',
+                    border: `2px solid ${active ? color : 'var(--border)'}`,
+                    borderRadius: 10, padding: '8px 12px', textAlign: 'center',
+                    cursor: 'pointer', color: 'inherit', overflow: 'hidden',
+                    boxShadow: active ? `0 4px 14px ${color}40` : 'none',
+                  }}
+                >
+                  <div style={{ fontSize: 20, fontWeight: 800, color: active ? '#fff' : color }}>
+                    {value.toLocaleString()}
+                  </div>
+                  <div style={{ fontSize: 11, color: active ? '#fff' : 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                    <InlineIcon icon={icon} size={12} />
+                    {label}
+                  </div>
+                  <div style={{ fontSize: 9, color: active ? 'rgba(255,255,255,0.85)' : 'var(--text-dim)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {sub}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -615,49 +628,55 @@ function ActivitiesPageInner() {
           tallies exactly to Total. Each tile is also a one-click
           status filter (sets ?status=<x>). */}
       {isAdmin && summary && tileScopeTotal > 0 && (
-        <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-          {([
-            // `unset` is a synthetic value handled server-side: the
-            // list route translates ?status=unset into "status IS NULL
-            // OR status NOT IN (canonical set)". So clicking the tile
-            // surfaces rows whose status was never set / has a legacy
-            // value — reps can then edit them.
-            { key: 'open',        label: 'Pending',   value: summary.by_status.open,        color: '#6366f1', icon: Clock },
-            { key: 'in_progress', label: 'Ongoing',   value: summary.by_status.in_progress, color: '#f59e0b', icon: PlayCircle },
-            { key: 'completed',   label: 'Completed', value: summary.by_status.completed,   color: '#10b981', icon: CheckCircle2 },
-            { key: 'cancelled',   label: 'Cancelled', value: summary.by_status.cancelled,   color: '#9ca3af', icon: XCircle },
-            { key: 'unset',       label: 'Unset',     value: summary.by_status.unset,       color: '#ef4444', icon: CircleDashed },
-          ] as Array<{ key: string; label: string; value: number; color: string; icon: LucideIcon }>).map(({ key, label, value, color, icon }) => {
-            const active = statusFilter === key;
-            return (
-              <button
-                key={`status-${key}`}
-                type="button"
-                onClick={() => setStatusFilter(active ? '' : key)}
-                aria-pressed={active}
-                title={`Filter list to ${label.toLowerCase()} activities`}
-                className="km-clickable"
-                style={{
-                  background: active ? color : 'var(--s2)',
-                  border: `2px solid ${active ? color : 'var(--border)'}`,
-                  borderRadius: 10, padding: '8px 16px', ...TILE, textAlign: 'center',
-                  cursor: 'pointer', color: 'inherit',
-                  boxShadow: active ? `0 4px 14px ${color}40` : 'none',
-                }}
-              >
-                <div style={{ fontSize: 20, fontWeight: 800, color: active ? '#fff' : color }}>
-                  {value.toLocaleString()}
-                </div>
-                <div style={{ fontSize: 11, color: active ? '#fff' : 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                  <InlineIcon icon={icon} size={12} />
-                  {label}
-                </div>
-                <div style={{ fontSize: 9, color: active ? 'rgba(255,255,255,0.85)' : 'var(--text-dim)', marginTop: 2 }}>
-                  status · {active ? 'filtering by this' : 'tap to filter'}
-                </div>
-              </button>
-            );
-          })}
+        <div style={{ background: 'var(--s1)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
+          <div style={{ fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5, marginBottom: 10 }}>
+            By status
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
+            {([
+              // `unset` is a synthetic value handled server-side: the
+              // list route translates ?status=unset into "status IS NULL
+              // OR status NOT IN (canonical set)". So clicking the tile
+              // surfaces rows whose status was never set / has a legacy
+              // value — reps can then edit them.
+              { key: 'open',        label: 'Pending',   value: summary.by_status.open,        color: '#6366f1', icon: Clock },
+              { key: 'in_progress', label: 'Ongoing',   value: summary.by_status.in_progress, color: '#f59e0b', icon: PlayCircle },
+              { key: 'completed',   label: 'Completed', value: summary.by_status.completed,   color: '#10b981', icon: CheckCircle2 },
+              { key: 'cancelled',   label: 'Cancelled', value: summary.by_status.cancelled,   color: '#9ca3af', icon: XCircle },
+              { key: 'unset',       label: 'Unset',     value: summary.by_status.unset,       color: '#ef4444', icon: CircleDashed },
+            ] as Array<{ key: string; label: string; value: number; color: string; icon: LucideIcon }>).map(({ key, label, value, color, icon }) => {
+              const active = statusFilter === key;
+              return (
+                <button
+                  key={`status-${key}`}
+                  type="button"
+                  onClick={() => setStatusFilter(active ? '' : key)}
+                  aria-pressed={active}
+                  title={`Filter list to ${label.toLowerCase()} activities`}
+                  className="km-clickable"
+                  style={{
+                    width: '100%', boxSizing: 'border-box', minHeight: 76,
+                    background: active ? color : 'var(--s2)',
+                    border: `2px solid ${active ? color : 'var(--border)'}`,
+                    borderRadius: 10, padding: '8px 12px', textAlign: 'center',
+                    cursor: 'pointer', color: 'inherit', overflow: 'hidden',
+                    boxShadow: active ? `0 4px 14px ${color}40` : 'none',
+                  }}
+                >
+                  <div style={{ fontSize: 20, fontWeight: 800, color: active ? '#fff' : color }}>
+                    {value.toLocaleString()}
+                  </div>
+                  <div style={{ fontSize: 11, color: active ? '#fff' : 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                    <InlineIcon icon={icon} size={12} />
+                    {label}
+                  </div>
+                  <div style={{ fontSize: 9, color: active ? 'rgba(255,255,255,0.85)' : 'var(--text-dim)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    status · {active ? 'filtering by this' : 'tap to filter'}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
