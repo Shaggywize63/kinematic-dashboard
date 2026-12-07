@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { corsHeaders } from '@/lib/cors';
 
 // Proxy analytics requests to the Supabase edge function which has all env vars configured.
-// The Next.js deployment doesn't need SUPABASE_SERVICE_ROLE_KEY this way.
+// The Next.js deployment doesn't need DATA_API_SERVICE_ROLE_KEY this way.
 const MAIN_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
 export async function OPTIONS(req: NextRequest) {

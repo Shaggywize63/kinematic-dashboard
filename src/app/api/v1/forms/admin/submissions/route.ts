@@ -10,8 +10,8 @@ import { corsHeaders } from '@/lib/cors';
 // several module-level helpers here; the Kinematic project has no form data
 // yet, so default-project behaviour is correct for now.
 const EDGE_BASE = (process.env.NEXT_PUBLIC_API_URL || 'https://api.kinematicapp.com').replace(/\/$/, '');
-const SUPA_REST = `${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '')}/rest/v1`;
-const ANON_KEY  = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+const SUPA_REST = `${(process.env.NEXT_PUBLIC_DATA_API_URL || '').replace(/\/$/, '')}/rest/v1`;
+const ANON_KEY  = process.env.NEXT_PUBLIC_DATA_API_ANON_KEY || '';
 
 // Never cache — data changes frequently and date filters must always be fresh.
 export const dynamic = 'force-dynamic';

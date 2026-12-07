@@ -21,6 +21,7 @@ import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
 import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../../components/ui';
+import ProductivityIntegrationsSection from '../../../../../components/crm/integrations/ProductivityIntegrations';
 
 // ── Provider catalogue ─────────────────────────────────────────────────────────
 const PROVIDERS: Array<{
@@ -173,7 +174,7 @@ function genVerifyToken(): string {
 
 // ── Page ────────────────────────────────────────────────────────────────────────
 export default function IntegrationsPage() {
-  usePageTitle('Lead-Source Integrations', 'Connect your website forms, ad platforms, and other CRMs so leads land in Kinematic automatically. Cross-channel duplicates merge by phone or email.');
+  usePageTitle('Integrations', 'Connect lead sources (forms, ad platforms, other CRMs) and productivity apps (calendar sync) so leads and activities flow in automatically. Cross-channel lead duplicates merge by phone or email.');
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [loaded, setLoaded]     = useState(false);
   const [pickingProvider, setPickingProvider] = useState(false);
@@ -255,6 +256,8 @@ export default function IntegrationsPage() {
           <InlineIcon icon={Plus} />Add integration
         </button>
       </CrmToolbarRight>
+
+      <ProductivityIntegrationsSection />
 
       {/* ── Active integrations ── */}
       {!loaded ? (

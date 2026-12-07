@@ -302,8 +302,8 @@ function AttendanceContent() {
     try {
       const ext = file.name.split('.').pop() || 'jpg';
       const path = `selfies/${Date.now()}_${which}.${ext}`;
-      const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-      const ANON_KEY    = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+      const SUPABASE_URL = process.env.NEXT_PUBLIC_DATA_API_URL!;
+      const ANON_KEY    = process.env.NEXT_PUBLIC_DATA_API_ANON_KEY!;
 
       const uploadRes = await fetch(`${SUPABASE_URL}/storage/v1/object/kinematic-selfies/${path}`, {
         method: 'POST',
