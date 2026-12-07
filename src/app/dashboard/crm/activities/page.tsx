@@ -20,6 +20,7 @@ import UserSearchSelect, { type UserOption } from '../../../../components/crm/sh
 import { ActivityTypeIcon, activityTypeEmoji } from '../../../../components/crm/shared/ActivityTypeIcon';
 import GoogleCalendarBanner from '../../../../components/crm/GoogleCalendarBanner';
 import ViewCustomizer, { LayoutModeToggle } from '../../../../components/crm/shared/ViewCustomizer';
+import ActivityKanban, { activityStatus } from '../../../../components/crm/ActivityKanban';
 import { useViewPrefs } from '../../../../lib/crmViewPrefs';
 import { useCityScope } from '../../../../context/CityScopeContext';
 import { useCrmDateRange } from '../../../../stores/crmDateRangeStore';
@@ -159,6 +160,16 @@ function ActivitiesPageInner() {
   const cardView = useViewPrefs('activities');
   const cardHidden = useMemo(() => new Set(cardView.prefs.hidden), [cardView.prefs.hidden]);
   const cardsMode = cardView.prefs.mode === 'cards';
+  // Third view: the status board. Only meaningful in the 'list' layout —
+  // the calendar is its own month grid and wins when selected.
+  const kanbanMode = cardView.prefs.mode === 'kanban' && layout !== 'calendar';
+  // The board is NOT the current page of rows: a board showing 50 of 400
+  // activities would read as the whole pipeline while hiding most of it.
+  // So it fetches its own larger set (same filters, no paging) and drops a
+  // single-status filter, which would otherwise leave every other column
+  // empty. Same approach as the leads board.
+  const [kanbanActivities, setKanbanActivities] = useState<Activity[]>([]);
+  const [kanbanLoading, setKanbanLoading] = useState(false);
 
   // CSV download — hits the backend export endpoint with the current
   // filters and streams the file to the browser via a blob URL. Mirrors
@@ -223,6 +234,44 @@ function ActivitiesPageInner() {
     }
   };
 
+  // Every server-side filter the list and the board share, minus paging and
+  // sort. Extracted so the board cannot quietly fall out of step with the
+  // list's scope (city, date range, owner, lead/account, KPI tile).
+  const baseParams = useMemo(() => {
+    const p: Record<string, string | number> = {};
+    if (type) p.type = type;
+    if (statusFilter) p.status = statusFilter;
+    if (showAssigneeFilter && feFilter) p.owner_id = feFilter;
+    // Search by lead — backend's crud.list applies any non-reserved key
+    // as .eq(), so `lead_id` filters crm_activities.lead_id directly.
+    if (leadFilterId) p.lead_id = leadFilterId;
+    if (spark && accountFilterId) p.account_id = accountFilterId;
+    if (selectedCity) p.city = selectedCity;
+    if (dateRange.from) p.from = dateRange.from;
+    if (dateRange.to) p.to = dateRange.to;
+    // KPI-tile filter — only send when not 'all'. Backend ignores
+    // unknown values; sending 'all' as a no-op keeps the URL clean.
+    if (view !== 'all') p.view = view;
+    return p;
+  }, [type, statusFilter, showAssigneeFilter, feFilter, leadFilterId, spark, accountFilterId, selectedCity, dateRange.from, dateRange.to, view]);
+
+  // `status` is dropped: with it, picking "Pending" would leave the other
+  // three columns empty and read as "nothing in progress". The date-based
+  // tile filters (Overdue / Upcoming) are kept — "the overdue ones, by
+  // status" is a view worth having.
+  const reloadKanban = async () => {
+    setKanbanLoading(true);
+    try {
+      const { status: _status, ...rest } = baseParams;
+      const r = await crmActivities.list({ ...rest, limit: 500 });
+      setKanbanActivities(r.data || []);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to load activities');
+    } finally {
+      setKanbanLoading(false);
+    }
+  };
+
   const reload = async () => {
     setLoading(true);
     try {
@@ -231,20 +280,7 @@ function ActivitiesPageInner() {
       // not a page of the org-wide set. Status maps to the backend's
       // `status` column directly; the legacy "open from completed_at"
       // fallback still runs in the row renderer.
-      const params: Record<string, string | number> = { page, limit: pageSize };
-      if (type) params.type = type;
-      if (statusFilter) params.status = statusFilter;
-      if (showAssigneeFilter && feFilter) params.owner_id = feFilter;
-      // Search by lead — backend's crud.list applies any non-reserved key
-      // as .eq(), so `lead_id` filters crm_activities.lead_id directly.
-      if (leadFilterId) params.lead_id = leadFilterId;
-      if (spark && accountFilterId) params.account_id = accountFilterId;
-      if (selectedCity) params.city = selectedCity;
-      if (dateRange.from) params.from = dateRange.from;
-      if (dateRange.to) params.to = dateRange.to;
-      // KPI-tile filter — only send when not 'all'. Backend ignores
-      // unknown values; sending 'all' as a no-op keeps the URL clean.
-      if (view !== 'all') params.view = view;
+      const params: Record<string, string | number> = { page, limit: pageSize, ...baseParams };
       // Sort — backend's crud.list passes `sort` + `order` straight into
       // supabase .order(). due_at/created_at/updated_at are all valid
       // columns on crm_activities.
@@ -293,6 +329,14 @@ function ActivitiesPageInner() {
     } catch (e: any) { toast.error(e.message || 'Failed'); } finally { setLoading(false); }
   };
 
+  // Anything that mutates an activity has to refresh whichever views are
+  // on screen. The board reads its own fetch, so reloading only the list
+  // would leave a moved / deleted / edited card stale behind it.
+  const refreshAll = () => {
+    reload();
+    if (kanbanMode) reloadKanban();
+  };
+
   // With the assignee filter gone for this viewer, a value left in it must not keep narrowing the list.
   useEffect(() => {
     if (!spark && ownerAccess.ready && !ownerAccess.canAssign) setFeFilter('');
@@ -320,6 +364,13 @@ function ActivitiesPageInner() {
   useEffect(() => { reload(); /* eslint-disable-next-line */ }, [
     type, statusFilter, feFilter, leadFilterId, accountFilterId, view, page, pageSize, isAdmin, sort, selectedCity, dateRange.from, dateRange.to,
   ]);
+
+  // The board's own fetch: on entering kanban mode and on every filter
+  // change while in it. Not fetched at all in the other views.
+  useEffect(() => {
+    if (kanbanMode) reloadKanban();
+    /* eslint-disable-next-line */
+  }, [kanbanMode, baseParams]);
 
   // Reset to page 1 whenever any server-side filter changes — otherwise
   // a stricter filter while on page 5 would land on an empty page.
@@ -376,8 +427,13 @@ function ActivitiesPageInner() {
     return () => { cancelled = true; clearTimeout(t); };
   }, [leadQuery, leadPickerOpen]);
 
-  const updateStatus = async (a: Activity, status: string) => {
-    if (spark && status === 'completed') { setCompleting(a); return; }
+  // Returns whether the status actually changed. The row actions ignore the
+  // result; the kanban needs it, because a card that was dropped on
+  // "Completed" must spring back when the Spark Outcome dialog opens
+  // instead (nothing is written until that dialog is submitted) or the
+  // request fails.
+  const updateStatus = async (a: Activity, status: string): Promise<boolean> => {
+    if (spark && status === 'completed') { setCompleting(a); return false; }
     setBusyId(a.id);
     try {
       const payload: Record<string, unknown> = { status };
@@ -388,9 +444,11 @@ function ActivitiesPageInner() {
       }
       await crmActivities.update(a.id, payload as any);
       toast.success(`Marked ${status.replace('_', ' ')}`);
-      reload();
+      refreshAll();
+      return true;
     } catch (e: any) {
       toast.error(e.message || 'Update failed');
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -412,7 +470,7 @@ function ActivitiesPageInner() {
     try {
       await crmActivities.remove(a.id);
       toast.success('Activity deleted');
-      reload();
+      refreshAll();
     } catch (e: any) {
       toast.error(e.message || 'Delete failed');
     } finally {
@@ -707,7 +765,7 @@ function ActivitiesPageInner() {
               </button>
             ))}
           </div>
-          <LayoutModeToggle mode={cardView.prefs.mode} onSetMode={cardView.setMode} />
+          <LayoutModeToggle mode={cardView.prefs.mode} onSetMode={cardView.setMode} modes={['table', 'cards', 'kanban']} />
           <ViewCustomizer
             entityLabel="Activities"
             columns={ACTIVITY_CARD_FIELDS as unknown as { key: string; label: string; locked?: boolean }[]}
@@ -737,13 +795,23 @@ function ActivitiesPageInner() {
         <>
           {/* Google Calendar connect / status strip — only surfaced in
               the calendar layout where it's directly relevant. */}
-          <GoogleCalendarBanner onSynced={reload} />
+          <GoogleCalendarBanner onSynced={refreshAll} />
           <ActivityCalendar
             month={calendarMonth}
             onMonthChange={setCalendarMonth}
             activities={filtered}
           />
         </>
+      ) : kanbanMode ? (
+        /* The board renders its four columns even when empty — the drop
+           placeholders are what tell a new user the view exists at all,
+           where the list's "no activities" copy would hide it. */
+        <ActivityKanban
+          activities={kanbanActivities}
+          loading={kanbanLoading}
+          onMove={updateStatus}
+          labelFor={activityTypes.labelFor}
+        />
       ) : filtered.length === 0 ? (
         <div style={{ color: 'var(--text-dim)', fontSize: 13, padding: 20, textAlign: 'center' }}>
           <IconTile icon={CheckSquare} size={40} iconSize={20} style={{ display: 'flex', margin: '0 auto 8px' }} />
@@ -769,7 +837,7 @@ function ActivitiesPageInner() {
               (a.deal_id    && (a as any).deal_name)    ||
               (a.account_id && (a as any).account_name) ||
               null;
-            const status = ((a as any).status as string) || (a.completed_at ? 'completed' : 'open');
+            const status = activityStatus(a);
             const statusColor =
               status === 'completed' || status === 'done' ? '#10b981'
               : status === 'in_progress' ? '#f59e0b'
@@ -930,25 +998,29 @@ function ActivitiesPageInner() {
           })}
         </div>
       )}
-      <PaginationBar
-        pagination={pagination}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onPageSizeChange={setPageSize}
-        loading={loading}
-      />
+      {/* The board deliberately ignores paging (it fetches its own set), so a
+          page picker under it would control nothing the user can see. */}
+      {!kanbanMode && (
+        <PaginationBar
+          pagination={pagination}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          loading={loading}
+        />
+      )}
       {completing && (
         <CompleteActivityDialog
           activity={completing}
           onClose={() => setCompleting(null)}
-          onDone={() => { setCompleting(null); toast.success('Marked completed'); reload(); }}
+          onDone={() => { setCompleting(null); toast.success('Marked completed'); refreshAll(); }}
         />
       )}
       {editing && (
         <EditActivityModal
           activity={editing}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); reload(); }}
+          onSaved={() => { setEditing(null); refreshAll(); }}
         />
       )}
     </div>
