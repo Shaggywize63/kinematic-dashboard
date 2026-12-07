@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowRightLeft, CalendarDays, ChevronDown, Link2, Megaphone, MoreHorizontal, Pencil, Phone, RotateCcw, Search, Tag, Trash2, User, UserPlus, XCircle } from 'lucide-react';
+import { ArrowRightLeft, CalendarDays, ChevronDown, Link2, Megaphone, MoreHorizontal, Pencil, Phone, RotateCcw, Search, Sparkles, Tag, Trash2, User, UserPlus, XCircle } from 'lucide-react';
+import { crmAi } from '../../../lib/crmApi';
+import type { LeadRoutingCandidate } from '../../../types/crm';
 import { formatINRCompact } from '../../../lib/formatCurrency';
 import { isStructuredLead, leadPersonName, leadPersonTitle } from '../../../lib/leadHeader';
 import type { FieldHelpers } from '../../../lib/crmFieldOverrides';
@@ -62,6 +64,62 @@ export interface LeadHeroProps {
 }
 
 const actionBtn = (variant: 'secondary' | 'primary' = 'secondary'): React.CSSProperties => ({ ...buttonStyle(variant, 'md'), textDecoration: 'none' });
+
+/** Unassigned lead only: asks the AI routing engine (same scorer the "ai" assignment-rule
+ *  mode uses) to rank the assignable users, and offers the top pick with its one-line reason.
+ *  Reuses the parent's existing users/onLoadUsers/onAssign plumbing — no new data path. */
+function SuggestedOwner(p: {
+  leadId: string;
+  users: UserOption[];
+  usersLoading: boolean;
+  onLoadUsers: () => void;
+  onAssign: (id: string, name: string) => void;
+}) {
+  const [top, setTop] = useState<LeadRoutingCandidate | null>(null);
+  const [loading, setLoading] = useState(true);
+  const fetchedRef = useRef(false);
+
+  useEffect(() => { p.onLoadUsers(); }, [p.onLoadUsers]);
+
+  useEffect(() => {
+    if (fetchedRef.current || p.usersLoading) return;
+    fetchedRef.current = true;
+    if (p.users.length === 0) { setLoading(false); return; }
+    crmAi.leadRoutingPreview(p.leadId, p.users.map((u) => u.id))
+      .then((res) => setTop(res.data?.[0] ?? null))
+      .catch(() => setTop(null))
+      .finally(() => setLoading(false));
+  }, [p.usersLoading, p.users, p.leadId]);
+
+  if (loading) {
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: T.mute, fontSize: 13 }}>
+        <Sparkles size={13} strokeWidth={1.9} aria-hidden />Suggesting owner…
+      </span>
+    );
+  }
+  if (!top) return null;
+  const name = p.users.find((u) => u.id === top.user_id)?.name || 'Suggested rep';
+  return (
+    <span
+      data-testid="ai-owner-suggestion"
+      title={top.reason}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: T.mute, fontSize: 13 }}
+    >
+      <Sparkles size={13} strokeWidth={1.9} color={T.info} aria-hidden />
+      AI suggests <span style={{ color: T.text, fontWeight: 600 }}>{name}</span>
+      <button
+        type="button"
+        onClick={() => p.onAssign(top.user_id, name)}
+        className="km-btn"
+        data-variant="secondary"
+        style={{ padding: '2px 9px', fontSize: 12, height: 24, lineHeight: 1 }}
+      >
+        Assign
+      </button>
+    </span>
+  );
+}
 
 export default function LeadHero(p: LeadHeroProps) {
   const { lead, fields } = p;
@@ -162,6 +220,9 @@ export default function LeadHero(p: LeadHeroProps) {
                   <Avatar name={lead.owner_name || '?'} size={20} />
                   <span style={{ color: T.text }}>{`${fields.labelFor('owner_id', 'Owner')}: ${ownerName}`}</span>
                   {p.canAssign && <AssignMenu users={p.users} loading={p.usersLoading} onOpen={p.onLoadUsers} onPick={p.onAssign} />}
+                  {p.canAssign && !lead.owner_id && (
+                    <SuggestedOwner leadId={lead.id} users={p.users} usersLoading={p.usersLoading} onLoadUsers={p.onLoadUsers} onAssign={p.onAssign} />
+                  )}
                 </span>
               ) : p.ownerAdmin && p.canAssign ? (
                 <span
@@ -172,6 +233,9 @@ export default function LeadHero(p: LeadHeroProps) {
                   <Avatar name={lead.owner_name || '?'} size={20} />
                   <span style={{ color: T.text }}>{`Owner: ${ownerName}`}</span>
                   <AssignMenu users={p.users} loading={p.usersLoading} onOpen={p.onLoadUsers} onPick={p.onAssign} label="Change owner" />
+                  {!lead.owner_id && (
+                    <SuggestedOwner leadId={lead.id} users={p.users} usersLoading={p.usersLoading} onLoadUsers={p.onLoadUsers} onAssign={p.onAssign} />
+                  )}
                 </span>
               ) : null}
               {value && (

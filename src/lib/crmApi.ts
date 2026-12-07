@@ -16,6 +16,7 @@ import type {
   SimilarAccountsResult, AccountMergeBody, AccountMergeResult, LeadRefBackfillBody, LeadRefBackfillResult,
   TargetKind, TargetType, TargetProgress, TargetEntry, TargetEntryInput, TargetEntryQuery, RupeeLeaderboard, SalespersonDetail,
   AfterSalesTelecaller, AfterSalesConfig, AfterSalesRecordInput, AfterSalesImportResult, AfterSalesRecordRow,
+  LeadRoutingCandidate,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1361,6 +1362,11 @@ export const crmAi = {
   // (/:dealId) and the lead route (/lead/:leadId) don't collide.
   nextBestActionLead: (leadId: string) =>
     api.post<Wrapped<NextBestAction>>(`${BASE}/ai/next-best-action/lead/${leadId}`, {}),
+  // Ranks `candidateIds` by historical conversion fit for this lead (see
+  // leadRouting.service.ts) — used by the assignment-rules "AI-ranked" mode
+  // preview and the lead-detail explain panel.
+  leadRoutingPreview: (leadId: string, candidateIds: string[]) =>
+    api.post<Wrapped<LeadRoutingCandidate[]>>(`${BASE}/ai/lead-routing/preview/${leadId}`, { candidate_ids: candidateIds }),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

@@ -398,7 +398,15 @@ export interface AssignmentRule {
   criteria?: Record<string, unknown> | null;
   assign_to_user_id?: string | null; assign_to_team_id?: string | null;
   round_robin_pool?: string[] | null; pipeline_id?: string | null;
+  // 'round_robin' (default) rotates round_robin_pool in turn; 'ai' ranks the
+  // same pool by historical conversion fit for the incoming lead instead.
+  assign_mode?: 'round_robin' | 'ai';
   created_at: string; updated_at?: string;
+}
+
+export interface LeadRoutingCandidate {
+  user_id: string; score: number; similar_won: number; similar_total: number;
+  overall_conversion_rate: number; avg_days_to_convert: number | null; reason: string;
 }
 
 export interface Territory {
