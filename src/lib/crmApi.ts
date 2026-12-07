@@ -21,6 +21,7 @@ import type {
   PrequalSession,
   LeadEnrichmentResult,
   DuplicateFlag,
+  PipelineAnomaly,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1405,6 +1406,21 @@ export const crmAi = {
   // which clears the needs-attention banner without touching the reading.
   acknowledgeSentimentEscalation: (leadId: string) =>
     api.post<Wrapped<{ success: true }>>(`${BASE}/ai/lead-sentiment/${leadId}/acknowledge`, {}),
+  // Module 7 (pipeline anomaly detection). Unlike every module above, these
+  // aren't scoped to one lead — a periodic backend sweep (see
+  // pipelineAnomaly.service.ts) keeps this org-wide feed fresh on its own;
+  // listPipelineAnomalies just reads it. checkPipelineAnomaliesNow forces an
+  // immediate re-sweep (scoped to the caller's own org) rather than waiting
+  // for the next tick. acknowledgePipelineAnomaly is a manager's "seen it,
+  // handling it" — it does not clear the underlying condition, so a sweep
+  // that still finds the same problem opens a fresh row rather than
+  // reopening the acknowledged one.
+  listPipelineAnomalies: () =>
+    api.get<Wrapped<PipelineAnomaly[]>>(`${BASE}/ai/pipeline-anomalies`),
+  checkPipelineAnomaliesNow: () =>
+    api.post<Wrapped<{ checked: number; opened: number; refreshed: number; anomalies: PipelineAnomaly[] }>>(`${BASE}/ai/pipeline-anomalies/check-now`, {}),
+  acknowledgePipelineAnomaly: (id: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/pipeline-anomalies/${id}/acknowledge`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

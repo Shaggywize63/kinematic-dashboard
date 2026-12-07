@@ -508,6 +508,28 @@ export interface DuplicateFlag {
   checked_at: string;
 }
 
+/** Module 7 (pipeline anomaly detection). Unlike every other AI-module type
+ *  above, this isn't a per-lead field — it's a pipeline-wide finding from a
+ *  periodic sweep (see pipelineAnomaly.service.ts). `scope` carries the
+ *  kind-specific detail: empty for lead_volume_drop/win_rate_drop (org-wide),
+ *  `{stage_id, stage_name}` for stage_bottleneck. */
+export interface PipelineAnomaly {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  kind: 'lead_volume_drop' | 'win_rate_drop' | 'stage_bottleneck';
+  severity: 'low' | 'medium' | 'high';
+  metric_value: number | null;
+  baseline_value: number | null;
+  scope: { stage_id?: string; stage_name?: string };
+  reason: string;
+  window_start: string | null;
+  window_end: string | null;
+  detected_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+}
+
 export interface Territory {
   id: string; org_id: string; name: string; description?: string | null;
   parent_id?: string | null; manager_id?: string | null; created_at: string;
