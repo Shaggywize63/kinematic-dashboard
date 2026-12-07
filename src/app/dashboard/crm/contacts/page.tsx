@@ -42,12 +42,24 @@ export default function ContactsListPage() {
   const reload = async () => {
     setLoading(true);
     try {
-      const params: Record<string, string> = {};
-      if (range.from) params.from = range.from;
-      if (range.to) params.to = range.to;
-      if (sort.key) { params.sort = sort.key; params.order = sort.order; }
-      const r = await crmContacts.list(params);
-      setContacts(r.data || []);
+      const base: Record<string, string> = {};
+      if (range.from) base.from = range.from;
+      if (range.to) base.to = range.to;
+      if (sort.key) { base.sort = sort.key; base.order = sort.order; }
+      // The contacts endpoint pages at 50 by default (max 200) and returns a bare
+      // array with no total, so a single unpaged call silently capped the list at
+      // the first 50 — the rest were never fetched, and the client-side search /
+      // pagination below only ever saw those. Pull every page (200 at a time)
+      // until a short page marks the end, then work over the full set.
+      const PAGE = 200;
+      const all: Contact[] = [];
+      for (let page = 1; page <= 100; page++) { // hard stop at 20k contacts
+        const r = await crmContacts.list({ ...base, limit: PAGE, page });
+        const batch = (r.data || []) as Contact[];
+        all.push(...batch);
+        if (batch.length < PAGE) break;
+      }
+      setContacts(all);
     }
     catch (e: any) { toast.error(e.message || 'Failed to load'); } finally { setLoading(false); }
   };
