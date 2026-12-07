@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowRightLeft, CalendarDays, ChevronDown, Link2, Megaphone, MoreHorizontal, Pencil, Phone, RotateCcw, Search, Sparkles, Tag, Trash2, User, UserPlus, XCircle } from 'lucide-react';
+import { ArrowRightLeft, CalendarDays, ChevronDown, Link2, Megaphone, MoreHorizontal, Pencil, Phone, RefreshCw, RotateCcw, Search, Sparkles, Tag, Trash2, User, UserPlus, XCircle } from 'lucide-react';
 import { crmAi } from '../../../lib/crmApi';
 import type { LeadRoutingCandidate } from '../../../types/crm';
 import { formatINRCompact } from '../../../lib/formatCurrency';
@@ -116,6 +116,53 @@ function SuggestedOwner(p: {
         style={{ padding: '2px 9px', fontSize: 12, height: 24, lineHeight: 1 }}
       >
         Assign
+      </button>
+    </span>
+  );
+}
+
+/**
+ * Module 3 (cold-lead/ghosting prediction). Starts from the persisted
+ * `lead.ghost_risk_score`/`ghost_risk_reason` (kept fresh by a periodic
+ * backend sweep — see coldLeadRisk.service.ts), with a "recalculate now"
+ * action that calls the same scorer's on-demand preview route for an
+ * up-to-the-second number. The preview call is read-only (it doesn't
+ * persist), so the refreshed figure shown here is local-only until the next
+ * sweep tick writes it back to the lead.
+ */
+function GhostRiskChip({ leadId, score, reason, closed }: {
+  leadId: string; score?: number | null; reason?: string | null; closed: boolean;
+}) {
+  const [override, setOverride] = useState<{ score: number; reason: string } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const s = override?.score ?? score;
+  const r = override?.reason ?? reason;
+  if (closed || s == null) return null;
+  const tone = s >= 70 ? 'red' : s >= 40 ? 'warn' : 'ok';
+  const text = s >= 70 ? 'High' : s >= 40 ? 'Medium' : 'Low';
+  const recalc = async () => {
+    setLoading(true);
+    try {
+      const res = await crmAi.coldLeadRiskPreview(leadId);
+      if (res.data) setOverride({ score: res.data.score, reason: res.data.reason });
+    } catch {
+      // Keep showing the last known (persisted or previously-recalculated) score.
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <span data-field="ghost_risk" data-testid="ghost-risk-chip" title={r || undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+      <Badge tone={tone} dot>Ghost risk: {text} · {s}</Badge>
+      <button
+        type="button"
+        onClick={recalc}
+        disabled={loading}
+        title="Recalculate now"
+        aria-label="Recalculate ghost risk"
+        style={{ background: 'transparent', border: 'none', padding: 2, cursor: loading ? 'default' : 'pointer', color: T.mute, lineHeight: 0, display: 'inline-flex', opacity: loading ? 0.5 : 1 }}
+      >
+        <RefreshCw size={12} strokeWidth={1.9} />
       </button>
     </span>
   );
@@ -238,6 +285,7 @@ export default function LeadHero(p: LeadHeroProps) {
                   )}
                 </span>
               ) : null}
+              <GhostRiskChip leadId={lead.id} score={lead.ghost_risk_score} reason={lead.ghost_risk_reason} closed={closedAny} />
               {value && (
                 <span data-testid="lead-value-chip" style={chip} title="Total of the requirement's product lines">{value}</span>
               )}

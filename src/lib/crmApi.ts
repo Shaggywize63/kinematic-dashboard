@@ -17,6 +17,7 @@ import type {
   TargetKind, TargetType, TargetProgress, TargetEntry, TargetEntryInput, TargetEntryQuery, RupeeLeaderboard, SalespersonDetail,
   AfterSalesTelecaller, AfterSalesConfig, AfterSalesRecordInput, AfterSalesImportResult, AfterSalesRecordRow,
   LeadRoutingCandidate,
+  GhostRiskResult,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1367,6 +1368,11 @@ export const crmAi = {
   // preview and the lead-detail explain panel.
   leadRoutingPreview: (leadId: string, candidateIds: string[]) =>
     api.post<Wrapped<LeadRoutingCandidate[]>>(`${BASE}/ai/lead-routing/preview/${leadId}`, { candidate_ids: candidateIds }),
+  // On-demand re-score for one lead (see coldLeadRisk.service.ts) — the same
+  // scorer a periodic backend sweep uses to keep Lead.ghost_risk_score fresh.
+  // Read-only: does not persist, so it's safe to call just to refresh a chip.
+  coldLeadRiskPreview: (leadId: string) =>
+    api.get<Wrapped<GhostRiskResult | null>>(`${BASE}/ai/cold-lead-risk/preview/${leadId}`),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

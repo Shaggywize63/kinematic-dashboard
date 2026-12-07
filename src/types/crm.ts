@@ -80,6 +80,11 @@ export interface Lead extends B2CFields {
   owner_name?: string | null;
   score?: number | null;
   score_grade?: 'A' | 'B' | 'C' | 'D' | null;
+  /** Module 3 (cold-lead/ghosting prediction): 0-100, kept fresh by a periodic backend
+   *  sweep — see coldLeadRisk.service.ts. Only meaningful while the lead is open. */
+  ghost_risk_score?: number | null;
+  ghost_risk_reason?: string | null;
+  ghost_risk_updated_at?: string | null;
   territory_id?: string | null;
   industry?: string | null;
   converted_at?: string | null;
@@ -407,6 +412,13 @@ export interface AssignmentRule {
 export interface LeadRoutingCandidate {
   user_id: string; score: number; similar_won: number; similar_total: number;
   overall_conversion_rate: number; avg_days_to_convert: number | null; reason: string;
+}
+
+/** On-demand response from GET /api/v1/crm/ai/cold-lead-risk/preview/:leadId — same
+ *  scorer that the periodic sweep uses to keep Lead.ghost_risk_score fresh (Module 3). */
+export interface GhostRiskResult {
+  lead_id: string; score: number; days_idle: number;
+  similar_ghosted: number; similar_closed: number; reason: string;
 }
 
 export interface Territory {
