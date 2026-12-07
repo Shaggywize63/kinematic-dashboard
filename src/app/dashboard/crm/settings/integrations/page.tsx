@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { QRCodeCanvas } from 'qrcode.react';
 import { crmIntegrations } from '../../../../../lib/crmApi';
@@ -173,14 +174,41 @@ function genVerifyToken(): string {
 }
 
 // ── Page ────────────────────────────────────────────────────────────────────────
+// Next.js 14 bails out of static rendering for any page that calls
+// useSearchParams() unless the call site is wrapped in <Suspense>.
 export default function IntegrationsPage() {
+  return (
+    <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-dim)', fontSize: 13 }}>Loading…</div>}>
+      <IntegrationsPageInner />
+    </Suspense>
+  );
+}
+
+function IntegrationsPageInner() {
   usePageTitle('Integrations', 'Connect lead sources (forms, ad platforms, other CRMs) and productivity apps (calendar sync) so leads and activities flow in automatically. Cross-channel lead duplicates merge by phone or email.');
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [loaded, setLoaded]     = useState(false);
   const [pickingProvider, setPickingProvider] = useState(false);
   const [connectFor, setConnectFor] = useState<IntegrationProvider | null>(null);
   const [success, setSuccess] = useState<Integration | null>(null);
   const confirm = useConfirm();
+
+  // Deep-link from the Marketplace page: "?connect=web_form" opens that
+  // provider's connect flow directly, same as picking it from the modal.
+  useEffect(() => {
+    const provider = searchParams.get('connect');
+    if (!provider) return;
+    if (PROVIDERS.some((p) => p.id === provider && p.available)) {
+      setConnectFor(provider as IntegrationProvider);
+    }
+    const params = new URLSearchParams(window.location.search);
+    params.delete('connect');
+    const qs = params.toString();
+    router.replace(window.location.pathname + (qs ? `?${qs}` : ''));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = async () => {
     try {
@@ -249,6 +277,12 @@ export default function IntegrationsPage() {
   return (
     <div>
       <CrmToolbarRight>
+        <Link
+          href="/dashboard/crm/settings/integrations/marketplace"
+          style={{ ...ghostBtn, minWidth: TOOLBAR_BTN_MIN_WIDTH.md, justifyContent: 'center', textDecoration: 'none' }}
+        >
+          <InlineIcon icon={Store} />Browse Marketplace
+        </Link>
         <button
           onClick={() => setPickingProvider(true)}
           style={{ ...primaryBtn, minWidth: TOOLBAR_BTN_MIN_WIDTH.md, justifyContent: 'center' }}
@@ -257,7 +291,9 @@ export default function IntegrationsPage() {
         </button>
       </CrmToolbarRight>
 
-      <ProductivityIntegrationsSection />
+      <div id="productivity">
+        <ProductivityIntegrationsSection />
+      </div>
 
       {/* ── Active integrations ── */}
       {!loaded ? (
