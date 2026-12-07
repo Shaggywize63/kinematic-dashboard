@@ -22,6 +22,7 @@ import type {
   LeadEnrichmentResult,
   DuplicateFlag,
   PipelineAnomaly,
+  OutreachSequence,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1421,6 +1422,26 @@ export const crmAi = {
     api.post<Wrapped<{ checked: number; opened: number; refreshed: number; anomalies: PipelineAnomaly[] }>>(`${BASE}/ai/pipeline-anomalies/check-now`, {}),
   acknowledgePipelineAnomaly: (id: string) =>
     api.post<Wrapped<{ success: true }>>(`${BASE}/ai/pipeline-anomalies/${id}/acknowledge`, {}),
+  // Module 8 (AI-drafted outreach sequences). draftOutreachSequence throws
+  // (via the api client's ApiError, with `.status`/`.body.code`) on 404
+  // NOT_FOUND / 409 ALREADY_ACTIVE, and resolves with `data: null` (nothing
+  // was written) on a 502 DRAFT_FAILED — the rep just tries again. From
+  // activation on, everything is mechanical: a backend sweep sends each due
+  // step with no further LLM calls, so there's nothing to re-poll here.
+  getOutreachSequences: (leadId: string) =>
+    api.get<Wrapped<OutreachSequence[]>>(`${BASE}/ai/outreach-sequences/${leadId}`),
+  draftOutreachSequence: (leadId: string, goal?: string) =>
+    api.post<Wrapped<OutreachSequence | null>>(`${BASE}/ai/outreach-sequences/${leadId}/draft`, goal ? { goal } : {}),
+  updateOutreachStep: (stepId: string, patch: { subject?: string | null; body?: string; day_offset?: number }) =>
+    api.patch<Wrapped<OutreachSequence['steps'][number]>>(`${BASE}/ai/outreach-sequences/steps/${stepId}`, patch),
+  activateOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<OutreachSequence>>(`${BASE}/ai/outreach-sequences/${sequenceId}/activate`, {}),
+  pauseOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/pause`, {}),
+  resumeOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/resume`, {}),
+  cancelOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/cancel`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

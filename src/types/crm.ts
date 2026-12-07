@@ -530,6 +530,37 @@ export interface PipelineAnomaly {
   acknowledged_by: string | null;
 }
 
+/** Module 8 (AI-drafted outreach sequences). One LLM call drafts 3-5 steps;
+ *  everything after that (edit/activate/pause/resume/cancel, and the sweep
+ *  sending due steps) is mechanical — no further LLM calls. */
+export interface OutreachStep {
+  id: string;
+  sequence_id: string;
+  position: number;
+  channel: 'email' | 'task';
+  day_offset: number;
+  subject: string | null;
+  body: string;
+  status: 'pending' | 'sent' | 'failed' | 'skipped';
+  scheduled_at: string | null;
+  sent_at: string | null;
+  failure_reason: string | null;
+}
+
+export interface OutreachSequence {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  lead_id: string;
+  goal: string | null;
+  status: 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
+  created_by: string | null;
+  created_at: string;
+  activated_at: string | null;
+  completed_at: string | null;
+  steps: OutreachStep[];
+}
+
 export interface Territory {
   id: string; org_id: string; name: string; description?: string | null;
   parent_id?: string | null; manager_id?: string | null; created_at: string;

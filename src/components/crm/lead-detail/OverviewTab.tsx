@@ -13,6 +13,7 @@ import LeadContactsCard from './LeadContactsCard';
 import LeadDuplicateCard from './LeadDuplicateCard';
 import LeadEnrichmentCard from './LeadEnrichmentCard';
 import LeadPrequalCard from './LeadPrequalCard';
+import OutreachSequenceCard from './OutreachSequenceCard';
 import LeadRequirementCard from './LeadRequirementCard';
 import LeadSentimentCard from './LeadSentimentCard';
 import { ActivityRow } from './FeedItems';
@@ -198,6 +199,12 @@ export default function OverviewTab({
           gate here beyond the lead existing — the manual start itself is
           gated server-side by crm_settings.config.ai_prequal_enabled. */}
       <LeadPrequalCard leadId={lead.id} />
+
+      {/* Module 8 (AI-drafted outreach sequences): one LLM call drafts a
+          multi-step follow-up plan for a rep to review and activate; from
+          there a backend sweep sends each due step with no further LLM
+          calls. Self-fetches, like the pre-qual card above. */}
+      <OutreachSequenceCard leadId={lead.id} />
 
       {/* Module 4 (lead enrichment): the lead's own enrichment_* columns —
           no fetch of its own, just a manual "Enrich now" re-run action. */}
