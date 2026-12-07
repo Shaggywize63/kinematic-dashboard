@@ -15,4 +15,4 @@ export type LifecycleLead = Lead & {
 
 export type UserOption = { id: string; name: string };
 
-export type LeadTab = 'overview' | 'timeline' | 'deals' | 'insights';
+export type LeadTab = 'overview' | 'timeline' | 'deals' | 'insights' | 'files';

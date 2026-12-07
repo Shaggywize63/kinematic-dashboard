@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Handshake, History, LayoutDashboard, Mic, SearchX } from 'lucide-react';
+import { FileText, Handshake, History, LayoutDashboard, Mic, SearchX } from 'lucide-react';
 import { crmLeads, crmAi, crmSettings } from '../../../../../lib/crmApi';
 import api from '../../../../../lib/api';
 import { conversationsApi, type ConversationRow } from '../../../../../lib/conversationsApi';
@@ -41,6 +41,7 @@ import ReorderablePanels from '../../../../../components/crm/shared/ReorderableP
 import { usePanelOrder } from '../../../../../lib/crmPanelOrder';
 import LeadPeopleCard from '../../../../../components/crm/LeadPeopleCard';
 import InsightsTab from '../../../../../components/crm/lead-detail/InsightsTab';
+import DriveAttachments from '../../../../../components/crm/integrations/DriveAttachments';
 import ScoreCard from '../../../../../components/crm/lead-detail/ScoreCard';
 import DisqualifiedBanner from '../../../../../components/crm/lead-detail/DisqualifiedBanner';
 import DetailSkeleton from '../../../../../components/crm/lead-detail/DetailSkeleton';
@@ -55,7 +56,7 @@ const UPDATE_ADMIN_ROLES = new Set(['super_admin', 'admin', 'org_admin']);
 // stay in lockstep with it, or the `client` / city_manager admin is promised
 // (or denied) an Edit affordance the server then disagrees with.
 const TENANT_ADMIN_ROLES = ['super_admin', 'admin', 'main_admin', 'sub_admin', 'client', 'city_manager'];
-const TAB_IDS: LeadTab[] = ['overview', 'timeline', 'deals', 'insights'];
+const TAB_IDS: LeadTab[] = ['overview', 'timeline', 'deals', 'insights', 'files'];
 // The sidebar's built-in order. A tenant-gated panel (expenses/score/nba) that isn't
 // eligible to render for the current lead/user just drops out — see ReorderablePanels.
 const LEAD_SIDEBAR_DEFAULT_ORDER = ['people', 'coowners', 'expenses', 'score', 'nba'];
@@ -445,6 +446,7 @@ export default function LeadDetailPage() {
     { id: 'timeline', label: sections.labelFor('lead_detail.recent_updates', 'Timeline'), count: updates.items.length + activities.length, icon: History },
     ...(showDeals ? [{ id: 'deals' as const, label: sections.labelFor('lead_detail.related_deals', 'Deals'), count: deals.length, icon: Handshake }] : []),
     ...(hasInsights ? [{ id: 'insights' as const, label: sections.labelFor('lead_detail.conversations', 'Call insights'), count: conversations.length, icon: Mic }] : []),
+    { id: 'files' as const, label: 'Files', icon: FileText },
   ];
   const activeTab: LeadTab = tabs.some((t) => t.id === tab) ? tab : 'overview';
 
@@ -583,6 +585,7 @@ export default function LeadDetailPage() {
             )}
             {activeTab === 'deals' && showDeals && <DealsTab leadId={id} deals={deals} canConvert={!isClosed} onConvert={onConvert} hideWon={isBmw} showFulfillBalance={isBmw} spark={isB2bClientActive()} newDealHref={isB2bClientActive() ? `/dashboard/crm/deals/new?lead_id=${id}${lead.converted_account_id ? `&account_id=${lead.converted_account_id}` : ''}` : undefined} />}
             {activeTab === 'insights' && hasInsights && <InsightsTab conversations={conversations} />}
+            {activeTab === 'files' && <DriveAttachments entityType="lead" entityId={id} />}
           </div>
         </div>
 

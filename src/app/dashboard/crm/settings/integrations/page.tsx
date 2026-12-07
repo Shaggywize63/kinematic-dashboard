@@ -23,6 +23,7 @@ import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
 import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../../components/ui';
 import ProductivityIntegrationsSection from '../../../../../components/crm/integrations/ProductivityIntegrations';
+import DeveloperIntegrationSection from '../../../../../components/crm/integrations/DeveloperIntegration';
 
 // ── Provider catalogue ─────────────────────────────────────────────────────────
 const PROVIDERS: Array<{
@@ -293,6 +294,10 @@ function IntegrationsPageInner() {
 
       <div id="productivity">
         <ProductivityIntegrationsSection />
+      </div>
+
+      <div id="developer">
+        <DeveloperIntegrationSection />
       </div>
 
       {/* ── Active integrations ── */}

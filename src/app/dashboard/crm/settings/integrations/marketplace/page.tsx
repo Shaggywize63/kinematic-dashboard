@@ -4,10 +4,10 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import type { LucideIcon } from 'lucide-react';
 import {
-  Calculator, Calendar, CreditCard, Database, Facebook, FileSignature, FileText, Globe, HardDrive,
+  Calculator, Calendar, CreditCard, Database, FileSignature, FileText, Globe, HardDrive,
   Headphones, Mail, MessageCircle, MessageSquare, Mic, PhoneCall, Search, Send, Sparkles, Store, Webhook, Workflow,
 } from 'lucide-react';
-import { SiDropbox, SiGmail, SiGoogleads, SiGooglecalendar, SiGoogledrive, SiMeta, SiQuickbooks, SiRazorpay, SiWhatsapp, SiZapier, SiZoho, SiZoom } from 'react-icons/si';
+import * as simpleIcons from 'simple-icons';
 import { crmIntegrationRequests } from '../../../../../../lib/crmApi';
 import { IconTile, InlineIcon } from '../../../../../../components/ui/PageIcon';
 import { usePageTitle } from '../../../../../../lib/pageTitle';
@@ -33,7 +33,13 @@ interface MarketplaceApp {
   status: 'connect' | 'request';
   /** Where "Connect" takes the admin for a 'connect' app. */
   href?: string;
-  Icon: LucideIcon | typeof SiMeta;
+  /** Lucide fallback icon — used directly when `brand` is absent (no official mark
+   *  exists in simple-icons, e.g. Slack and DocuSign were pulled for trademark
+   *  reasons, and Tally was never added), and as the tile shape while loading. */
+  Icon: LucideIcon;
+  /** simple-icons slug (e.g. 'googledrive') — when present, the official brand SVG
+   *  renders instead of Icon, in the brand's own hex unless `color` overrides it. */
+  brand?: string;
   color?: string;
 }
 
@@ -41,9 +47,9 @@ const APPS: MarketplaceApp[] = [
   // ── Lead Sources (working today — same catalogue as the "Add integration" picker) ──
   { key: 'web_form', label: 'Web Form', desc: 'Drop a JS snippet on your site. Submissions land as leads instantly.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=web_form', Icon: FileText },
   { key: 'generic_webhook', label: 'Generic Webhook', desc: 'Sign + POST any JSON. Works with Zapier, Make, custom backends.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=generic_webhook', Icon: Webhook },
-  { key: 'meta_lead_ads', label: 'Meta Lead Ads', desc: 'Facebook + Instagram lead forms. Real-time push via Meta App.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=meta_lead_ads', Icon: SiMeta, color: '#0467DF' },
-  { key: 'google_ads', label: 'Google Ads', desc: 'Lead Form Extensions. Webhook-based, no OAuth needed.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=google_ads', Icon: SiGoogleads, color: '#4285F4' },
-  { key: 'zoho', label: 'Zoho CRM', desc: 'Push from Zoho via Workflow → Webhook. Mirrors new / updated Leads into Kinematic.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=zoho', Icon: SiZoho, color: '#E42527' },
+  { key: 'meta_lead_ads', label: 'Meta Lead Ads', desc: 'Facebook + Instagram lead forms. Real-time push via Meta App.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=meta_lead_ads', Icon: Database, brand: 'meta' },
+  { key: 'google_ads', label: 'Google Ads', desc: 'Lead Form Extensions. Webhook-based, no OAuth needed.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=google_ads', Icon: Database, brand: 'googleads' },
+  { key: 'zoho', label: 'Zoho CRM', desc: 'Push from Zoho via Workflow → Webhook. Mirrors new / updated Leads into Kinematic.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=zoho', Icon: Database, brand: 'zoho' },
   { key: 'salesforce', label: 'Salesforce', desc: 'Push from Salesforce via Flow → HTTP Callout (or Outbound Message).', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=salesforce', Icon: Database },
   { key: 'email_inbound', label: 'Inbound Email', desc: 'Forward enquiry emails to your capture address. KINI reads each one and creates a lead.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=email_inbound', Icon: Mail },
   { key: 'ivr_missed_call', label: 'IVR / Missed Call', desc: 'Point your telephony provider at the webhook — every inbound / missed call becomes a lead.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=ivr_missed_call', Icon: PhoneCall },
@@ -51,28 +57,28 @@ const APPS: MarketplaceApp[] = [
   { key: 'call_recording', label: 'Call Recording → Analysis', desc: 'Each recorded call is transcribed and analysed by KINI on the matching lead.', category: 'lead_sources', status: 'connect', href: '/dashboard/crm/settings/integrations?connect=call_recording', Icon: Mic },
 
   // ── Productivity & Calendar (working today) ──
-  { key: 'google_calendar', label: 'Google Calendar', desc: 'Two-way sync: activities mirror onto Google Calendar, and events booked there appear as CRM activities.', category: 'productivity', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: SiGooglecalendar, color: '#4285F4' },
+  { key: 'google_calendar', label: 'Google Calendar', desc: 'Two-way sync: activities mirror onto Google Calendar, and events booked there appear as CRM activities.', category: 'productivity', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: Calendar, brand: 'googlecalendar' },
   { key: 'outlook_calendar', label: 'Outlook Calendar', desc: 'Same two-way sync for Microsoft 365 / Outlook.com calendars.', category: 'productivity', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: Calendar, color: '#0078D4' },
-  { key: 'gmail', label: 'Gmail', desc: 'Recent email threads with a known lead or contact are logged as activities.', category: 'productivity', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: SiGmail, color: '#EA4335' },
+  { key: 'gmail', label: 'Gmail', desc: 'Recent email threads with a known lead or contact are logged as activities.', category: 'productivity', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: Mail, brand: 'gmail' },
 
   // ── Communication (coming soon) ──
   { key: 'slack', label: 'Slack', desc: 'Post new leads, deal wins and @mentions straight into a Slack channel.', category: 'communication', status: 'request', Icon: MessageSquare, color: '#4A154B' },
-  { key: 'whatsapp_business', label: 'WhatsApp Business', desc: 'Send templated updates to leads and customers, and log their replies as activities.', category: 'communication', status: 'request', Icon: SiWhatsapp, color: '#25D366' },
-  { key: 'zoom', label: 'Zoom', desc: 'Auto-create a Zoom meeting link when a rep books a video call activity.', category: 'communication', status: 'request', Icon: SiZoom, color: '#2D8CFF' },
+  { key: 'whatsapp_business', label: 'WhatsApp Business', desc: 'Send templated updates to leads and customers, and log their replies as activities.', category: 'communication', status: 'connect', href: '/dashboard/settings/whatsapp', Icon: MessageCircle, brand: 'whatsapp' },
+  { key: 'zoom', label: 'Zoom', desc: 'Auto-create a Zoom meeting link when a rep books a video call activity.', category: 'communication', status: 'request', Icon: PhoneCall, brand: 'zoom' },
 
   // ── Payments & Accounting (coming soon) ──
-  { key: 'razorpay', label: 'Razorpay', desc: 'Payment links on quotes and invoices, with status synced back onto the deal.', category: 'payments', status: 'request', Icon: SiRazorpay, color: '#3395FF' },
+  { key: 'razorpay', label: 'Razorpay', desc: 'Payment links on quotes and invoices, with status synced back onto the deal.', category: 'payments', status: 'request', Icon: CreditCard, brand: 'razorpay' },
   { key: 'tally', label: 'Tally', desc: 'Sync won deals and invoices into Tally so sales and accounting stay in step.', category: 'payments', status: 'request', Icon: Calculator, color: '#3D4FBB' },
-  { key: 'quickbooks', label: 'QuickBooks', desc: 'Push invoices and payments for won deals straight into QuickBooks.', category: 'payments', status: 'request', Icon: SiQuickbooks, color: '#2CA01C' },
+  { key: 'quickbooks', label: 'QuickBooks', desc: 'Push invoices and payments for won deals straight into QuickBooks.', category: 'payments', status: 'request', Icon: Calculator, brand: 'quickbooks' },
 
   // ── Storage & Docs (coming soon) ──
-  { key: 'google_drive', label: 'Google Drive', desc: 'Attach and browse Drive files on a lead, deal or account without leaving Kinematic.', category: 'storage', status: 'request', Icon: SiGoogledrive, color: '#4285F4' },
-  { key: 'dropbox', label: 'Dropbox', desc: 'Same file-attachment flow as Google Drive, for teams standardised on Dropbox.', category: 'storage', status: 'request', Icon: SiDropbox, color: '#0061FF' },
+  { key: 'google_drive', label: 'Google Drive', desc: 'Attach and browse Drive files on a lead, deal or account without leaving Kinematic.', category: 'storage', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: HardDrive, brand: 'googledrive' },
+  { key: 'dropbox', label: 'Dropbox', desc: 'Same file-attachment flow as Google Drive, for teams standardised on Dropbox.', category: 'storage', status: 'request', Icon: HardDrive, brand: 'dropbox' },
   { key: 'docusign', label: 'DocuSign', desc: 'Send a quote or contract for e-signature and track its status on the deal.', category: 'storage', status: 'request', Icon: FileSignature, color: '#FFB000' },
 
   // ── Automation (coming soon) ──
-  { key: 'zapier', label: 'Zapier', desc: 'A native Zapier app with triggers (new lead, won deal) and actions — no custom webhook needed.', category: 'automation', status: 'request', Icon: SiZapier, color: '#FF4A00' },
-  { key: 'make', label: 'Make (Integromat)', desc: 'Same idea as Zapier, for teams building automations in Make.', category: 'automation', status: 'request', Icon: Workflow, color: '#6D00CC' },
+  { key: 'zapier', label: 'Zapier', desc: 'A scoped API key plus outbound webhooks for new lead / won deal — paste them into a Zap, no native app needed.', category: 'automation', status: 'connect', href: '/dashboard/crm/settings/integrations#developer', Icon: Workflow, brand: 'zapier' },
+  { key: 'make', label: 'Make (Integromat)', desc: 'Same API key and webhooks, for teams building automations in Make.', category: 'automation', status: 'connect', href: '/dashboard/crm/settings/integrations#developer', Icon: Workflow, color: '#6D00CC' },
 ];
 
 const CATEGORY_ICON: Record<Category, LucideIcon> = {
@@ -84,14 +90,29 @@ const CATEGORY_ICON: Record<Category, LucideIcon> = {
   automation: Workflow,
 };
 
-function AppTile({ icon: Icon, color, size = 36, iconSize = 18 }: { icon: LucideIcon | typeof SiMeta; color?: string; size?: number; iconSize?: number }) {
-  if (!color) return <IconTile icon={Icon as LucideIcon} tone="brand" size={size} iconSize={iconSize} />;
+function brandIconFor(slug?: string): { path: string; hex: string } | null {
+  if (!slug) return null;
+  const key = `si${slug[0].toUpperCase()}${slug.slice(1)}`;
+  const icon = (simpleIcons as Record<string, { path: string; hex: string }>)[key];
+  return icon ?? null;
+}
+
+function AppTile({ app, size = 36, iconSize = 18 }: { app: MarketplaceApp; size?: number; iconSize?: number }) {
+  const brand = brandIconFor(app.brand);
+  if (!brand && !app.color) return <IconTile icon={app.Icon} tone="brand" size={size} iconSize={iconSize} />;
+  const color = app.color || `#${brand!.hex}`;
   return (
     <span aria-hidden style={{
       width: size, height: size, borderRadius: 8, flexShrink: 0, display: 'inline-flex',
       alignItems: 'center', justifyContent: 'center', background: 'var(--s3)',
     }}>
-      <Icon size={iconSize} color={color} />
+      {brand ? (
+        <svg viewBox="0 0 24 24" width={iconSize} height={iconSize} fill={color} role="img" aria-hidden>
+          <path d={brand.path} />
+        </svg>
+      ) : (
+        <app.Icon size={iconSize} color={color} />
+      )}
     </span>
   );
 }
@@ -119,7 +140,7 @@ function AppCard({ app }: { app: MarketplaceApp }) {
       padding: 16, display: 'flex', flexDirection: 'column', gap: 12,
     }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-        <AppTile icon={app.Icon} color={app.color} />
+        <AppTile app={app} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{app.label}</div>
           <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
