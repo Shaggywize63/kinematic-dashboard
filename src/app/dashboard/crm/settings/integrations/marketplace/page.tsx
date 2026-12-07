@@ -63,7 +63,7 @@ const APPS: MarketplaceApp[] = [
 
   // ── Communication (coming soon) ──
   { key: 'slack', label: 'Slack', desc: 'Post new leads, deal wins and @mentions straight into a Slack channel.', category: 'communication', status: 'request', Icon: MessageSquare, color: '#4A154B' },
-  { key: 'whatsapp_business', label: 'WhatsApp Business', desc: 'Send templated updates to leads and customers, and log their replies as activities.', category: 'communication', status: 'request', Icon: MessageCircle, brand: 'whatsapp' },
+  { key: 'whatsapp_business', label: 'WhatsApp Business', desc: 'Send templated updates to leads and customers, and log their replies as activities.', category: 'communication', status: 'connect', href: '/dashboard/settings/whatsapp', Icon: MessageCircle, brand: 'whatsapp' },
   { key: 'zoom', label: 'Zoom', desc: 'Auto-create a Zoom meeting link when a rep books a video call activity.', category: 'communication', status: 'request', Icon: PhoneCall, brand: 'zoom' },
 
   // ── Payments & Accounting (coming soon) ──
