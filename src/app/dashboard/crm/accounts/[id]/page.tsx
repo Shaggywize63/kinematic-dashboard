@@ -38,13 +38,14 @@ import InlineOwnerAssign from '../../../../../components/crm/shared/InlineOwnerA
 import { useLeadOwnerAccess } from '../../../../../lib/leadOwnerAccess';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import TileGrid from '../../../../../components/ui/TileGrid';
+import DriveAttachments from '../../../../../components/crm/integrations/DriveAttachments';
 
 // Built-in order of the main-column and sidebar cards. A card gated on a condition (spark-only, a
 // description, notes present, …) that isn't eligible to render for the current account just drops
 // out — see ReorderablePanels. The header/key-facts block above isn't a panel and always stays first.
 const ACCOUNT_MAIN_DEFAULT_ORDER = [
   'coowners', 'recent_updates', 'addresses', 'timeline', 'about', 'custom_fields',
-  'contacts', 'structure_gaps', 'leads', 'deals', 'products', 'activities', 'notes',
+  'contacts', 'structure_gaps', 'leads', 'deals', 'products', 'activities', 'files', 'notes',
 ];
 const ACCOUNT_SIDEBAR_DEFAULT_ORDER = ['stats', 'ai_summary'];
 
@@ -558,6 +559,8 @@ export default function AccountDetailPage() {
         </Card>
           ),
           activities: <Card title={`Activities (${activities.length})`} icon={CheckSquare}><ActivityTimeline activities={activities} onEdit={setEditingActivity} addHref={`/dashboard/crm/activities/new?account_id=${id}`} /></Card>,
+          // No Card wrapper — DriveAttachments renders its own "Drive files" header + Attach button.
+          files: <div style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 18 }}><DriveAttachments entityType="account" entityId={id} /></div>,
           ...(notes.length > 0 ? { notes: (
           <Card title={`Notes (${notes.length})`} icon={StickyNote}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

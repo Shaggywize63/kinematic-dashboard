@@ -35,6 +35,7 @@ import { DealLinesCard, OrderValueStep } from '../../../../../components/crm/spa
 import { useFieldHelpers } from '../../../../../lib/crm/useFieldHelpers';
 import { Badge } from '../../../../../components/ui';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import DriveAttachments from '../../../../../components/crm/integrations/DriveAttachments';
 
 const LOST_REASONS = [
   'Price too high',
@@ -810,6 +811,14 @@ export default function DealDetailPage() {
 
           <SafeRender label="activities">
             <Card title={`Activities (${activities.length})`} icon={CheckSquare}><ActivityTimeline activities={activities} addHref={`/dashboard/crm/activities/new?deal_id=${id}`} /></Card>
+          </SafeRender>
+
+          {/* No Card wrapper here — DriveAttachments renders its own "Drive files"
+              header + Attach button, so a Card title on top of it would double up. */}
+          <SafeRender label="files">
+            <div style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 18 }}>
+              <DriveAttachments entityType="deal" entityId={id} />
+            </div>
           </SafeRender>
 
           {/* BMW does not use the upsell flow — hide the Upsells section for them. */}

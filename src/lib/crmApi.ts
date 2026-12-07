@@ -1488,6 +1488,48 @@ export const crmIntegrationRequests = {
     api.post<Wrapped<{ id: string }>>(`${BASE}/integration-requests`, body),
 };
 
+// --- Developer: Zapier/Make marketplace card's inbound (scoped API keys)
+// and outbound (webhook subscriptions) halves. Org/client-admin only. ---
+const DEVELOPER_BASE = '/api/v1/crm/developer';
+
+export interface DeveloperApiKey {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  label: string;
+  key_prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface WebhookSubscription {
+  id: string;
+  label: string;
+  event: 'lead.created' | 'deal.won';
+  target_url: string;
+  is_active: boolean;
+  created_at: string;
+  last_triggered_at: string | null;
+  last_status: number | null;
+  last_error: string | null;
+}
+
+export const crmDeveloperApi = {
+  listKeys: () => api.get<Wrapped<DeveloperApiKey[]>>(`${DEVELOPER_BASE}/api-keys`),
+  /** Raw key is returned ONCE, here, and never again — show it, then discard. */
+  createKey: (label: string) => api.post<Wrapped<{ id: string; key: string }>>(`${DEVELOPER_BASE}/api-keys`, { label }),
+  revokeKey: (id: string) => api.delete<void>(`${DEVELOPER_BASE}/api-keys/${id}`),
+
+  listWebhooks: () => api.get<Wrapped<WebhookSubscription[]>>(`${DEVELOPER_BASE}/webhook-subscriptions`),
+  /** Signing secret is returned ONCE, here, and never again. */
+  createWebhook: (body: { label: string; event: 'lead.created' | 'deal.won'; target_url: string }) =>
+    api.post<Wrapped<WebhookSubscription & { secret: string }>>(`${DEVELOPER_BASE}/webhook-subscriptions`, body),
+  toggleWebhook: (id: string, is_active: boolean) =>
+    api.patch<void>(`${DEVELOPER_BASE}/webhook-subscriptions/${id}`, { is_active }),
+  removeWebhook: (id: string) => api.delete<void>(`${DEVELOPER_BASE}/webhook-subscriptions/${id}`),
+};
+
 // --- Consent ledger (DPDP §6/§7/§9) ---
 export interface ConsentRecord {
   id: string;

@@ -2,19 +2,20 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Calendar, Plug, RefreshCw, Unplug } from 'lucide-react';
-import { SiGooglecalendar, SiGmail } from 'react-icons/si';
+import { SiGooglecalendar, SiGmail, SiGoogledrive } from 'react-icons/si';
 import api from '../../../lib/api';
 import { useConfirm } from '../../ConfirmProvider';
 
-type Status = { connected: boolean; email?: string; configured?: boolean };
+type Status = { connected: boolean; email?: string; configured?: boolean; pickerReady?: boolean };
 type SyncResult = { imported?: number; updated?: number; cancelled?: number };
 
 interface ProviderDef {
-  id: 'google' | 'outlook' | 'gmail';
+  id: 'google' | 'outlook' | 'gmail' | 'drive';
   label: string;
   desc: string;
-  /** What this connects, for the subtitle/disconnect copy — "calendar" vs "inbox". */
-  kind: 'calendar' | 'inbox';
+  /** What this connects, for the subtitle/disconnect copy. 'drive' has no
+   *  sync step (pick-and-attach, not a background pull/push). */
+  kind: 'calendar' | 'inbox' | 'drive';
   brandColor: string;
   Icon: typeof SiGooglecalendar;
   /** e.g. '/api/v1/integrations/google' — status/authorize/sync are GET/GET/POST
@@ -52,6 +53,15 @@ const PROVIDERS: ProviderDef[] = [
     brandColor: '#EA4335',
     Icon: SiGmail,
     base: '/api/v1/integrations/gmail',
+  },
+  {
+    id: 'drive',
+    label: 'Google Drive',
+    desc: 'Attach a Drive file to a lead, deal or account via Google’s own picker — Kinematic never browses or lists your Drive, only the file you pick.',
+    kind: 'drive',
+    brandColor: '#4285F4',
+    Icon: SiGoogledrive,
+    base: '/api/v1/integrations/google-drive',
   },
 ];
 
@@ -171,22 +181,31 @@ function ProductivityCard({ def }: { def: ProviderDef }) {
           Ask your administrator to configure {def.label}&rsquo;s OAuth credentials on the server.
         </div>
       ) : (
-        <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
-          {status?.connected ? (
-            <>
-              <button onClick={sync} disabled={syncing || busy} style={ghostBtn}>
-                <RefreshCw aria-hidden size={13} strokeWidth={2} />{syncing ? 'Syncing…' : 'Sync now'}
-              </button>
-              <button onClick={disconnect} disabled={busy} style={ghostBtnDanger}>
-                <Unplug aria-hidden size={13} strokeWidth={2} />{busy ? '…' : 'Disconnect'}
-              </button>
-            </>
-          ) : (
-            <button onClick={connect} disabled={busy || !status} style={primaryBtn}>
-              <Plug aria-hidden size={13} strokeWidth={2} />{busy ? 'Redirecting…' : `Connect ${def.label}`}
-            </button>
+        <>
+          {def.kind === 'drive' && status?.connected && status.pickerReady === false && (
+            <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+              Connected, but file picking isn&rsquo;t enabled yet — ask your administrator to configure the Drive picker key.
+            </div>
           )}
-        </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 'auto' }}>
+            {status?.connected ? (
+              <>
+                {def.kind !== 'drive' && (
+                  <button onClick={sync} disabled={syncing || busy} style={ghostBtn}>
+                    <RefreshCw aria-hidden size={13} strokeWidth={2} />{syncing ? 'Syncing…' : 'Sync now'}
+                  </button>
+                )}
+                <button onClick={disconnect} disabled={busy} style={ghostBtnDanger}>
+                  <Unplug aria-hidden size={13} strokeWidth={2} />{busy ? '…' : 'Disconnect'}
+                </button>
+              </>
+            ) : (
+              <button onClick={connect} disabled={busy || !status} style={primaryBtn}>
+                <Plug aria-hidden size={13} strokeWidth={2} />{busy ? 'Redirecting…' : `Connect ${def.label}`}
+              </button>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

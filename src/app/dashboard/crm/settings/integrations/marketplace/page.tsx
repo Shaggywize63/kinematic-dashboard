@@ -72,13 +72,13 @@ const APPS: MarketplaceApp[] = [
   { key: 'quickbooks', label: 'QuickBooks', desc: 'Push invoices and payments for won deals straight into QuickBooks.', category: 'payments', status: 'request', Icon: Calculator, brand: 'quickbooks' },
 
   // ── Storage & Docs (coming soon) ──
-  { key: 'google_drive', label: 'Google Drive', desc: 'Attach and browse Drive files on a lead, deal or account without leaving Kinematic.', category: 'storage', status: 'request', Icon: HardDrive, brand: 'googledrive' },
+  { key: 'google_drive', label: 'Google Drive', desc: 'Attach and browse Drive files on a lead, deal or account without leaving Kinematic.', category: 'storage', status: 'connect', href: '/dashboard/crm/settings/integrations#productivity', Icon: HardDrive, brand: 'googledrive' },
   { key: 'dropbox', label: 'Dropbox', desc: 'Same file-attachment flow as Google Drive, for teams standardised on Dropbox.', category: 'storage', status: 'request', Icon: HardDrive, brand: 'dropbox' },
   { key: 'docusign', label: 'DocuSign', desc: 'Send a quote or contract for e-signature and track its status on the deal.', category: 'storage', status: 'request', Icon: FileSignature, color: '#FFB000' },
 
   // ── Automation (coming soon) ──
-  { key: 'zapier', label: 'Zapier', desc: 'A native Zapier app with triggers (new lead, won deal) and actions — no custom webhook needed.', category: 'automation', status: 'request', Icon: Workflow, brand: 'zapier' },
-  { key: 'make', label: 'Make (Integromat)', desc: 'Same idea as Zapier, for teams building automations in Make.', category: 'automation', status: 'request', Icon: Workflow, color: '#6D00CC' },
+  { key: 'zapier', label: 'Zapier', desc: 'A scoped API key plus outbound webhooks for new lead / won deal — paste them into a Zap, no native app needed.', category: 'automation', status: 'connect', href: '/dashboard/crm/settings/integrations#developer', Icon: Workflow, brand: 'zapier' },
+  { key: 'make', label: 'Make (Integromat)', desc: 'Same API key and webhooks, for teams building automations in Make.', category: 'automation', status: 'connect', href: '/dashboard/crm/settings/integrations#developer', Icon: Workflow, color: '#6D00CC' },
 ];
 
 const CATEGORY_ICON: Record<Category, LucideIcon> = {
