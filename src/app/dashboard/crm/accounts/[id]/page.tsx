@@ -362,6 +362,7 @@ export default function AccountDetailPage() {
                   <Field label={fields.labelFor('owner_id', 'Owner')} icon={UserRound} value={a.owner_name || 'Unassigned'} />
                 )
               )}
+              {!fields.isHidden('gstin') && a.gstin && <Field label={fields.labelFor('gstin', 'GSTIN')} value={a.gstin} />}
               {!fields.isHidden('annual_revenue') && a.annual_revenue != null && <Field label={fields.labelFor('annual_revenue', 'Annual revenue')} icon={IndianRupee} value={Number(a.annual_revenue).toLocaleString('en-IN')} />}
               {!fields.isHidden('employees') && a.employees != null && <Field label={fields.labelFor('employees', 'Employees')} icon={Users} value={Number(a.employees).toLocaleString('en-IN')} />}
             </div>

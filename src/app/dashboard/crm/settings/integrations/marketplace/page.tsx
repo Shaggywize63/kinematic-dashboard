@@ -68,7 +68,7 @@ const APPS: MarketplaceApp[] = [
 
   // ── Payments & Accounting (coming soon) ──
   { key: 'razorpay', label: 'Razorpay', desc: 'Payment links on quotes and invoices, with status synced back onto the deal.', category: 'payments', status: 'request', Icon: CreditCard, brand: 'razorpay' },
-  { key: 'tally', label: 'Tally', desc: 'Sync won deals and invoices into Tally so sales and accounting stay in step.', category: 'payments', status: 'request', Icon: Calculator, color: '#3D4FBB' },
+  { key: 'tally', label: 'Tally', desc: 'Sync won deals into Tally as Sales Vouchers, GST split automatically, so sales and accounting stay in step.', category: 'payments', status: 'connect', href: '/dashboard/distribution/integrations', Icon: Calculator, color: '#3D4FBB' },
   { key: 'quickbooks', label: 'QuickBooks', desc: 'Push invoices and payments for won deals straight into QuickBooks.', category: 'payments', status: 'request', Icon: Calculator, brand: 'quickbooks' },
 
   // ── Storage & Docs (coming soon) ──

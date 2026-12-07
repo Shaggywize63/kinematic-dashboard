@@ -212,6 +212,9 @@ export interface Account {
   industry?: string | null;
   website?: string | null;
   phone?: string | null;
+  // Buyer GSTIN for Tally sync (CRM won deal -> Sales Voucher): its state-code prefix decides
+  // CGST+SGST vs IGST. Optional; blank defaults to intra-state.
+  gstin?: string | null;
   annual_revenue?: number | null;
   employees?: number | null;
   owner_id?: string | null;

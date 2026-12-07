@@ -61,6 +61,7 @@ export default function AccountEditModal({ account, open, onClose, onSaved }: Pr
       const r = await crmAccounts.update(account.id, {
         name: form.name, industry: form.industry || null,
         description: form.description || null,
+        ...(fields.isHidden('gstin') ? {} : { gstin: form.gstin.trim() || null }),
         // Blank -> null clears the column; a field the admin hid is not sent at all.
         ...accountLocationPayload(loc, 'patch', fields.isHidden),
         custom_fields: customFields,
@@ -202,6 +203,7 @@ export default function AccountEditModal({ account, open, onClose, onSaved }: Pr
         {addressSearchNode}
         {!fields.isHidden('name') && <div data-field="name" style={{ display: 'contents' }}><Field label={fields.labelFor('name', 'Name') + (fields.requiredFor('name', true) ? ' *' : '')} value={form.name} onChange={(v) => setForm({ ...form, name: v })} ord={fields.orderStyle('name')} /></div>}
         {industryNode}{subIndustryNode}
+        {!fields.isHidden('gstin') && <div data-field="gstin" style={{ display: 'contents' }}><Field label={fields.labelFor('gstin', 'GSTIN') + (fields.requiredFor('gstin', false) ? ' *' : '')} value={form.gstin} onChange={(v) => setForm({ ...form, gstin: v })} ord={fields.orderStyle('gstin')} /></div>}
         {locField('address_line1')}{locField('address_line2')}{locationPicker}{locField('postal_code')}{locField('country')}
         {/* Ordered form: Description and the custom fields join this grid so the admin's order applies to
             all of them (CSS order). Otherwise they keep their separate blocks below. */}
@@ -240,7 +242,7 @@ function seedCustomFields(a: Account): Record<string, unknown> {
     : {};
 }
 
-function seed(a: Account) { return { name: a.name || '', industry: a.industry || '', description: a.description || '' }; }
+function seed(a: Account) { return { name: a.name || '', industry: a.industry || '', description: a.description || '', gstin: a.gstin || '' }; }
 function Grid({ children }: { children: React.ReactNode }) { return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>{children}</div>; }
 function Field(p: { label: string; value: string; onChange: (v: string) => void; type?: string; ord?: React.CSSProperties }) { return <label style={{ display: 'flex', flexDirection: 'column', gap: 4, ...p.ord }}><span style={lbl}>{p.label}</span><input type={p.type || 'text'} value={p.value} onChange={(e) => p.onChange(e.target.value)} style={input} /></label>; }
 const lbl: React.CSSProperties = { fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700 };
