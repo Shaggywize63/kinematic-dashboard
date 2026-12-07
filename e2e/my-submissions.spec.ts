@@ -12,7 +12,7 @@ import { readFileSync } from 'fs';
  *   - GET   /forms/submissions/:id/export → export payload (used for the CSV)
  */
 
-const SIGNED_PHOTO = 'https://supabase-kinematic.kinematicapp.com/storage/v1/object/sign/form-responses/good.jpg?token=signed';
+const SIGNED_PHOTO = 'https://dataapi-kinematic.kinematicapp.com/storage/v1/object/sign/form-responses/good.jpg?token=signed';
 
 const LIST = {
   success: true,

@@ -18,14 +18,14 @@ export interface ServerSupabaseConfig {
 
 const CONFIGS: Record<string, ServerSupabaseConfig> = {
   [DEFAULT_PROJECT]: {
-    url: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
-    serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    url: process.env.NEXT_PUBLIC_DATA_API_URL || '',
+    anonKey: process.env.NEXT_PUBLIC_DATA_API_ANON_KEY || '',
+    serviceKey: process.env.DATA_API_SERVICE_ROLE_KEY || '',
   },
   kinematic: {
-    url: process.env.NEXT_PUBLIC_KINEMATIC_SUPABASE_URL || '',
-    anonKey: process.env.NEXT_PUBLIC_KINEMATIC_SUPABASE_ANON_KEY || '',
-    serviceKey: process.env.KINEMATIC_SUPABASE_SERVICE_ROLE_KEY || '',
+    url: process.env.NEXT_PUBLIC_KINEMATIC_DATA_API_URL || '',
+    anonKey: process.env.NEXT_PUBLIC_KINEMATIC_DATA_API_ANON_KEY || '',
+    serviceKey: process.env.KINEMATIC_DATA_API_SERVICE_ROLE_KEY || '',
   },
 };
 

@@ -50,9 +50,9 @@ vercel
 | Variable | Description | Where to get it |
 |---|---|---|
 | `NEXT_PUBLIC_API_URL` | Your Railway API URL | Railway dashboard → your service → Public URL |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Supabase → Project Settings → API |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key | Supabase → Project Settings → API |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key | Supabase → Project Settings → API |
+| `NEXT_PUBLIC_DATA_API_URL` | Supabase project URL | Supabase → Project Settings → API |
+| `NEXT_PUBLIC_DATA_API_ANON_KEY` | Supabase anon key | Supabase → Project Settings → API |
+| `DATA_API_SERVICE_ROLE_KEY` | Supabase service role key | Supabase → Project Settings → API |
 | `NEXTAUTH_SECRET` | JWT secret (32+ chars) | Run: `openssl rand -base64 32` |
 | `NEXTAUTH_URL` | Your production URL | e.g. `https://dashboard.kinematic.in` |
 
