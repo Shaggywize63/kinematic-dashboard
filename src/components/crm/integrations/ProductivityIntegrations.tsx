@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Calendar, Plug, RefreshCw, Unplug } from 'lucide-react';
-import { SiGooglecalendar } from 'react-icons/si';
+import { SiGooglecalendar, SiGmail } from 'react-icons/si';
 import api from '../../../lib/api';
 import { useConfirm } from '../../ConfirmProvider';
 
@@ -10,9 +10,11 @@ type Status = { connected: boolean; email?: string; configured?: boolean };
 type SyncResult = { imported?: number; updated?: number; cancelled?: number };
 
 interface ProviderDef {
-  id: 'google' | 'outlook';
+  id: 'google' | 'outlook' | 'gmail';
   label: string;
   desc: string;
+  /** What this connects, for the subtitle/disconnect copy — "calendar" vs "inbox". */
+  kind: 'calendar' | 'inbox';
   brandColor: string;
   Icon: typeof SiGooglecalendar;
   /** e.g. '/api/v1/integrations/google' — status/authorize/sync are GET/GET/POST
@@ -28,6 +30,7 @@ const PROVIDERS: ProviderDef[] = [
     id: 'google',
     label: 'Google Calendar',
     desc: 'Two-way sync: activities mirror onto Google Calendar, and events booked there appear as CRM activities.',
+    kind: 'calendar',
     brandColor: '#4285F4',
     Icon: SiGooglecalendar,
     base: '/api/v1/integrations/google',
@@ -36,9 +39,19 @@ const PROVIDERS: ProviderDef[] = [
     id: 'outlook',
     label: 'Outlook Calendar',
     desc: 'Same two-way sync for Microsoft 365 / Outlook.com calendars.',
+    kind: 'calendar',
     brandColor: '#0078D4',
     Icon: Calendar,
     base: '/api/v1/integrations/outlook',
+  },
+  {
+    id: 'gmail',
+    label: 'Gmail',
+    desc: 'One-way (Gmail → CRM): recent email threads with a known lead or contact are logged as activities. A separate connection from Google Calendar — different permissions, so connecting one doesn’t connect the other.',
+    kind: 'inbox',
+    brandColor: '#EA4335',
+    Icon: SiGmail,
+    base: '/api/v1/integrations/gmail',
   },
 ];
 
@@ -81,7 +94,9 @@ function ProductivityCard({ def }: { def: ProviderDef }) {
   const disconnect = async () => {
     const ok = await confirm({
       title: `Disconnect ${def.label}?`,
-      message: 'New activities will stop syncing to this calendar.',
+      message: def.kind === 'inbox'
+        ? 'Email threads will stop being logged as activities.'
+        : 'New activities will stop syncing to this calendar.',
       confirmLabel: 'Disconnect',
       confirmingLabel: 'Disconnecting…',
       tone: 'default',
@@ -138,7 +153,7 @@ function ProductivityCard({ def }: { def: ProviderDef }) {
             fontSize: 11, color: 'var(--text-dim)', marginTop: 2,
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
           }}>
-            {status?.connected ? (status.email || 'Connected') : 'Per-account calendar sync'}
+            {status?.connected ? (status.email || 'Connected') : (def.kind === 'inbox' ? 'Per-account email logging' : 'Per-account calendar sync')}
           </div>
         </div>
         {pill && (
@@ -195,8 +210,8 @@ export default function ProductivityIntegrationsSection() {
         <Calendar aria-hidden size={14} strokeWidth={2} /> Productivity &amp; SSO
       </div>
       <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 12, maxWidth: 560 }}>
-        Per-account calendar sync for reps. Each person connects their own account — nothing
-        here is shared org-wide, and disconnecting only affects that person&rsquo;s sync.
+        Per-account calendar and email sync for reps. Each person connects their own account —
+        nothing here is shared org-wide, and disconnecting only affects that person&rsquo;s sync.
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
         {PROVIDERS.map((p) => <ProductivityCard key={p.id} def={p} />)}
