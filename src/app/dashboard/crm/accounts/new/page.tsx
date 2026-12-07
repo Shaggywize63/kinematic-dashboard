@@ -23,7 +23,7 @@ const SUB_INDUSTRY_KEY = 'industry_category';
 
 export default function NewAccountPage() {
   const router = useRouter();
-  const [form, setForm] = useState({ name: '', industry: '' });
+  const [form, setForm] = useState({ name: '', industry: '', gstin: '' });
   // Location: address, state, PIN code, country (default India). Each is a built-in field gated by its override.
   const [loc, setLoc] = useState(emptyAccountLocation);
   // Geofence: the picked place's coordinates (built-in latitude / longitude columns). Set only from a Google pick —
@@ -106,6 +106,7 @@ export default function NewAccountPage() {
       const r = await crmAccounts.create({
         name: form.name,
         industry: form.industry || null,
+        ...(fields.isHidden('gstin') ? {} : { gstin: form.gstin.trim() || null }),
         ...accountLocationPayload(loc, 'create', fields.isHidden),
         // Geofence from the picked place (sent only when both are valid coordinates).
         ...(lat !== null && lng !== null ? { latitude: lat, longitude: lng } : {}),
@@ -249,7 +250,7 @@ export default function NewAccountPage() {
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-        {fld('name', 'Name')}{industryFld}{subIndustryFld}
+        {fld('name', 'Name')}{industryFld}{subIndustryFld}{fld('gstin', 'GSTIN')}
         {addressSearch}
         {locFld('address_line1')}{locFld('address_line2')}{locationPicker}{locFld('postal_code')}{locFld('country')}
         {/* Custom fields render inline inside this grid so admin-defined

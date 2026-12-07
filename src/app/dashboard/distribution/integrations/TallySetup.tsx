@@ -58,11 +58,12 @@ interface Master {
   status: 'new' | 'matched' | 'imported' | 'ignored'; match_method: string | null;
 }
 
-type AutoKey = 'sync_orders' | 'auto_create_ledgers' | 'auto_create_stock_items';
+type AutoKey = 'sync_orders' | 'auto_create_ledgers' | 'auto_create_stock_items' | 'sync_crm_deals';
 const AUTO_OPTIONS: Array<{ key: AutoKey; label: string; help: string }> = [
   { key: 'sync_orders', label: 'Send orders to Tally', help: 'Orders appear as Sales Orders with discounts, free goods and GST. Edits to an open order update it in Tally; a cancelled order is cancelled there. Its products must be in Tally (send them above, or Pull from Tally).' },
   { key: 'auto_create_ledgers', label: 'Keep dealers in sync', help: 'A new dealer becomes a Sundry Debtor ledger (GSTIN, PAN, address, credit limit and period, code as alias); an edited dealer is updated in Tally.' },
   { key: 'auto_create_stock_items', label: 'Keep products in sync', help: 'A new product becomes a stock item (code, stock group, unit, HSN, GST rate, selling rate); an edited product is updated in Tally.' },
+  { key: 'sync_crm_deals', label: 'Send won CRM deals to Tally', help: 'A won CRM deal posts as a Sales Voucher against the account’s ledger (CGST+SGST or IGST from its GSTIN); a deal that is reopened or lost is cancelled in Tally. Ledger-only — no stock items.' },
 ];
 
 const ICON = {
@@ -212,6 +213,7 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
     sync_orders: integration.config?.sync_orders === true,
     auto_create_ledgers: integration.config?.auto_create_ledgers === true,
     auto_create_stock_items: integration.config?.auto_create_stock_items === true,
+    sync_crm_deals: integration.config?.sync_crm_deals === true,
   });
   const [orderTrigger, setOrderTrigger] = useState<'approved' | 'placed'>(integration.config?.order_sync_trigger === 'placed' ? 'placed' : 'approved');
   const [pushed, setPushed] = useState<PushResult | null>(null);
