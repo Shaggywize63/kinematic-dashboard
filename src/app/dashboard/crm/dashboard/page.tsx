@@ -16,6 +16,7 @@ import { useClient } from '../../../../context/ClientContext';
 import PinnedOverviewSection from '../../../../components/crm/analytics/PinnedOverviewSection';
 import TelecallerOverviewStrip from '../../../../components/crm/analytics/TelecallerOverviewStrip';
 import PipelineAnomalyBanner from '../../../../components/crm/analytics/PipelineAnomalyBanner';
+import VoiceOfCustomerBanner from '../../../../components/crm/analytics/VoiceOfCustomerBanner';
 import { getStoredUser, canAccess } from '../../../../lib/auth';
 import { DEFAULT_LEAD_FORM, extractLeadForm, segmentPlural, type LeadFormConfig } from '../../../../lib/crmLeadForm';
 import { isItemVisible } from '../../../../lib/appCustomization';
@@ -385,6 +386,11 @@ export default function CrmDashboardPage() {
           lead or client config, so it sits above the per-tenant sections
           below. Renders nothing when there's nothing open. */}
       <PipelineAnomalyBanner />
+
+      {/* Module 9 (voice-of-customer trend mining): also org-wide. Unlike
+          the anomaly banner above, this is a read-only insights feed and
+          stays visible even with nothing found yet. */}
+      <VoiceOfCustomerBanner />
 
       {/* BMW home — leads whose follow-up date is due. Names link to each lead;
           "View all" opens the leads list pre-filtered to follow-ups due. */}

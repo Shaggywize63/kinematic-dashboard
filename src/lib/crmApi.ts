@@ -23,6 +23,7 @@ import type {
   DuplicateFlag,
   PipelineAnomaly,
   OutreachSequence,
+  VocTheme,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1442,6 +1443,16 @@ export const crmAi = {
     api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/resume`, {}),
   cancelOutreachSequence: (sequenceId: string) =>
     api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/cancel`, {}),
+  // Module 9 (voice-of-customer trend mining). Same shape as Module 7's
+  // org-wide feed — a periodic backend sweep (see voiceOfCustomer.service.ts)
+  // keeps this fresh on its own; listVoiceOfCustomerThemes just reads the
+  // latest period. checkVoiceOfCustomerThemesNow forces an immediate re-sweep
+  // scoped to the caller's own org/client. Pure read-only insights: no
+  // acknowledge route, unlike Module 7 — there's no alert state here.
+  listVoiceOfCustomerThemes: () =>
+    api.get<Wrapped<VocTheme[]>>(`${BASE}/ai/voice-of-customer`),
+  checkVoiceOfCustomerThemesNow: () =>
+    api.post<Wrapped<{ pairsChecked: number; pairsWithThemes: number; themesInserted: number; themes: VocTheme[] }>>(`${BASE}/ai/voice-of-customer/check-now`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

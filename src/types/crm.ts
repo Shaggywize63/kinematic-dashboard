@@ -561,6 +561,25 @@ export interface OutreachSequence {
   steps: OutreachStep[];
 }
 
+/** Module 9 (voice-of-customer trend mining). Also not a per-lead type —
+ *  one LLM call per (org, client) pair per sweep surfaces recurring customer
+ *  themes from recent lead/activity text (see voiceOfCustomer.service.ts).
+ *  Pure read-only insights: no acknowledge/resolve state. */
+export interface VocTheme {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  period_start: string;
+  period_end: string;
+  label: string;
+  description: string;
+  sentiment: 'positive' | 'negative' | 'neutral';
+  mention_count: number;
+  sample_quotes: string[];
+  trend: 'up' | 'down' | 'flat' | 'new';
+  created_at: string;
+}
+
 export interface Territory {
   id: string; org_id: string; name: string; description?: string | null;
   parent_id?: string | null; manager_id?: string | null; created_at: string;
