@@ -85,6 +85,13 @@ export interface Lead extends B2CFields {
   ghost_risk_score?: number | null;
   ghost_risk_reason?: string | null;
   ghost_risk_updated_at?: string | null;
+  /** Module 2 (conversational pre-qualification bot): mirrored from the most
+   *  recently concluded crm_lead_prequal_sessions row — see leadPrequal.service.ts.
+   *  null while no session has concluded (never started, or still active). */
+  prequal_status?: 'qualified' | 'unqualified' | 'needs_follow_up' | null;
+  prequal_summary?: string | null;
+  prequal_score?: number | null;
+  prequal_updated_at?: string | null;
   territory_id?: string | null;
   industry?: string | null;
   converted_at?: string | null;
@@ -419,6 +426,27 @@ export interface LeadRoutingCandidate {
 export interface GhostRiskResult {
   lead_id: string; score: number; days_idle: number;
   similar_ghosted: number; similar_closed: number; reason: string;
+}
+
+/** Module 2 (conversational pre-qualification bot) — mirrors
+ *  leadPrequal.service.ts's PrequalQualification/PrequalSession. */
+export interface PrequalQualification {
+  budget_band: string | null;
+  timeline: string | null;
+  decision_maker: string | null;
+  requirement_summary: string;
+  verdict: 'qualified' | 'unqualified' | 'needs_follow_up';
+  score: number;
+  notes: string;
+}
+export interface PrequalTranscriptEntry { role: 'bot' | 'lead'; content: string; ts: string }
+export interface PrequalSession {
+  id: string; org_id: string; lead_id: string; phone: string; channel: string;
+  status: 'active' | 'completed' | 'abandoned';
+  transcript: PrequalTranscriptEntry[];
+  turns: number;
+  qualification: PrequalQualification | null;
+  started_at: string; completed_at: string | null; last_message_at: string;
 }
 
 export interface Territory {

@@ -866,6 +866,14 @@ export default function LeadsListPage() {
                 <option value="ghost_risk:asc">Sort: Ghost risk (low–high)</option>
               </>
             )}
+            {/* Module 2 (conversational pre-qualification bot): backend resolves
+                this via SORT_COLUMNS['prequal'] → prequal_score (leads.service.ts). */}
+            {!isBmw && (
+              <>
+                <option value="prequal:desc">Sort: Pre-qual score (high–low)</option>
+                <option value="prequal:asc">Sort: Pre-qual score (low–high)</option>
+              </>
+            )}
           </Select>
         </div>
         <LayoutModeToggle mode={view.prefs.mode} onSetMode={view.setMode} modes={['table', 'cards', 'kanban']} />

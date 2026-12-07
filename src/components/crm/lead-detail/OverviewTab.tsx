@@ -10,6 +10,7 @@ import { renderMentions } from '../../messaging/MentionInput';
 import { Button, T } from '../../ui';
 import ContactCard from './ContactCard';
 import LeadContactsCard from './LeadContactsCard';
+import LeadPrequalCard from './LeadPrequalCard';
 import LeadRequirementCard from './LeadRequirementCard';
 import { ActivityRow } from './FeedItems';
 import EditActivityModal from '../EditActivityModal';
@@ -188,6 +189,12 @@ export default function OverviewTab({
           </div>
         </SectionCard>
       )}
+
+      {/* Module 2 (conversational pre-qualification bot): WhatsApp pre-qual
+          conversation status + a manual "start" action. Self-fetches, so no
+          gate here beyond the lead existing — the manual start itself is
+          gated server-side by crm_settings.config.ai_prequal_enabled. */}
+      <LeadPrequalCard leadId={lead.id} />
 
       <ContactCard
         lead={lead}

@@ -18,6 +18,7 @@ import type {
   AfterSalesTelecaller, AfterSalesConfig, AfterSalesRecordInput, AfterSalesImportResult, AfterSalesRecordRow,
   LeadRoutingCandidate,
   GhostRiskResult,
+  PrequalSession,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1373,6 +1374,14 @@ export const crmAi = {
   // Read-only: does not persist, so it's safe to call just to refresh a chip.
   coldLeadRiskPreview: (leadId: string) =>
     api.get<Wrapped<GhostRiskResult | null>>(`${BASE}/ai/cold-lead-risk/preview/${leadId}`),
+  // Module 2 (conversational pre-qualification bot). startLeadPrequal throws
+  // (via the api client's ApiError, with `.status`/`.body.code`) on 403
+  // PREQUAL_DISABLED / 404 NOT_FOUND / 400 NO_PHONE / 409 ALREADY_ACTIVE —
+  // the lead-detail card branches on those rather than a generic failure toast.
+  getLeadPrequal: (leadId: string) =>
+    api.get<Wrapped<PrequalSession | null>>(`${BASE}/ai/lead-prequal/${leadId}`),
+  startLeadPrequal: (leadId: string) =>
+    api.post<Wrapped<PrequalSession>>(`${BASE}/ai/lead-prequal/start/${leadId}`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>
