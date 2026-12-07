@@ -14,6 +14,7 @@ import LeadDuplicateCard from './LeadDuplicateCard';
 import LeadEnrichmentCard from './LeadEnrichmentCard';
 import LeadPrequalCard from './LeadPrequalCard';
 import LeadRequirementCard from './LeadRequirementCard';
+import LeadSentimentCard from './LeadSentimentCard';
 import { ActivityRow } from './FeedItems';
 import EditActivityModal from '../EditActivityModal';
 import SectionCard from './SectionCard';
@@ -221,6 +222,20 @@ export default function OverviewTab({
         reason={lead.duplicate_reason}
         checkedAt={lead.duplicate_checked_at}
         dismissed={lead.duplicate_dismissed}
+      />
+
+      {/* Module 6 (sentiment-triggered escalation): the lead's own
+          sentiment_* / escalation columns — no fetch of its own. A reading only
+          ever comes from an inbound WhatsApp reply or a rep note, so there's
+          no manual re-check button here, just the manager's acknowledge. */}
+      <LeadSentimentCard
+        leadId={lead.id}
+        label={lead.sentiment_label}
+        score={lead.sentiment_score}
+        reason={lead.sentiment_reason}
+        updatedAt={lead.sentiment_updated_at}
+        lastEscalatedAt={lead.last_escalated_at}
+        acknowledgedAt={lead.escalation_acknowledged_at}
       />
 
       <ContactCard

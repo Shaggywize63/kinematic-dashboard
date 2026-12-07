@@ -1399,6 +1399,12 @@ export const crmAi = {
     api.post<Wrapped<DuplicateFlag | null>>(`${BASE}/ai/lead-duplicates/${leadId}`, {}),
   dismissLeadDuplicate: (leadId: string) =>
     api.post<Wrapped<{ success: true }>>(`${BASE}/ai/lead-duplicates/${leadId}/dismiss`, {}),
+  // Module 6 (sentiment-triggered escalation). The sentiment reading itself
+  // only ever comes from an inbound WhatsApp reply or a rep note — there's
+  // no manual "re-check" here. This is the manager's "seen it, handling it",
+  // which clears the needs-attention banner without touching the reading.
+  acknowledgeSentimentEscalation: (leadId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/lead-sentiment/${leadId}/acknowledge`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

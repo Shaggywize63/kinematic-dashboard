@@ -113,6 +113,18 @@ export interface Lead extends B2CFields {
   duplicate_reason?: string | null;
   duplicate_checked_at?: string | null;
   duplicate_dismissed?: boolean;
+  /** Module 6 (sentiment-triggered escalation): written by a one-shot read on
+   *  every inbound WhatsApp reply or rep note — see sentimentEscalation.service.ts.
+   *  `last_escalated_at` is set only when a negative reading crossed the
+   *  escalation threshold; `escalation_acknowledged_at` is a manager's "seen
+   *  it" that does NOT clear the reading itself — a genuinely newer
+   *  escalation (last_escalated_at advances again) still needs attention. */
+  sentiment_label?: 'negative' | 'neutral' | 'positive' | null;
+  sentiment_score?: number | null;
+  sentiment_reason?: string | null;
+  sentiment_updated_at?: string | null;
+  last_escalated_at?: string | null;
+  escalation_acknowledged_at?: string | null;
   territory_id?: string | null;
   industry?: string | null;
   converted_at?: string | null;
