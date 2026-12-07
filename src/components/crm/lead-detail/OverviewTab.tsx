@@ -10,6 +10,7 @@ import { renderMentions } from '../../messaging/MentionInput';
 import { Button, T } from '../../ui';
 import ContactCard from './ContactCard';
 import LeadContactsCard from './LeadContactsCard';
+import LeadEnrichmentCard from './LeadEnrichmentCard';
 import LeadPrequalCard from './LeadPrequalCard';
 import LeadRequirementCard from './LeadRequirementCard';
 import { ActivityRow } from './FeedItems';
@@ -195,6 +196,18 @@ export default function OverviewTab({
           gate here beyond the lead existing — the manual start itself is
           gated server-side by crm_settings.config.ai_prequal_enabled. */}
       <LeadPrequalCard leadId={lead.id} />
+
+      {/* Module 4 (lead enrichment): the lead's own enrichment_* columns —
+          no fetch of its own, just a manual "Enrich now" re-run action. */}
+      <LeadEnrichmentCard
+        leadId={lead.id}
+        industry={lead.enrichment_industry}
+        companySize={lead.enrichment_company_size}
+        valueBand={lead.enrichment_value_band}
+        urgency={lead.enrichment_urgency}
+        summary={lead.enrichment_summary}
+        updatedAt={lead.enrichment_updated_at}
+      />
 
       <ContactCard
         lead={lead}

@@ -19,6 +19,7 @@ import type {
   LeadRoutingCandidate,
   GhostRiskResult,
   PrequalSession,
+  LeadEnrichmentResult,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1382,6 +1383,13 @@ export const crmAi = {
     api.get<Wrapped<PrequalSession | null>>(`${BASE}/ai/lead-prequal/${leadId}`),
   startLeadPrequal: (leadId: string) =>
     api.post<Wrapped<PrequalSession>>(`${BASE}/ai/lead-prequal/start/${leadId}`, {}),
+  // Module 4 (lead enrichment). Runs once automatically right after a lead
+  // is created; this is the manual re-run ("Enrich now") for an older lead
+  // or one whose requirement changed. `data` is null when the model call
+  // or parse failed — nothing was written, so the lead's existing
+  // enrichment_* fields (if any) are unchanged.
+  enrichLead: (leadId: string) =>
+    api.post<Wrapped<LeadEnrichmentResult | null>>(`${BASE}/ai/lead-enrichment/${leadId}`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

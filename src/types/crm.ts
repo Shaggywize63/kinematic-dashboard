@@ -92,6 +92,16 @@ export interface Lead extends B2CFields {
   prequal_summary?: string | null;
   prequal_score?: number | null;
   prequal_updated_at?: string | null;
+  /** Module 4 (lead enrichment): one-shot LLM inference, written once by a
+   *  fire-and-forget call right after create (or a manual "Enrich now") —
+   *  see leadEnrichment.service.ts. Any field may be null when there was
+   *  too little on the lead to infer it. */
+  enrichment_industry?: string | null;
+  enrichment_company_size?: 'micro' | 'small' | 'medium' | 'large' | 'enterprise' | null;
+  enrichment_value_band?: 'low' | 'medium' | 'high' | null;
+  enrichment_urgency?: 'low' | 'medium' | 'high' | null;
+  enrichment_summary?: string | null;
+  enrichment_updated_at?: string | null;
   territory_id?: string | null;
   industry?: string | null;
   converted_at?: string | null;
@@ -440,6 +450,18 @@ export interface PrequalQualification {
   notes: string;
 }
 export interface PrequalTranscriptEntry { role: 'bot' | 'lead'; content: string; ts: string }
+
+/** Module 4 (lead enrichment) — mirrors leadEnrichment.service.ts's
+ *  LeadEnrichment. Returned by POST /api/v1/crm/ai/lead-enrichment/:leadId;
+ *  null when the LLM call or parse failed (nothing was written). */
+export interface LeadEnrichmentResult {
+  industry: string | null;
+  company_size_band: 'micro' | 'small' | 'medium' | 'large' | 'enterprise' | null;
+  value_band: 'low' | 'medium' | 'high' | null;
+  urgency: 'low' | 'medium' | 'high' | null;
+  summary: string;
+  updated_at: string;
+}
 export interface PrequalSession {
   id: string; org_id: string; lead_id: string; phone: string; channel: string;
   status: 'active' | 'completed' | 'abandoned';
