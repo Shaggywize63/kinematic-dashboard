@@ -1481,6 +1481,13 @@ export const crmIntegrations = {
     ),
 };
 
+// --- Integration marketplace: "request this" interest capture for the
+// not-yet-built apps the Marketplace page shows alongside working ones ---
+export const crmIntegrationRequests = {
+  create: (body: { provider_key: string; provider_label: string; note?: string }) =>
+    api.post<Wrapped<{ id: string }>>(`${BASE}/integration-requests`, body),
+};
+
 // --- Consent ledger (DPDP §6/§7/§9) ---
 export interface ConsentRecord {
   id: string;
