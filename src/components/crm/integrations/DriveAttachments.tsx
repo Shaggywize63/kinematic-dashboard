@@ -67,8 +67,10 @@ export default function DriveAttachments({ entityType, entityId }: { entityType:
 
   const reload = useCallback(async () => {
     try {
-      const r = await api.get<DriveAttachment[]>(`/api/v1/crm/drive-attachments?entity_type=${entityType}&entity_id=${entityId}`);
-      setFiles(r);
+      const r = await api.get<unknown>(`/api/v1/crm/drive-attachments?entity_type=${entityType}&entity_id=${entityId}`);
+      // The backend's generic list route returns a raw array; guard against
+      // an unexpected shape (e.g. a wrapped envelope) instead of crashing.
+      setFiles(Array.isArray(r) ? r : Array.isArray((r as { data?: unknown })?.data) ? (r as { data: DriveAttachment[] }).data : []);
     } catch {
       setFiles([]);
     }
