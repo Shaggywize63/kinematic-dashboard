@@ -72,7 +72,19 @@ export default function ContactsListPage() {
     }).catch(() => {});
   }, []);
 
-  const filtered = contacts.filter((c) => !q || `${c.full_name || ''} ${c.email || ''} ${c.account_name || ''}`.toLowerCase().includes(q.toLowerCase()));
+  // `full_name` is never set by the backend for a contact — every other render
+  // site here (the table row, the delete-confirm label) falls back to
+  // first_name + last_name, but the search only checked full_name, so it only
+  // ever matched the account name: a contact's own name search silently found
+  // nothing unless full_name happened to be populated.
+  const filtered = contacts.filter((c) => {
+    if (!q) return true;
+    const haystack = [
+      c.full_name, `${c.first_name || ''} ${c.last_name || ''}`.trim(),
+      c.email, c.phone, c.mobile, c.title, c.account_name,
+    ].filter(Boolean).join(' ').toLowerCase();
+    return haystack.includes(q.toLowerCase());
+  });
   const { pageItems: pagedContacts, bar } = usePagination(filtered);
 
   const actions = (
