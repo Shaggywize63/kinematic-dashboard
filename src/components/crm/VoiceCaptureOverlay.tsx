@@ -14,11 +14,15 @@
  *    hands the structured fields back to the caller (which merges them into the
  *    form's state, still gated by the field-override contract). A live orb +
  *    transcript animate in-place on the same page. Voice is input only.
+ *  - `InlineActivityVoiceCapture` — the same press-and-hold control, pointed at
+ *    `/crm/ai/extract-activity` instead, for the Log Activity form. A typed note
+ *    goes through the identical endpoint via a plain textarea + button (no mic
+ *    needed) — see the `Activity Smart Fill` block in the activities/new page.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import KiniMascot from './KiniMascot';
 import { useSpeechRecognition } from '../../lib/useSpeechRecognition';
-import { crmAi, type ExtractedLead } from '../../lib/crmApi';
+import { crmAi, type ExtractedActivity, type ExtractedLead } from '../../lib/crmApi';
 
 // Keyframes the orb + panel need. Injected inline so the surface is
 // self-contained wherever it renders (the lead form doesn't carry KINI's
@@ -422,6 +426,238 @@ export function InlineLeadVoiceCapture({
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Fill with voice</span>
+              <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text-dim)' }}>Hold to speak · release to fill</span>
+            </span>
+            <span style={{ fontFamily: 'var(--font-jetbrains)', fontSize: 10.5, letterSpacing: '0.08em', color: 'var(--text-mute)', flexShrink: 0 }}>KINI</span>
+          </>
+        )}
+      </div>
+
+      {phase === 'error' && error && (
+        <div style={{ marginTop: 8, fontSize: 12.5, lineHeight: 1.45, color: 'var(--red)' }}>
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Same press-and-hold control as InlineLeadVoiceCapture, pointed at
+// `/crm/ai/extract-activity` for the Log Activity form. No `isB2C` — an
+// activity has no B2C/B2B persona switch.
+export function InlineActivityVoiceCapture({
+  onExtracted,
+}: {
+  onExtracted: (e: ExtractedActivity) => void;
+}) {
+  const isMobile = useIsMobile();
+  const [phase, setPhase] = useState<VoicePhase>('idle');
+  const [transcriptView, setTranscriptView] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const transcriptRef = useRef('');
+  const speech = useSpeechRecognition({
+    continuous: true,
+    onResult: (text) => {
+      transcriptRef.current = (transcriptRef.current ? `${transcriptRef.current} ${text}` : text).trim();
+      setTranscriptView(transcriptRef.current);
+    },
+  });
+
+  const onExtractedRef = useRef(onExtracted);
+  useEffect(() => { onExtractedRef.current = onExtracted; }, [onExtracted]);
+
+  const holdingRef = useRef(false);
+  const submitRef = useRef(false);
+  const successTimerRef = useRef<number | null>(null);
+
+  const clearSuccessTimer = () => {
+    if (successTimerRef.current != null) { window.clearTimeout(successTimerRef.current); successTimerRef.current = null; }
+  };
+
+  const resetIdle = useCallback(() => {
+    transcriptRef.current = '';
+    setTranscriptView('');
+    setError(null);
+    setPhase('idle');
+  }, []);
+
+  const finalizeSubmit = useCallback(async () => {
+    const t = transcriptRef.current.trim();
+    if (t.length < 3) { resetIdle(); return; }
+    setError(null);
+    setPhase('processing');
+    try {
+      const data = await crmAi.extractActivity({ transcript: t, now: new Date().toISOString() });
+      onExtractedRef.current(data);
+      setPhase('success');
+      clearSuccessTimer();
+      successTimerRef.current = window.setTimeout(() => resetIdle(), 1600);
+    } catch (e) {
+      setError(friendlyError(e));
+      setPhase('error');
+    }
+  }, [resetIdle]);
+
+  const finalizeRef = useRef(finalizeSubmit);
+  useEffect(() => { finalizeRef.current = finalizeSubmit; }, [finalizeSubmit]);
+  const prevListeningRef = useRef(false);
+  useEffect(() => {
+    const was = prevListeningRef.current;
+    prevListeningRef.current = speech.listening;
+    if (was && !speech.listening && submitRef.current) {
+      submitRef.current = false;
+      void finalizeRef.current();
+    }
+  }, [speech.listening]);
+
+  useEffect(() => () => { clearSuccessTimer(); try { speech.cancel(); } catch { /* */ } }, [speech]);
+
+  useEffect(() => {
+    if (!speech.error) return;
+    if (phase !== 'listening' && phase !== 'processing') return;
+    holdingRef.current = false;
+    submitRef.current = false;
+    setError(speech.error);
+    setPhase('error');
+  }, [speech.error, phase]);
+
+  const beginHold = useCallback(() => {
+    if (!speech.supported) return;
+    if (holdingRef.current || phase === 'processing') return;
+    clearSuccessTimer();
+    holdingRef.current = true;
+    submitRef.current = false;
+    transcriptRef.current = '';
+    setTranscriptView('');
+    setError(null);
+    setPhase('listening');
+    speech.start();
+  }, [speech, phase]);
+
+  const endHold = useCallback((submit: boolean) => {
+    if (!holdingRef.current) return;
+    holdingRef.current = false;
+    if (!submit) {
+      submitRef.current = false;
+      try { speech.cancel(); } catch { /* */ }
+      resetIdle();
+      return;
+    }
+    if (speech.listening) {
+      submitRef.current = true;
+      const hasWords = !!transcriptRef.current.trim() || !!speech.interim.trim();
+      setPhase(hasWords ? 'processing' : 'idle');
+      try { speech.stop(); } catch { /* */ }
+    } else {
+      void finalizeSubmit();
+    }
+  }, [speech, resetIdle, finalizeSubmit]);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ }
+    beginHold();
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* */ }
+    endHold(true);
+  };
+  const onPointerCancel = () => endHold(false);
+  const onPointerLeave = () => { if (holdingRef.current) endHold(true); };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); beginHold(); }
+  };
+  const onKeyUp = (e: React.KeyboardEvent) => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); endHold(true); }
+  };
+
+  const listening = phase === 'listening';
+  const processing = phase === 'processing';
+  const success = phase === 'success';
+  const expanded = listening || processing || success;
+  const orbSize = isMobile ? 54 : 62;
+  const preview = [transcriptRef.current, speech.interim].filter(Boolean).join(' ').trim();
+
+  if (!speech.supported) {
+    return (
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 10, width: '100%',
+        padding: '11px 14px', marginBottom: 18, borderRadius: 8,
+        border: '1px solid var(--border)', background: 'var(--s3)',
+        fontSize: 12, color: 'var(--text-dim)',
+      }}>
+        <MicGlyph size={16} />
+        Voice fill isn’t supported in this browser — type the note in below.
+      </div>
+    );
+  }
+
+  const statusLabel = listening ? 'Listening…' : processing ? 'Reading…' : success ? 'Filled in from voice' : '';
+  const statusColor = success ? 'var(--ok)' : 'var(--red)';
+
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <style>{VOICE_KEYFRAMES}</style>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="Hold to log this activity with your voice"
+        aria-pressed={listening}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onPointerLeave={onPointerLeave}
+        onKeyDown={onKeyDown}
+        onKeyUp={onKeyUp}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{
+          touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          display: 'flex', alignItems: 'center', gap: 14, width: '100%',
+          padding: expanded ? '16px 16px' : '11px 14px', borderRadius: 8,
+          border: `1px solid ${listening ? 'var(--red)' : 'var(--border)'}`,
+          background: listening ? 'var(--red-w)' : 'var(--s3)',
+          cursor: processing ? 'wait' : 'pointer', textAlign: 'left',
+          boxShadow: listening ? '0 0 0 3px rgba(208,30,44,0.16)' : 'none',
+          transition: 'padding 0.15s ease, background 0.15s ease, border-color 0.15s ease',
+        }}
+      >
+        {expanded ? (
+          <>
+            <VoiceOrb level={processing ? 0.45 : success ? 0.2 : speech.level} size={orbSize} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontFamily: 'var(--font-jetbrains)', fontSize: 10.5, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: statusColor }}>
+                  {statusLabel}
+                </span>
+                {processing && (
+                  <span style={{ width: 13, height: 13, border: '2px solid var(--border)', borderTopColor: 'var(--red)', borderRadius: '50%', display: 'inline-block', animation: 'kmvc-spin 0.7s linear infinite' }} />
+                )}
+              </span>
+              <span style={{
+                display: 'block', marginTop: 4, fontSize: 13, lineHeight: 1.4,
+                color: preview ? 'var(--text)' : 'var(--text-dim)',
+                maxHeight: 60, overflowY: 'auto',
+              }}>
+                {success
+                  ? 'Activity filled in — review and save.'
+                  : (preview || (listening ? 'Keep talking — release when you’re done.' : 'Reading what you said…'))}
+              </span>
+            </span>
+          </>
+        ) : (
+          <>
+            <span style={{
+              width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
+              background: 'var(--red)', boxShadow: '0 0 0 4px var(--red-w)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}>
+              <MicGlyph size={16} color="#fff" />
+            </span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Log by voice</span>
               <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text-dim)' }}>Hold to speak · release to fill</span>
             </span>
             <span style={{ fontFamily: 'var(--font-jetbrains)', fontSize: 10.5, letterSpacing: '0.08em', color: 'var(--text-mute)', flexShrink: 0 }}>KINI</span>

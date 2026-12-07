@@ -1,8 +1,9 @@
 'use client';
-import { useState, FormEvent } from 'react';
+import { useState, useEffect, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, Route, Sparkles, Truck } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, LayoutGrid, Loader2, Lock, Mail, Route, Sparkles, Truck } from 'lucide-react';
+import { SiGoogle } from 'react-icons/si';
 import api, { API_BASE_URL } from '../../lib/api';
 import * as demo from '../../lib/demoMocks';
 import { saveSession, landingRouteFor, detectIdentitySwitch, recordLoginIdentity } from '../../lib/auth';
@@ -47,6 +48,29 @@ export default function LoginPage() {
   const [error, setError]       = useState('');
   const router = useRouter();
   const narrow = useIsCompact(960);
+  const [sso, setSso] = useState<{ google: boolean; microsoft: boolean }>({ google: false, microsoft: false });
+
+  // SSO (Phase 4 of the integrations plan) — web dashboard only, Kinematic
+  // tenant only for now (see lib/sso.ts on the backend). Ask the backend
+  // which providers are actually turned on so the buttons only appear once
+  // ops has configured them in GoTrue; never assume both are live.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/auth/sso/providers?project=kinematic`);
+        const json = await res.json();
+        if (json?.success && json.data) setSso({ google: !!json.data.google, microsoft: !!json.data.microsoft });
+      } catch { /* no SSO buttons if the check fails — password login still works */ }
+    })();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('sso_error') === 'not_enabled') {
+      setError('Single sign-on is not enabled for your organization. Sign in with your password instead.');
+    }
+  }, []);
+
+  const startSso = (provider: 'google' | 'microsoft') => {
+    window.location.href = `${API_BASE_URL}/api/v1/auth/sso/${provider}/start?project=kinematic`;
+  };
 
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+/.test(email);
 
@@ -296,6 +320,36 @@ export default function LoginPage() {
               <a href="/auth/forgot-password" style={{ color: T.text, fontWeight: 600, textDecoration: 'none', borderBottom: `1px solid ${T.borderStrong}` }}>Reset it</a>
             </p>
           </form>
+
+          {(sso.google || sso.microsoft) && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: T.mute, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                <span style={{ flex: 1, height: 1, background: T.border }} />
+                or
+                <span style={{ flex: 1, height: 1, background: T.border }} />
+              </div>
+              {sso.google && (
+                <button
+                  type="button"
+                  onClick={() => startSso('google')}
+                  style={{ height: 40, width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, borderRadius: T.radius.md, border: `1px solid ${T.border}`, background: T.raised, color: T.text, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  <SiGoogle size={15} />
+                  Continue with Google
+                </button>
+              )}
+              {sso.microsoft && (
+                <button
+                  type="button"
+                  onClick={() => startSso('microsoft')}
+                  style={{ height: 40, width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, borderRadius: T.radius.md, border: `1px solid ${T.border}`, background: T.raised, color: T.text, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}
+                >
+                  <LayoutGrid size={15} strokeWidth={1.8} />
+                  Continue with Microsoft
+                </button>
+              )}
+            </div>
+          )}
 
           {narrow && (
             <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: '20px 0 0', borderTop: `1px solid ${T.border}`, display: 'grid', gap: 12 }}>

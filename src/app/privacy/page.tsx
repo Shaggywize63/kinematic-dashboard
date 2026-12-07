@@ -273,12 +273,13 @@ export default function PrivacyPage() {
 
         <h2 style={h2}>7. International transfers</h2>
         <p style={p}>
-          The Service is currently hosted in{' '}
-          <strong>Australia — Supabase ap-southeast-2 (Sydney)</strong>, and some
-          sub-processors are located in the <strong>United States</strong>. Where we
-          transfer personal data across borders we rely on Standard Contractual Clauses,
-          and for Indian data we comply with DPDP §16. A copy of the safeguards is
-          available on request.
+          The Service — the backend API, the web dashboard, and the underlying
+          database/authentication/storage layer — is hosted on{' '}
+          <strong>Amazon Web Services, ap-south-1 (Mumbai, India)</strong>. Some
+          sub-processors (Section 13) are located outside India, including the{' '}
+          <strong>United States</strong>. Where we transfer personal data across
+          borders we rely on Standard Contractual Clauses, and for Indian data we
+          comply with DPDP §16. A copy of the safeguards is available on request.
         </p>
 
         <h2 style={h2}>8. Your rights</h2>
@@ -366,24 +367,13 @@ export default function PrivacyPage() {
             <tbody>
               <tr>
                 <td style={cell}>
-                  <strong>Supabase</strong>
+                  <strong>Amazon Web Services (AWS)</strong>
                 </td>
-                <td style={cell}>Managed Postgres, Auth, Storage</td>
-                <td style={cell}>ap-southeast-2 (Sydney, Australia)</td>
-              </tr>
-              <tr>
                 <td style={cell}>
-                  <strong>Railway</strong>
+                  Cloud hosting for the backend API, web dashboard, and database/
+                  authentication/storage layer
                 </td>
-                <td style={cell}>Backend API hosting</td>
-                <td style={cell}>United States</td>
-              </tr>
-              <tr>
-                <td style={cell}>
-                  <strong>Vercel</strong>
-                </td>
-                <td style={cell}>Web dashboard hosting</td>
-                <td style={cell}>United States (edge/global)</td>
+                <td style={cell}>ap-south-1 (Mumbai, India)</td>
               </tr>
               <tr>
                 <td style={cell}>
@@ -469,8 +459,8 @@ export default function PrivacyPage() {
           you are field staff, we collect your{' '}
           <strong>attendance selfie and precise location during working hours</strong> for
           workforce management and attendance verification. Your data is used only for
-          these purposes, shared with the service providers listed above, and hosted in
-          Australia (Supabase ap-southeast-2, Sydney); some providers are outside India.
+          these purposes, shared with the service providers listed above, and hosted on
+          AWS in India (ap-south-1, Mumbai); some providers are outside India.
           You may <strong>access</strong>, <strong>correct</strong>, or{' '}
           <strong>erase</strong> your data, <strong>nominate</strong> another person, and{' '}
           <strong>raise a grievance</strong> by contacting the Grievance Officer,{' '}

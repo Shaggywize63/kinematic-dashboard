@@ -480,6 +480,11 @@ export interface ActivitySummary {
     unset: number;
   };
 }
+export interface RankedActivity {
+  activity: Activity & Record<string, unknown>;
+  score: number;
+  reason: string;
+}
 export const crmActivities = {
   ...crud<Activity>(`${BASE}/activities`),
   calendar: (params: { from: string; to: string }) =>
@@ -489,6 +494,12 @@ export const crmActivities = {
   // server-side instead of `.length` on the current page.
   summary: (params: Record<string, string | number | undefined> = {}) =>
     api.get<Wrapped<ActivitySummary>>(`${BASE}/activities/summary${qs(params)}`),
+  // Deterministic (no AI call) urgency ranking of open activities — "what should I do first".
+  // `team: true` asks for the manager/admin view over the whole client's worklist.
+  nextBest: (params: { team?: boolean; limit?: number } = {}) =>
+    api.get<Wrapped<RankedActivity[]>>(`${BASE}/activities/next-best${qs({
+      team: params.team ? 'true' : undefined, limit: params.limit,
+    })}`),
 };
 
 // Per-FE / per-hierarchy-level daily lead targets. Managers read/set.
@@ -1282,6 +1293,20 @@ export const crmAnalytics = {
 // ones onto the Create Lead form (still gated by the field-override contract,
 // so a value for an admin-hidden field never renders). Mirrors the backend +
 // iOS ExtractedLead shape exactly.
+// Structured activity fields returned by POST /crm/ai/extract-activity — the "Smart fill" / voice
+// backend for the Log Activity form. `due_at` is only ever set when `status` is 'open'; `outcome`
+// only when `status` is 'completed'. Mirrors the backend ExtractedActivity shape exactly.
+export interface ExtractedActivity {
+  type: 'call' | 'meeting' | 'email' | 'note' | 'task' | 'sms' | 'whatsapp';
+  subject: string | null;
+  body: string | null;
+  due_at: string | null;
+  status: 'open' | 'completed';
+  outcome: string | null;
+  priority: 'low' | 'normal' | 'medium' | 'high' | 'urgent' | null;
+  source: 'ai' | 'heuristic';
+}
+
 export interface ExtractedLead {
   first_name: string | null;
   last_name: string | null;
@@ -1313,6 +1338,11 @@ export const crmAi = {
   // KINI chat turn — it does not count against the monthly chat quota.
   extractLead: (body: { transcript: string; is_b2c: boolean }) =>
     api.post<Wrapped<ExtractedLead>>(`${BASE}/ai/extract-lead`, body).then((r) => r.data),
+  // Voice/text → structured activity fields (type, subject, body, due date, status, outcome,
+  // priority). Same shape of helper as extractLead: not a KINI chat turn, no quota spend, degrades
+  // to a keyword guess server-side on any AI failure rather than erroring.
+  extractActivity: (body: { transcript: string; now?: string }) =>
+    api.post<Wrapped<ExtractedActivity>>(`${BASE}/ai/extract-activity`, body).then((r) => r.data),
   draftReply: (body: { lead_id?: string; deal_id?: string; thread?: string; tone?: string; goal?: string }) =>
     api.post<Wrapped<{ subject: string; body_html: string; body_text: string }>>(
       `${BASE}/ai/draft-reply`,

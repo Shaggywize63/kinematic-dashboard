@@ -9,7 +9,7 @@ import { getSupabase } from '../lib/supabase';
  * `onChange` callback — typically the page's existing `load()` so the row
  * gets merged through the regular state pipeline (with all enrichments).
  *
- * Falls back to a no-op if NEXT_PUBLIC_SUPABASE_ANON_KEY isn't configured
+ * Falls back to a no-op if NEXT_PUBLIC_DATA_API_ANON_KEY isn't configured
  * — the page's existing 15s visible-tab poll continues to work.
  */
 export function useRealtimeAttendance(onChange: () => void): void {

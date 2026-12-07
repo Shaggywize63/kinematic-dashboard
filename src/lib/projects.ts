@@ -24,12 +24,12 @@ export interface SupabaseClientConfig {
 
 const CONFIGS: Record<string, SupabaseClientConfig> = {
   [DEFAULT_PROJECT]: {
-    url: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+    url: process.env.NEXT_PUBLIC_DATA_API_URL || '',
+    anonKey: process.env.NEXT_PUBLIC_DATA_API_ANON_KEY || '',
   },
   kinematic: {
-    url: process.env.NEXT_PUBLIC_KINEMATIC_SUPABASE_URL || '',
-    anonKey: process.env.NEXT_PUBLIC_KINEMATIC_SUPABASE_ANON_KEY || '',
+    url: process.env.NEXT_PUBLIC_KINEMATIC_DATA_API_URL || '',
+    anonKey: process.env.NEXT_PUBLIC_KINEMATIC_DATA_API_ANON_KEY || '',
   },
 };
 
