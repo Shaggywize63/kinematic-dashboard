@@ -38,7 +38,11 @@ export default function LeadPrequalCard({ leadId }: { leadId: string }) {
     let live = true;
     setLoaded(false);
     crmAi.getLeadPrequal(leadId)
-      .then((res) => { if (live) setSession(res.data ?? null); })
+      // The contract is PrequalSession | null; guard against anything else (an
+      // unexpected shape from a malformed response) collapsing to the `null`
+      // branch the rest of this component already renders correctly, rather
+      // than treating it as a session and crashing on a missing field below.
+      .then((res) => { if (live) setSession(res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? res.data : null); })
       .catch(() => { if (live) setSession(null); })
       .finally(() => { if (live) setLoaded(true); });
     return () => { live = false; };
