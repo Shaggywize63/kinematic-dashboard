@@ -10,6 +10,7 @@ import { renderMentions } from '../../messaging/MentionInput';
 import { Button, T } from '../../ui';
 import ContactCard from './ContactCard';
 import LeadContactsCard from './LeadContactsCard';
+import LeadDuplicateCard from './LeadDuplicateCard';
 import LeadEnrichmentCard from './LeadEnrichmentCard';
 import LeadPrequalCard from './LeadPrequalCard';
 import LeadRequirementCard from './LeadRequirementCard';
@@ -207,6 +208,19 @@ export default function OverviewTab({
         urgency={lead.enrichment_urgency}
         summary={lead.enrichment_summary}
         updatedAt={lead.enrichment_updated_at}
+      />
+
+      {/* Module 5 (semantic duplicate detection): the lead's own duplicate_*
+          columns — no fetch of its own beyond resolving the matched lead's
+          name. Shown unconditionally like the other AI cards above; it
+          renders to a quiet "check" prompt when there's no active flag. */}
+      <LeadDuplicateCard
+        leadId={lead.id}
+        duplicateOfLeadId={lead.duplicate_of_lead_id}
+        confidence={lead.duplicate_confidence}
+        reason={lead.duplicate_reason}
+        checkedAt={lead.duplicate_checked_at}
+        dismissed={lead.duplicate_dismissed}
       />
 
       <ContactCard

@@ -20,6 +20,7 @@ import type {
   GhostRiskResult,
   PrequalSession,
   LeadEnrichmentResult,
+  DuplicateFlag,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1390,6 +1391,14 @@ export const crmAi = {
   // enrichment_* fields (if any) are unchanged.
   enrichLead: (leadId: string) =>
     api.post<Wrapped<LeadEnrichmentResult | null>>(`${BASE}/ai/lead-enrichment/${leadId}`, {}),
+  // Module 5 (semantic duplicate detection). Runs once automatically right
+  // after a lead is created; this is the manual re-check for an older lead.
+  // `data` is null when the model call or parse failed — nothing was
+  // written. `dismissLeadDuplicate` is the rep's "not a duplicate" action.
+  checkLeadDuplicates: (leadId: string) =>
+    api.post<Wrapped<DuplicateFlag | null>>(`${BASE}/ai/lead-duplicates/${leadId}`, {}),
+  dismissLeadDuplicate: (leadId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/lead-duplicates/${leadId}/dismiss`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

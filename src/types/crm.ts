@@ -102,6 +102,17 @@ export interface Lead extends B2CFields {
   enrichment_urgency?: 'low' | 'medium' | 'high' | null;
   enrichment_summary?: string | null;
   enrichment_updated_at?: string | null;
+  /** Module 5 (semantic duplicate detection): written once by a fire-and-forget
+   *  call right after create (or a manual re-check) — see leadDuplicate.service.ts.
+   *  `duplicate_of_lead_id` only ever points at a medium/high-confidence match;
+   *  a low-confidence or no match clears it. `duplicate_dismissed` is a rep's
+   *  "not a duplicate" — the flag is suppressed from view without touching the
+   *  match data, so a later re-check can re-flag it. */
+  duplicate_of_lead_id?: string | null;
+  duplicate_confidence?: 'medium' | 'high' | null;
+  duplicate_reason?: string | null;
+  duplicate_checked_at?: string | null;
+  duplicate_dismissed?: boolean;
   territory_id?: string | null;
   industry?: string | null;
   converted_at?: string | null;
@@ -469,6 +480,20 @@ export interface PrequalSession {
   turns: number;
   qualification: PrequalQualification | null;
   started_at: string; completed_at: string | null; last_message_at: string;
+}
+
+/** Module 5 (semantic duplicate detection) — mirrors leadDuplicate.service.ts's
+ *  DuplicateFlag. Returned by POST /api/v1/crm/ai/lead-duplicates/:leadId;
+ *  null when the LLM call or parse failed (nothing was written). A
+ *  zero-candidate or no-match outcome still returns a value (all three
+ *  match fields null, `checked_at` set) — that's "checked, clean", distinct
+ *  from a failure, which returns null and leaves the lead's existing fields
+ *  (if any) untouched. */
+export interface DuplicateFlag {
+  duplicate_of_lead_id: string | null;
+  confidence: 'medium' | 'high' | null;
+  reason: string | null;
+  checked_at: string;
 }
 
 export interface Territory {
