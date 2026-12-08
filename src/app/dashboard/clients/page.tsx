@@ -187,6 +187,9 @@ export default function ClientManagement() {
   const [deleting, setDeleting] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState<string | null>(null);
+  const [creatingStaging, setCreatingStaging] = useState<string | null>(null);
+  const [bulkStagingBusy, setBulkStagingBusy] = useState(false);
+  const [bulkStagingMsg, setBulkStagingMsg] = useState('');
   // Automated onboarding: is a dedicated Supabase project (separate DB) per
   // client available on this deployment? Drives the create-form toggle.
   const [provisionAvail, setProvisionAvail] = useState<{ ok: boolean; reason?: string } | null>(null);
@@ -287,7 +290,35 @@ export default function ClientManagement() {
       alert(e?.response?.data?.error || e?.message || 'Login failed');
     }
   };
-  const openEdit = (c: Client, jumpTo?: string) => { 
+  // Self-service config staging: create this client's staging org on demand
+  // (idempotent server-side), then mark it as staged locally so the row swaps
+  // from "Create staging" to "Login" without a full reload.
+  const createStaging = async (c: Client) => {
+    setCreatingStaging(c.id);
+    try {
+      await api.createClientStaging(c.id);
+      setClients(prev => prev.map(x => x.id === c.id ? { ...x, has_staging: true } : x));
+    } catch (e: any) {
+      alert(e?.response?.data?.error || e?.message || 'Could not create the staging environment');
+    } finally {
+      setCreatingStaging(null);
+    }
+  };
+  // Backfill: create a staging org for every client that doesn't have one yet.
+  const bulkCreateStagingForAll = async () => {
+    setBulkStagingBusy(true); setBulkStagingMsg('');
+    try {
+      const r: any = await api.bulkCreateStaging();
+      const d = r?.data ?? r;
+      setBulkStagingMsg(`Done — ${d?.created ?? 0} created, ${d?.existing ?? 0} already had one${d?.failed ? `, ${d.failed} failed` : ''}.`);
+      await load();
+    } catch (e: any) {
+      setBulkStagingMsg(e?.response?.data?.error || e?.message || 'Bulk create failed');
+    } finally {
+      setBulkStagingBusy(false);
+    }
+  };
+  const openEdit = (c: Client, jumpTo?: string) => {
     jumpRef.current = jumpTo ?? null;
     // Filter out any legacy module IDs that might exist in the database (e.g. master_data)
     // but are not part of the new 20-module granular architecture.
@@ -477,11 +508,23 @@ export default function ClientManagement() {
         {/* Master-admin only: impersonate any user (self-gates to null for
             everyone else). Sits next to "Login as client" (per-row Envs). */}
         <ImpersonationControl />
+        {user?.role === 'super_admin' && (
+          <button onClick={() => { if (confirm('Create a staging environment for every client that doesn\'t have one yet?')) bulkCreateStagingForAll(); }}
+            disabled={bulkStagingBusy} title="Create a staging org for every client missing one"
+            style={{ height: 40, padding: '0 16px', border: `1px solid #F5A623`, borderRadius: 11, background: 'rgba(245,166,35,0.1)', cursor: bulkStagingBusy ? 'default' : 'pointer', color: '#F5A623', fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap', opacity: bulkStagingBusy ? 0.6 : 1 }}>
+            {bulkStagingBusy
+              ? <><svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ animation: 'kspin 0.7s linear infinite' }}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Creating…</>
+              : <><svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg> Create staging for all</>}
+          </button>
+        )}
         <button onClick={openAdd} style={{ background: C.red, color: '#fff', border: 'none', borderRadius: 11, padding: '10px 20px', fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, fontFamily: "'DM Sans', sans-serif", whiteSpace: 'nowrap' }}>
           <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><path d="M12 5v14M5 12h14"/></svg>
           Add Client
         </button>
       </div>
+      {bulkStagingMsg && (
+        <div style={{ marginTop: -8, marginBottom: 16, fontSize: 12.5, color: bulkStagingMsg.startsWith('Bulk create failed') ? C.red : '#F5A623', fontWeight: 600 }}>{bulkStagingMsg}</div>
+      )}
 
       {/* Active / Inactive tabs — a client flipped inactive drops into the Inactive tab */}
       <div role="tablist" aria-label="Filter clients by status" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
@@ -680,11 +723,22 @@ export default function ClientManagement() {
             </div>
             {expanded && canLogin && (
               <div style={{ padding: '0 20px 16px 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {(['production', 'staging'] as const).map(envK => (
+                {(['production', 'staging'] as const).map(envK => {
+                  const needsStaging = envK === 'staging' && !c.has_staging;
+                  return (
                   <div key={envK} style={{ display: 'flex', alignItems: 'center', gap: 12, background: C.s3, border: `1px solid ${C.border}`, borderRadius: 10, padding: '10px 14px' }}>
                     <div style={{ width: 8, height: 8, borderRadius: '50%', background: envK === 'production' ? C.green : '#F5A623' }} />
-                    <div style={{ flex: 1, fontSize: 13, fontWeight: 700, color: C.white, textTransform: 'capitalize' }}>{envK} org</div>
-                    {(() => { const k = `${c.id}:${envK}`; const busy = loggingIn === k; return (
+                    <div style={{ flex: 1, fontSize: 13, fontWeight: 700, color: C.white, textTransform: 'capitalize' }}>
+                      {envK} org
+                      {needsStaging && <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, color: C.grayd, textTransform: 'none' }}>— not set up yet</span>}
+                    </div>
+                    {needsStaging ? (
+                      <button onClick={() => createStaging(c)} disabled={creatingStaging === c.id} title="Create a staging environment for this client" style={{ height: 30, padding: '0 14px', border: '1px solid #F5A623', borderRadius: 9, background: 'rgba(245,166,35,0.1)', cursor: creatingStaging === c.id ? 'default' : 'pointer', color: '#F5A623', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, opacity: creatingStaging === c.id ? 0.6 : 1 }}>
+                        {creatingStaging === c.id
+                          ? <><svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ animation: 'kspin 0.7s linear infinite' }}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Creating…</>
+                          : <><svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg> Create staging</>}
+                      </button>
+                    ) : (() => { const k = `${c.id}:${envK}`; const busy = loggingIn === k; return (
                     <button onClick={() => loginAsClient(c, envK)} disabled={!!loggingIn} title={`Login to ${envK}`} style={{ height: 30, padding: '0 14px', border: `1px solid ${C.blue}`, borderRadius: 9, background: 'rgba(62,158,255,0.1)', cursor: loggingIn ? 'default' : 'pointer', color: C.blue, fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, opacity: (loggingIn && !busy) ? 0.5 : 1 }}>
                       {busy
                         ? <><svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} style={{ animation: 'kspin 0.7s linear infinite' }}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Logging in…</>
@@ -692,7 +746,8 @@ export default function ClientManagement() {
                     </button>
                     ); })()}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -44,6 +44,10 @@ export interface Client {
   data_project_key?: string | null;
   data_client_id?: string | null;
   max_active_users?: number | null;
+  // Does this client's production org already have a staging org promoting
+  // into it? Drives whether Client Management shows "Login" or "Create
+  // staging" for the staging environment row.
+  has_staging?: boolean;
   // Per-client app-UI customization (menu / bottom-tab / CRM-More visibility).
   // Returned by the client PATCH; also readable under settings.app_ui.
   app_ui?: import('../lib/appCustomization').AppCustomization;

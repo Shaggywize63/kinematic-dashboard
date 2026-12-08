@@ -703,6 +703,19 @@ class ApiClient {
     return this.post(`/api/v1/clients/${clientId}/login-as`, { env });
   }
 
+  /** Super-admin: create (or return, if one already exists) a client's
+   * staging org, seeded from production config (backend POST
+   * /clients/:id/staging). Idempotent — safe to call more than once. */
+  createClientStaging(clientId: string): Promise<any> {
+    return this.post(`/api/v1/clients/${clientId}/staging`, {});
+  }
+
+  /** Super-admin: create a staging org for every visible client that doesn't
+   * already have one (backend POST /clients/staging/bulk-create). */
+  bulkCreateStaging(): Promise<any> {
+    return this.post(`/api/v1/clients/staging/bulk-create`, {});
+  }
+
   /** Is automated per-client project provisioning available on this deployment?
    * Drives whether the "dedicated project" toggle is shown. */
   provisionPreflight(): Promise<{ ok: boolean; reason?: string }> {
