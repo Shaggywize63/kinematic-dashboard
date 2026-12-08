@@ -45,8 +45,14 @@ function write(page: string, userId: string | null, order: string[]): void {
  * appended in the page's own default order. Callers render whichever of
  * these ids they currently have a panel for and ignore the rest, so a
  * stale/renamed id in a save just drops out.
+ *
+ * `optionalIds` are panels that exist but are NOT shown until the user
+ * explicitly adds one (an "Add panel" picker calling `setOrder` with the id
+ * appended) — unlike `defaultOrder`, an optional id is never auto-appended,
+ * so it only appears in `order` once (and for as long as) the user's own
+ * saved order contains it.
  */
-export function usePanelOrder(page: PanelPage, defaultOrder: string[]): {
+export function usePanelOrder(page: PanelPage, defaultOrder: string[], optionalIds: string[] = []): {
   order: string[];
   setOrder: (next: string[]) => void;
 } {
@@ -75,9 +81,10 @@ export function usePanelOrder(page: PanelPage, defaultOrder: string[]): {
     };
   }, [page]);
 
+  const known = new Set([...defaultOrder, ...optionalIds]);
   const merged = !saved || saved.length === 0
     ? defaultOrder
-    : [...saved.filter((id) => defaultOrder.includes(id)), ...defaultOrder.filter((id) => !saved.includes(id))];
+    : [...saved.filter((id) => known.has(id)), ...defaultOrder.filter((id) => !saved.includes(id))];
 
   const setOrder = useCallback((next: string[]) => {
     setSaved(next);

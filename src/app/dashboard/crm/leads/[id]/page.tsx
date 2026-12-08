@@ -21,7 +21,7 @@ import { buildFieldHelpers, extractFieldOverrides, type FieldOverrides } from '.
 import { buildSectionHelpers, extractSectionOverrides, type SectionOverrides } from '../../../../../lib/crmSections';
 import { extractLeadStatuses, type LeadStatusOption } from '../../../../../lib/crmLeadStatuses';
 import { DEFAULT_LEAD_FORM, extractLeadForm, segmentName, type LeadFormConfig } from '../../../../../lib/crmLeadForm';
-import { Button, Card, EmptyState, T, useIsCompact } from '../../../../../components/ui';
+import { Button, Card, EmptyState, Select, T, useIsCompact } from '../../../../../components/ui';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import LeadHero from '../../../../../components/crm/lead-detail/LeadHero';
@@ -45,6 +45,11 @@ import DriveAttachments from '../../../../../components/crm/integrations/DriveAt
 import ScoreCard from '../../../../../components/crm/lead-detail/ScoreCard';
 import DisqualifiedBanner from '../../../../../components/crm/lead-detail/DisqualifiedBanner';
 import DetailSkeleton from '../../../../../components/crm/lead-detail/DetailSkeleton';
+import LeadPrequalCard from '../../../../../components/crm/lead-detail/LeadPrequalCard';
+import OutreachSequenceCard from '../../../../../components/crm/lead-detail/OutreachSequenceCard';
+import LeadEnrichmentCard from '../../../../../components/crm/lead-detail/LeadEnrichmentCard';
+import LeadDuplicateCard from '../../../../../components/crm/lead-detail/LeadDuplicateCard';
+import LeadSentimentCard from '../../../../../components/crm/lead-detail/LeadSentimentCard';
 import { useLeadUpdates } from '../../../../../components/crm/lead-detail/useLeadUpdates';
 import type { DetailActivity } from '../../../../../components/crm/lead-detail/format';
 import type { LeadTab, LifecycleLead, UserOption } from '../../../../../components/crm/lead-detail/types';
@@ -60,6 +65,16 @@ const TAB_IDS: LeadTab[] = ['overview', 'timeline', 'deals', 'insights', 'files'
 // The sidebar's built-in order. A tenant-gated panel (expenses/score/nba) that isn't
 // eligible to render for the current lead/user just drops out — see ReorderablePanels.
 const LEAD_SIDEBAR_DEFAULT_ORDER = ['people', 'coowners', 'expenses', 'score', 'nba'];
+// AI panels (Modules 2/4/5/6/8) — not shown on a lead by default; a rep adds the ones they
+// want from the "Add panel" picker below the sidebar, and can remove them again later.
+const LEAD_AI_PANEL_IDS = ['ai_prequal', 'ai_outreach', 'ai_enrichment', 'ai_duplicate', 'ai_sentiment'];
+const LEAD_AI_PANEL_LABELS: Record<string, string> = {
+  ai_prequal: 'Pre-qualification bot',
+  ai_outreach: 'AI outreach sequence',
+  ai_enrichment: 'Lead enrichment',
+  ai_duplicate: 'Duplicate check',
+  ai_sentiment: 'Sentiment & escalation',
+};
 
 /** Spark & Ray: the deal form in conversion mode for a lead (it reads the lead itself to prefill name / account). */
 const sparkConvertHref = (leadId: string) => `/dashboard/crm/deals/new?lead_id=${encodeURIComponent(leadId)}&convert=1`;
@@ -105,7 +120,9 @@ export default function LeadDetailPage() {
   const narrow = useIsCompact(960);
   // Per-user order of the sidebar intelligence cards (synced via /crm/panel-prefs). Must stay above the
   // loading/not-found early returns below, like every other hook in this component.
-  const { order: sidebarPanelOrder, setOrder: setSidebarPanelOrder } = usePanelOrder('lead_detail', LEAD_SIDEBAR_DEFAULT_ORDER);
+  const { order: sidebarPanelOrder, setOrder: setSidebarPanelOrder } = usePanelOrder('lead_detail', LEAD_SIDEBAR_DEFAULT_ORDER, LEAD_AI_PANEL_IDS);
+  // AI panel ids not yet added, for the "Add panel" picker.
+  const addableAiPanels = LEAD_AI_PANEL_IDS.filter((pid) => !sidebarPanelOrder.includes(pid));
 
   // Per-tenant built-in field overrides — the detail view is a render site like Create and Edit, so
   // hidden fields stay hidden and relabels apply.
@@ -589,36 +606,94 @@ export default function LeadDetailPage() {
           </div>
         </div>
 
-        <aside aria-label="Lead intelligence" style={{ minWidth: 0 }}>
-          <ReorderablePanels order={sidebarPanelOrder} onReorder={setSidebarPanelOrder} panels={{
-            // Connected-B2B (Spark & Ray): the customer people on this lead, with "Make primary" to change the nodal contact.
-            ...(showSection('lead_detail.people') ? { people: <LeadPeopleCard leadId={id} onChanged={reload} /> } : {}),
-            // Primary owner (reassignable here) + co-owners (peers who also see this lead).
-            coowners: <CoOwnersCard entity="leads" id={id} primaryOwnerId={lead.owner_id} primaryOwnerName={lead.owner_name} allowOwnerChange />,
-            // Connected-B2B: what was spent on this lead (claims linked to it) vs. the deal value. Gated here
-            // the same way the card gates itself internally, so a non-B2B tenant never gets an empty drag slot.
-            ...(isB2bClientActive() ? { expenses: <EntityExpensesCard kind="lead" id={id} /> } : {}),
-            // Score + boost suggestions are hidden for Consumer Champion reps AND for the Tata Tiscon tenant —
-            // their flow doesn't use the AI score-boost loop.
-            ...(showScore ? {
-              score: (
-                <>
-                  <ScoreCard lead={lead} score={score} scoring={scoring} onRescore={reScore} />
-                  <ScoreBoostSuggestions
-                    lead={lead as any}
-                    onEdit={() => { if (canEditLead) setEditOpen(true); }}
-                    onQualify={markQualified}
-                    busy={qualifying || scoring}
-                  />
-                </>
+        <aside aria-label="Lead intelligence" style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <ReorderablePanels
+            order={sidebarPanelOrder}
+            onReorder={setSidebarPanelOrder}
+            removableIds={LEAD_AI_PANEL_IDS}
+            onRemove={(pid) => setSidebarPanelOrder(sidebarPanelOrder.filter((x) => x !== pid))}
+            panels={{
+              // Connected-B2B (Spark & Ray): the customer people on this lead, with "Make primary" to change the nodal contact.
+              ...(showSection('lead_detail.people') ? { people: <LeadPeopleCard leadId={id} onChanged={reload} /> } : {}),
+              // Primary owner (reassignable here) + co-owners (peers who also see this lead).
+              coowners: <CoOwnersCard entity="leads" id={id} primaryOwnerId={lead.owner_id} primaryOwnerName={lead.owner_name} allowOwnerChange />,
+              // Connected-B2B: what was spent on this lead (claims linked to it) vs. the deal value. Gated here
+              // the same way the card gates itself internally, so a non-B2B tenant never gets an empty drag slot.
+              ...(isB2bClientActive() ? { expenses: <EntityExpensesCard kind="lead" id={id} /> } : {}),
+              // Score + boost suggestions are hidden for Consumer Champion reps AND for the Tata Tiscon tenant —
+              // their flow doesn't use the AI score-boost loop.
+              ...(showScore ? {
+                score: (
+                  <>
+                    <ScoreCard lead={lead} score={score} scoring={scoring} onRescore={reScore} />
+                    <ScoreBoostSuggestions
+                      lead={lead as any}
+                      onEdit={() => { if (canEditLead) setEditOpen(true); }}
+                      onQualify={markQualified}
+                      busy={qualifying || scoring}
+                    />
+                  </>
+                ),
+              } : {}),
+              // Next Best Action — AI manager-tier surface; hidden for the Consumer Champion FE flow since they
+              // don't act on it, removed entirely for BMW, and switchable off per client in Client Management.
+              ...((!isChampion && !isBmw && showSection('lead_detail.next_best_action'))
+                ? { nba: <NextBestActionCard action={nba} onLoad={loadNba} loading={nbaLoading} leadId={id} title={sections.labelFor('lead_detail.next_best_action', 'Next Best Action')} /> }
+                : {}),
+              // AI panels (Modules 2/4/5/6/8) — only rendered once the rep has added them via the picker
+              // below; LEAD_AI_PANEL_IDS not in sidebarPanelOrder simply never reach this map.
+              ai_prequal: <LeadPrequalCard leadId={id} />,
+              ai_outreach: <OutreachSequenceCard leadId={id} />,
+              ai_enrichment: (
+                <LeadEnrichmentCard
+                  leadId={id}
+                  industry={lead.enrichment_industry}
+                  companySize={lead.enrichment_company_size}
+                  valueBand={lead.enrichment_value_band}
+                  urgency={lead.enrichment_urgency}
+                  summary={lead.enrichment_summary}
+                  updatedAt={lead.enrichment_updated_at}
+                />
               ),
-            } : {}),
-            // Next Best Action — AI manager-tier surface; hidden for the Consumer Champion FE flow since they
-            // don't act on it, removed entirely for BMW, and switchable off per client in Client Management.
-            ...((!isChampion && !isBmw && showSection('lead_detail.next_best_action'))
-              ? { nba: <NextBestActionCard action={nba} onLoad={loadNba} loading={nbaLoading} leadId={id} title={sections.labelFor('lead_detail.next_best_action', 'Next Best Action')} /> }
-              : {}),
-          }} />
+              ai_duplicate: (
+                <LeadDuplicateCard
+                  leadId={id}
+                  duplicateOfLeadId={lead.duplicate_of_lead_id}
+                  confidence={lead.duplicate_confidence}
+                  reason={lead.duplicate_reason}
+                  checkedAt={lead.duplicate_checked_at}
+                  dismissed={lead.duplicate_dismissed}
+                />
+              ),
+              ai_sentiment: (
+                <LeadSentimentCard
+                  leadId={id}
+                  label={lead.sentiment_label}
+                  score={lead.sentiment_score}
+                  reason={lead.sentiment_reason}
+                  updatedAt={lead.sentiment_updated_at}
+                  lastEscalatedAt={lead.last_escalated_at}
+                  acknowledgedAt={lead.escalation_acknowledged_at}
+                />
+              ),
+            }}
+          />
+
+          {addableAiPanels.length > 0 && (
+            <Select
+              value=""
+              onChange={(e) => {
+                const pid = e.target.value;
+                if (pid) setSidebarPanelOrder([...sidebarPanelOrder, pid]);
+              }}
+              aria-label="Add intelligence panel"
+            >
+              <option value="">+ Add intelligence panel…</option>
+              {addableAiPanels.map((pid) => (
+                <option key={pid} value={pid}>{LEAD_AI_PANEL_LABELS[pid]}</option>
+              ))}
+            </Select>
+          )}
         </aside>
       </div>
 
