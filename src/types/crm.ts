@@ -80,6 +80,51 @@ export interface Lead extends B2CFields {
   owner_name?: string | null;
   score?: number | null;
   score_grade?: 'A' | 'B' | 'C' | 'D' | null;
+  /** Module 3 (cold-lead/ghosting prediction): 0-100, kept fresh by a periodic backend
+   *  sweep — see coldLeadRisk.service.ts. Only meaningful while the lead is open. */
+  ghost_risk_score?: number | null;
+  ghost_risk_reason?: string | null;
+  ghost_risk_updated_at?: string | null;
+  /** Module 2 (conversational pre-qualification bot): mirrored from the most
+   *  recently concluded crm_lead_prequal_sessions row — see leadPrequal.service.ts.
+   *  null while no session has concluded (never started, or still active). */
+  prequal_status?: 'qualified' | 'unqualified' | 'needs_follow_up' | null;
+  prequal_summary?: string | null;
+  prequal_score?: number | null;
+  prequal_updated_at?: string | null;
+  /** Module 4 (lead enrichment): one-shot LLM inference, written once by a
+   *  fire-and-forget call right after create (or a manual "Enrich now") —
+   *  see leadEnrichment.service.ts. Any field may be null when there was
+   *  too little on the lead to infer it. */
+  enrichment_industry?: string | null;
+  enrichment_company_size?: 'micro' | 'small' | 'medium' | 'large' | 'enterprise' | null;
+  enrichment_value_band?: 'low' | 'medium' | 'high' | null;
+  enrichment_urgency?: 'low' | 'medium' | 'high' | null;
+  enrichment_summary?: string | null;
+  enrichment_updated_at?: string | null;
+  /** Module 5 (semantic duplicate detection): written once by a fire-and-forget
+   *  call right after create (or a manual re-check) — see leadDuplicate.service.ts.
+   *  `duplicate_of_lead_id` only ever points at a medium/high-confidence match;
+   *  a low-confidence or no match clears it. `duplicate_dismissed` is a rep's
+   *  "not a duplicate" — the flag is suppressed from view without touching the
+   *  match data, so a later re-check can re-flag it. */
+  duplicate_of_lead_id?: string | null;
+  duplicate_confidence?: 'medium' | 'high' | null;
+  duplicate_reason?: string | null;
+  duplicate_checked_at?: string | null;
+  duplicate_dismissed?: boolean;
+  /** Module 6 (sentiment-triggered escalation): written by a one-shot read on
+   *  every inbound WhatsApp reply or rep note — see sentimentEscalation.service.ts.
+   *  `last_escalated_at` is set only when a negative reading crossed the
+   *  escalation threshold; `escalation_acknowledged_at` is a manager's "seen
+   *  it" that does NOT clear the reading itself — a genuinely newer
+   *  escalation (last_escalated_at advances again) still needs attention. */
+  sentiment_label?: 'negative' | 'neutral' | 'positive' | null;
+  sentiment_score?: number | null;
+  sentiment_reason?: string | null;
+  sentiment_updated_at?: string | null;
+  last_escalated_at?: string | null;
+  escalation_acknowledged_at?: string | null;
   territory_id?: string | null;
   industry?: string | null;
   converted_at?: string | null;
@@ -398,7 +443,141 @@ export interface AssignmentRule {
   criteria?: Record<string, unknown> | null;
   assign_to_user_id?: string | null; assign_to_team_id?: string | null;
   round_robin_pool?: string[] | null; pipeline_id?: string | null;
+  // 'round_robin' (default) rotates round_robin_pool in turn; 'ai' ranks the
+  // same pool by historical conversion fit for the incoming lead instead.
+  assign_mode?: 'round_robin' | 'ai';
   created_at: string; updated_at?: string;
+}
+
+export interface LeadRoutingCandidate {
+  user_id: string; score: number; similar_won: number; similar_total: number;
+  overall_conversion_rate: number; avg_days_to_convert: number | null; reason: string;
+}
+
+/** On-demand response from GET /api/v1/crm/ai/cold-lead-risk/preview/:leadId — same
+ *  scorer that the periodic sweep uses to keep Lead.ghost_risk_score fresh (Module 3). */
+export interface GhostRiskResult {
+  lead_id: string; score: number; days_idle: number;
+  similar_ghosted: number; similar_closed: number; reason: string;
+}
+
+/** Module 2 (conversational pre-qualification bot) — mirrors
+ *  leadPrequal.service.ts's PrequalQualification/PrequalSession. */
+export interface PrequalQualification {
+  budget_band: string | null;
+  timeline: string | null;
+  decision_maker: string | null;
+  requirement_summary: string;
+  verdict: 'qualified' | 'unqualified' | 'needs_follow_up';
+  score: number;
+  notes: string;
+}
+export interface PrequalTranscriptEntry { role: 'bot' | 'lead'; content: string; ts: string }
+
+/** Module 4 (lead enrichment) — mirrors leadEnrichment.service.ts's
+ *  LeadEnrichment. Returned by POST /api/v1/crm/ai/lead-enrichment/:leadId;
+ *  null when the LLM call or parse failed (nothing was written). */
+export interface LeadEnrichmentResult {
+  industry: string | null;
+  company_size_band: 'micro' | 'small' | 'medium' | 'large' | 'enterprise' | null;
+  value_band: 'low' | 'medium' | 'high' | null;
+  urgency: 'low' | 'medium' | 'high' | null;
+  summary: string;
+  updated_at: string;
+}
+export interface PrequalSession {
+  id: string; org_id: string; lead_id: string; phone: string; channel: string;
+  status: 'active' | 'completed' | 'abandoned';
+  transcript: PrequalTranscriptEntry[];
+  turns: number;
+  qualification: PrequalQualification | null;
+  started_at: string; completed_at: string | null; last_message_at: string;
+}
+
+/** Module 5 (semantic duplicate detection) — mirrors leadDuplicate.service.ts's
+ *  DuplicateFlag. Returned by POST /api/v1/crm/ai/lead-duplicates/:leadId;
+ *  null when the LLM call or parse failed (nothing was written). A
+ *  zero-candidate or no-match outcome still returns a value (all three
+ *  match fields null, `checked_at` set) — that's "checked, clean", distinct
+ *  from a failure, which returns null and leaves the lead's existing fields
+ *  (if any) untouched. */
+export interface DuplicateFlag {
+  duplicate_of_lead_id: string | null;
+  confidence: 'medium' | 'high' | null;
+  reason: string | null;
+  checked_at: string;
+}
+
+/** Module 7 (pipeline anomaly detection). Unlike every other AI-module type
+ *  above, this isn't a per-lead field — it's a pipeline-wide finding from a
+ *  periodic sweep (see pipelineAnomaly.service.ts). `scope` carries the
+ *  kind-specific detail: empty for lead_volume_drop/win_rate_drop (org-wide),
+ *  `{stage_id, stage_name}` for stage_bottleneck. */
+export interface PipelineAnomaly {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  kind: 'lead_volume_drop' | 'win_rate_drop' | 'stage_bottleneck';
+  severity: 'low' | 'medium' | 'high';
+  metric_value: number | null;
+  baseline_value: number | null;
+  scope: { stage_id?: string; stage_name?: string };
+  reason: string;
+  window_start: string | null;
+  window_end: string | null;
+  detected_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+}
+
+/** Module 8 (AI-drafted outreach sequences). One LLM call drafts 3-5 steps;
+ *  everything after that (edit/activate/pause/resume/cancel, and the sweep
+ *  sending due steps) is mechanical — no further LLM calls. */
+export interface OutreachStep {
+  id: string;
+  sequence_id: string;
+  position: number;
+  channel: 'email' | 'task';
+  day_offset: number;
+  subject: string | null;
+  body: string;
+  status: 'pending' | 'sent' | 'failed' | 'skipped';
+  scheduled_at: string | null;
+  sent_at: string | null;
+  failure_reason: string | null;
+}
+
+export interface OutreachSequence {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  lead_id: string;
+  goal: string | null;
+  status: 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
+  created_by: string | null;
+  created_at: string;
+  activated_at: string | null;
+  completed_at: string | null;
+  steps: OutreachStep[];
+}
+
+/** Module 9 (voice-of-customer trend mining). Also not a per-lead type —
+ *  one LLM call per (org, client) pair per sweep surfaces recurring customer
+ *  themes from recent lead/activity text (see voiceOfCustomer.service.ts).
+ *  Pure read-only insights: no acknowledge/resolve state. */
+export interface VocTheme {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  period_start: string;
+  period_end: string;
+  label: string;
+  description: string;
+  sentiment: 'positive' | 'negative' | 'neutral';
+  mention_count: number;
+  sample_quotes: string[];
+  trend: 'up' | 'down' | 'flat' | 'new';
+  created_at: string;
 }
 
 export interface Territory {

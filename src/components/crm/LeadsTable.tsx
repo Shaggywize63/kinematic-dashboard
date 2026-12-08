@@ -127,6 +127,12 @@ export const LEAD_COLUMNS = [
   { key: 'phone', label: 'Phone' },
   { key: 'status', label: 'Status' },
   { key: 'score', label: 'Score' },
+  // Module 3 (cold-lead/ghosting prediction): persisted ghost_risk_score, kept
+  // fresh by a periodic backend sweep — see coldLeadRisk.service.ts.
+  { key: 'ghost_risk', label: 'Ghost risk' },
+  // Module 2 (conversational pre-qualification bot): persisted prequal_status/
+  // score, written once a WhatsApp pre-qual conversation concludes.
+  { key: 'prequal', label: 'Pre-qual' },
   // Latest free-form update from crm_leads.latest_update (denormalised
   // server-side from crm_lead_updates on every insert). Empty for leads
   // that haven't had an update written yet.
@@ -140,7 +146,7 @@ export const LEAD_COLUMNS = [
   { key: 'action', label: 'Action' },
 ] as const;
 
-const SLIM_HIDDEN = new Set(['latest_update', 'source', 'owner', 'created_by', 'created_at']);
+const SLIM_HIDDEN = new Set(['latest_update', 'source', 'owner', 'created_by', 'created_at', 'ghost_risk', 'prequal']);
 
 /**
  * Leads list table. Renders bare (no card) so the page can wrap it in a
@@ -182,16 +188,22 @@ export default function LeadsTable({
   const isVisible = (key: string) => !hidden.has(key);
   const showStatus = isVisible('status') && !hid('status');
   const showScore = isVisible('score') && !hid('score');
+  // Module 3 (cold-lead/ghosting prediction): persisted ghost_risk_score column.
+  const showGhostRisk = isVisible('ghost_risk') && !hid('ghost_risk');
+  // Module 2 (conversational pre-qualification bot): persisted prequal_status/score column.
+  const showPrequal = isVisible('prequal') && !hid('prequal');
   const showSource = isVisible('source') && !hid('source_id');
   const showOwner = isVisible('owner') && !hid('owner_id');
   // Spark & Ray: the parent company (the lead's account → its parent group) as its own column.
   const showParent = isB2bClientActive() && isVisible('parent_company') && !hid('parent_company');
 
-  // Cells before the last: checkbox, lead, [parent], [status], [score], … + the zero-width actions anchor.
+  // Cells before the last: checkbox, lead, [parent], [status], [score], [ghost_risk], … + the zero-width actions anchor.
   let colCount = 3;
   if (showParent) colCount += 1;
   if (showStatus) colCount += 1;
   if (showScore) colCount += 1;
+  if (showGhostRisk) colCount += 1;
+  if (showPrequal) colCount += 1;
   if (isVisible('latest_update')) colCount += 1;
   if (showSource) colCount += 1;
   if (showOwner) colCount += 1;
@@ -208,6 +220,8 @@ export default function LeadsTable({
   if (showParent) colWidths.push('11%');
   if (showStatus) colWidths.push('9%');
   if (showScore) colWidths.push('8%');
+  if (showGhostRisk) colWidths.push('9%');
+  if (showPrequal) colWidths.push('9%');
   if (isVisible('latest_update')) colWidths.push('18%');
   if (showSource) colWidths.push('10%');
   if (showOwner) colWidths.push('12%');
@@ -228,6 +242,8 @@ export default function LeadsTable({
             {showParent && <th style={thStyle}>Parent company</th>}
             {showStatus && <SortTh label="Status" sortKey="status" sort={sort} onSort={onSort} />}
             {showScore && <SortTh label={label('score', 'Score')} sortKey="score" sort={sort} onSort={onSort} />}
+            {showGhostRisk && <SortTh label="Ghost risk" sortKey="ghost_risk" sort={sort} onSort={onSort} />}
+            {showPrequal && <SortTh label="Pre-qual" sortKey="prequal" sort={sort} onSort={onSort} />}
             {isVisible('latest_update') && <th style={thStyle}>Latest update</th>}
             {showSource && <th style={thStyle}>{label('source_id', 'Source')}</th>}
             {showOwner && <th style={thStyle}>{label('owner_id', 'Owner')}</th>}
@@ -307,6 +323,8 @@ const LeadRow = memo(function LeadRow({
   const showPhone = !hidden.has('phone') && !hid('phone');
   const showStatus = !hidden.has('status') && !hid('status');
   const showScore = !hidden.has('score') && !hid('score');
+  const showGhostRisk = !hidden.has('ghost_risk') && !hid('ghost_risk');
+  const showPrequal = !hidden.has('prequal') && !hid('prequal');
   const showSource = !hidden.has('source') && !hid('source_id');
   const showOwner = !hidden.has('owner') && !hid('owner_id');
   const isPending = l.approval_status === 'pending';
@@ -433,6 +451,18 @@ const LeadRow = memo(function LeadRow({
         </td>
       )}
 
+      {showGhostRisk && (
+        <td style={tdStyle} data-label="Ghost risk">
+          <GhostRiskBadge score={l.ghost_risk_score} reason={l.ghost_risk_reason} />
+        </td>
+      )}
+
+      {showPrequal && (
+        <td style={tdStyle} data-label="Pre-qual">
+          <PrequalBadge status={l.prequal_status} score={l.prequal_score} summary={l.prequal_summary} />
+        </td>
+      )}
+
       {!hidden.has('latest_update') && <LatestUpdateCell lead={l} />}
       {showSource && <td style={{ ...tdStyle, color: T.dim }} data-label="Source">{l.source_name || <Dash />}</td>}
       {showOwner && (
@@ -532,6 +562,41 @@ const LeadRow = memo(function LeadRow({
 });
 
 function Dash() { return <span style={{ color: T.mute }}>—</span>; }
+
+/**
+ * Module 3 (cold-lead/ghosting prediction) risk chip. Reads the persisted
+ * `ghost_risk_score` (0-100, kept fresh by a periodic backend sweep — see
+ * coldLeadRisk.service.ts) — no API call from the list. Null/undefined means
+ * the sweep hasn't scored this lead yet (e.g. just created, or not open).
+ */
+function GhostRiskBadge({ score, reason }: { score?: number | null; reason?: string | null }) {
+  if (score == null) return <Dash />;
+  const tone: Tone = score >= 70 ? 'red' : score >= 40 ? 'warn' : 'ok';
+  const text = score >= 70 ? 'High' : score >= 40 ? 'Medium' : 'Low';
+  return (
+    <span title={reason || undefined}>
+      <Badge tone={tone} dot>{text} · {score}</Badge>
+    </span>
+  );
+}
+
+/**
+ * Module 2 (conversational pre-qualification bot) verdict chip. Reads the
+ * persisted `prequal_status`/`prequal_score`, written once a WhatsApp
+ * pre-qual conversation concludes (see leadPrequal.service.ts). Null means
+ * no session has concluded yet (never started, or still mid-conversation —
+ * the lead-detail card is where that in-progress state is visible).
+ */
+function PrequalBadge({ status, score, summary }: { status?: string | null; score?: number | null; summary?: string | null }) {
+  if (!status) return <Dash />;
+  const tone: Tone = status === 'qualified' ? 'ok' : status === 'unqualified' ? 'red' : 'warn';
+  const text = status === 'qualified' ? 'Qualified' : status === 'unqualified' ? 'Unqualified' : 'Needs follow-up';
+  return (
+    <span title={summary || undefined}>
+      <Badge tone={tone} dot>{text}{score != null ? ` · ${score}` : ''}</Badge>
+    </span>
+  );
+}
 
 /**
  * Latest-update column cell. Reads from `crm_leads.latest_update*` which is

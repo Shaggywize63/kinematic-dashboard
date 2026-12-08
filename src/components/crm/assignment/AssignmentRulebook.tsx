@@ -17,10 +17,10 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Check, Pause, Pencil, Play, Plus, Trash2, Workflow, X } from 'lucide-react';
-import { crmAssignmentRules, crmPipelines } from '../../../lib/crmApi';
+import { Check, Pause, Pencil, Play, Plus, Sparkles, Trash2, Workflow, X } from 'lucide-react';
+import { crmAi, crmAssignmentRules, crmPipelines } from '../../../lib/crmApi';
 import api from '../../../lib/api';
-import type { AssignmentRule, Pipeline } from '../../../types/crm';
+import type { AssignmentRule, LeadRoutingCandidate, Pipeline } from '../../../types/crm';
 import UserSearchSelect, { type UserOption } from '../shared/UserSearchSelect';
 import { useConfirm } from '../../ConfirmProvider';
 
@@ -36,7 +36,7 @@ const CRITERIA_FIELDS = [
 const fieldLabel = (f: string) => CRITERIA_FIELDS.find((x) => x.value === f)?.label ?? f;
 
 type CritRow = { field: string; value: string };
-type Mode = 'user' | 'round_robin';
+type Mode = 'user' | 'round_robin' | 'ai';
 type Draft = {
   id: string | null;
   name: string;
@@ -79,6 +79,7 @@ function Glyph({ name, size = 16 }: { name: string; size?: number }) {
 
 const USER_COLOR = '#8A5CD1';   // "assign to a person" (matches routing colour on the canvas)
 const POOL_COLOR = '#0E9C8A';   // "round-robin across a team"
+const AI_COLOR = '#D97706';     // "AI-ranked best fit" — same pool, scored instead of rotated
 
 export default function AssignmentRulebook() {
   const confirm = useConfirm();
@@ -115,7 +116,7 @@ export default function AssignmentRulebook() {
     return parts.length ? parts.join(' · ') : 'any lead';
   };
   const whoSummary = (r: AssignmentRule) => r.round_robin_pool?.length
-    ? `round-robin across ${r.round_robin_pool.length} rep${r.round_robin_pool.length > 1 ? 's' : ''}`
+    ? `${r.assign_mode === 'ai' ? 'AI-ranked across' : 'round-robin across'} ${r.round_robin_pool.length} rep${r.round_robin_pool.length > 1 ? 's' : ''}`
     : (userName(r.assign_to_user_id) || 'someone');
 
   // ── reorder = priority (first-match order) ──
@@ -144,7 +145,7 @@ export default function AssignmentRulebook() {
     return {
       id: r.id, name: r.name,
       crit: crit.length ? crit : [{ field: 'source', value: '' }],
-      mode: r.round_robin_pool?.length ? 'round_robin' : 'user',
+      mode: !r.round_robin_pool?.length ? 'user' : r.assign_mode === 'ai' ? 'ai' : 'round_robin',
       assign_to_user_id: r.assign_to_user_id || '',
       round_robin_pool: r.round_robin_pool || [],
       pipeline_id: r.pipeline_id || '',
@@ -159,6 +160,8 @@ export default function AssignmentRulebook() {
     const where = critSummary(buildCriteria(draft.crit));
     const who = draft.mode === 'round_robin'
       ? `round-robin across ${draft.round_robin_pool.length || 0} rep(s)`
+      : draft.mode === 'ai'
+      ? `the AI-ranked best fit among ${draft.round_robin_pool.length || 0} rep(s)`
       : (userName(draft.assign_to_user_id) ? `assign to ${userName(draft.assign_to_user_id)}` : 'assign to …');
     return `When ${where} → ${who}.`;
   }, [draft, users]);
@@ -167,13 +170,16 @@ export default function AssignmentRulebook() {
     if (!draft) return;
     if (!draft.name.trim()) return toast.error('Give the rule a name');
     if (draft.mode === 'user' && !draft.assign_to_user_id) return toast.error('Pick a person to assign to');
-    if (draft.mode === 'round_robin' && draft.round_robin_pool.length === 0) return toast.error('Add at least one rep to the round-robin pool');
+    if (draft.mode !== 'user' && draft.round_robin_pool.length === 0) {
+      return toast.error(draft.mode === 'ai' ? 'Add at least one rep for the AI to rank' : 'Add at least one rep to the round-robin pool');
+    }
     setSaving(true);
     const base = {
       name: draft.name.trim(),
       criteria: buildCriteria(draft.crit),
       assign_to_user_id: draft.mode === 'user' ? draft.assign_to_user_id : null,
-      round_robin_pool: draft.mode === 'round_robin' ? draft.round_robin_pool : null,
+      round_robin_pool: draft.mode !== 'user' ? draft.round_robin_pool : null,
+      assign_mode: draft.mode === 'ai' ? 'ai' : 'round_robin',
       pipeline_id: draft.pipeline_id || null,
       is_active: draft.is_active,
     };
@@ -240,7 +246,8 @@ export default function AssignmentRulebook() {
             {sorted.map((r, i) => {
               const selected = draft?.id === r.id;
               const pool = !!r.round_robin_pool?.length;
-              const tile = pool ? POOL_COLOR : USER_COLOR;
+              const isAi = pool && r.assign_mode === 'ai';
+              const tile = isAi ? AI_COLOR : pool ? POOL_COLOR : USER_COLOR;
               return (
                 <div key={r.id} onClick={() => setDraft(fromRule(r))} style={ruleCard(selected, r.is_active)}>
                   {/* reorder rail */}
@@ -250,7 +257,7 @@ export default function AssignmentRulebook() {
                     <button onClick={() => move(i, 1)} disabled={i === sorted.length - 1 || reordering} style={arrowBtn(i === sorted.length - 1)} title="Match later"><Glyph name="chevronDown" size={14} /></button>
                   </div>
 
-                  <span style={{ ...iconTile, background: tile }}><Glyph name={pool ? 'users' : 'user'} /></span>
+                  <span style={{ ...iconTile, background: tile }}>{isAi ? <Sparkles size={16} strokeWidth={2} /> : <Glyph name={pool ? 'users' : 'user'} />}</span>
 
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -322,11 +329,17 @@ export default function AssignmentRulebook() {
               <select value={draft.mode} onChange={(e) => patchDraft({ mode: e.target.value as Mode })} style={{ ...input, width: '100%', marginBottom: 8 }}>
                 <option value="user">A specific person</option>
                 <option value="round_robin">Round-robin across a team</option>
+                <option value="ai">AI-ranked (best-fit rep)</option>
               </select>
               {draft.mode === 'user' ? (
                 <UserSearchSelect options={users} value={draft.assign_to_user_id} onChange={(id) => patchDraft({ assign_to_user_id: id })} placeholder="Pick a person…" emptyLabel="—" />
               ) : (
                 <>
+                  {draft.mode === 'ai' && (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginBottom: 6, lineHeight: 1.4 }}>
+                      Each new lead goes to whoever in this pool has converted similar leads fastest — the same scorer behind the “suggested owner” on a lead’s page.
+                    </div>
+                  )}
                   <UserSearchSelect options={poolToAdd} value="" onChange={(id) => { if (id) patchDraft({ round_robin_pool: [...draft.round_robin_pool, id] }); }} placeholder="Add a rep to the pool…" emptyLabel="—" />
                   {draft.round_robin_pool.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>

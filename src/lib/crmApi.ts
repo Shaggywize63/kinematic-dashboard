@@ -16,6 +16,14 @@ import type {
   SimilarAccountsResult, AccountMergeBody, AccountMergeResult, LeadRefBackfillBody, LeadRefBackfillResult,
   TargetKind, TargetType, TargetProgress, TargetEntry, TargetEntryInput, TargetEntryQuery, RupeeLeaderboard, SalespersonDetail,
   AfterSalesTelecaller, AfterSalesConfig, AfterSalesRecordInput, AfterSalesImportResult, AfterSalesRecordRow,
+  LeadRoutingCandidate,
+  GhostRiskResult,
+  PrequalSession,
+  LeadEnrichmentResult,
+  DuplicateFlag,
+  PipelineAnomaly,
+  OutreachSequence,
+  VocTheme,
 } from '../types/crm';
 import type { Integration, InboundEvent, IntegrationProvider } from '../types/integrations';
 
@@ -1361,6 +1369,90 @@ export const crmAi = {
   // (/:dealId) and the lead route (/lead/:leadId) don't collide.
   nextBestActionLead: (leadId: string) =>
     api.post<Wrapped<NextBestAction>>(`${BASE}/ai/next-best-action/lead/${leadId}`, {}),
+  // Ranks `candidateIds` by historical conversion fit for this lead (see
+  // leadRouting.service.ts) — used by the assignment-rules "AI-ranked" mode
+  // preview and the lead-detail explain panel.
+  leadRoutingPreview: (leadId: string, candidateIds: string[]) =>
+    api.post<Wrapped<LeadRoutingCandidate[]>>(`${BASE}/ai/lead-routing/preview/${leadId}`, { candidate_ids: candidateIds }),
+  // On-demand re-score for one lead (see coldLeadRisk.service.ts) — the same
+  // scorer a periodic backend sweep uses to keep Lead.ghost_risk_score fresh.
+  // Read-only: does not persist, so it's safe to call just to refresh a chip.
+  coldLeadRiskPreview: (leadId: string) =>
+    api.get<Wrapped<GhostRiskResult | null>>(`${BASE}/ai/cold-lead-risk/preview/${leadId}`),
+  // Module 2 (conversational pre-qualification bot). startLeadPrequal throws
+  // (via the api client's ApiError, with `.status`/`.body.code`) on 403
+  // PREQUAL_DISABLED / 404 NOT_FOUND / 400 NO_PHONE / 409 ALREADY_ACTIVE —
+  // the lead-detail card branches on those rather than a generic failure toast.
+  getLeadPrequal: (leadId: string) =>
+    api.get<Wrapped<PrequalSession | null>>(`${BASE}/ai/lead-prequal/${leadId}`),
+  startLeadPrequal: (leadId: string) =>
+    api.post<Wrapped<PrequalSession>>(`${BASE}/ai/lead-prequal/start/${leadId}`, {}),
+  // Module 4 (lead enrichment). Runs once automatically right after a lead
+  // is created; this is the manual re-run ("Enrich now") for an older lead
+  // or one whose requirement changed. `data` is null when the model call
+  // or parse failed — nothing was written, so the lead's existing
+  // enrichment_* fields (if any) are unchanged.
+  enrichLead: (leadId: string) =>
+    api.post<Wrapped<LeadEnrichmentResult | null>>(`${BASE}/ai/lead-enrichment/${leadId}`, {}),
+  // Module 5 (semantic duplicate detection). Runs once automatically right
+  // after a lead is created; this is the manual re-check for an older lead.
+  // `data` is null when the model call or parse failed — nothing was
+  // written. `dismissLeadDuplicate` is the rep's "not a duplicate" action.
+  checkLeadDuplicates: (leadId: string) =>
+    api.post<Wrapped<DuplicateFlag | null>>(`${BASE}/ai/lead-duplicates/${leadId}`, {}),
+  dismissLeadDuplicate: (leadId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/lead-duplicates/${leadId}/dismiss`, {}),
+  // Module 6 (sentiment-triggered escalation). The sentiment reading itself
+  // only ever comes from an inbound WhatsApp reply or a rep note — there's
+  // no manual "re-check" here. This is the manager's "seen it, handling it",
+  // which clears the needs-attention banner without touching the reading.
+  acknowledgeSentimentEscalation: (leadId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/lead-sentiment/${leadId}/acknowledge`, {}),
+  // Module 7 (pipeline anomaly detection). Unlike every module above, these
+  // aren't scoped to one lead — a periodic backend sweep (see
+  // pipelineAnomaly.service.ts) keeps this org-wide feed fresh on its own;
+  // listPipelineAnomalies just reads it. checkPipelineAnomaliesNow forces an
+  // immediate re-sweep (scoped to the caller's own org) rather than waiting
+  // for the next tick. acknowledgePipelineAnomaly is a manager's "seen it,
+  // handling it" — it does not clear the underlying condition, so a sweep
+  // that still finds the same problem opens a fresh row rather than
+  // reopening the acknowledged one.
+  listPipelineAnomalies: () =>
+    api.get<Wrapped<PipelineAnomaly[]>>(`${BASE}/ai/pipeline-anomalies`),
+  checkPipelineAnomaliesNow: () =>
+    api.post<Wrapped<{ checked: number; opened: number; refreshed: number; anomalies: PipelineAnomaly[] }>>(`${BASE}/ai/pipeline-anomalies/check-now`, {}),
+  acknowledgePipelineAnomaly: (id: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/pipeline-anomalies/${id}/acknowledge`, {}),
+  // Module 8 (AI-drafted outreach sequences). draftOutreachSequence throws
+  // (via the api client's ApiError, with `.status`/`.body.code`) on 404
+  // NOT_FOUND / 409 ALREADY_ACTIVE, and resolves with `data: null` (nothing
+  // was written) on a 502 DRAFT_FAILED — the rep just tries again. From
+  // activation on, everything is mechanical: a backend sweep sends each due
+  // step with no further LLM calls, so there's nothing to re-poll here.
+  getOutreachSequences: (leadId: string) =>
+    api.get<Wrapped<OutreachSequence[]>>(`${BASE}/ai/outreach-sequences/${leadId}`),
+  draftOutreachSequence: (leadId: string, goal?: string) =>
+    api.post<Wrapped<OutreachSequence | null>>(`${BASE}/ai/outreach-sequences/${leadId}/draft`, goal ? { goal } : {}),
+  updateOutreachStep: (stepId: string, patch: { subject?: string | null; body?: string; day_offset?: number }) =>
+    api.patch<Wrapped<OutreachSequence['steps'][number]>>(`${BASE}/ai/outreach-sequences/steps/${stepId}`, patch),
+  activateOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<OutreachSequence>>(`${BASE}/ai/outreach-sequences/${sequenceId}/activate`, {}),
+  pauseOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/pause`, {}),
+  resumeOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/resume`, {}),
+  cancelOutreachSequence: (sequenceId: string) =>
+    api.post<Wrapped<{ success: true }>>(`${BASE}/ai/outreach-sequences/${sequenceId}/cancel`, {}),
+  // Module 9 (voice-of-customer trend mining). Same shape as Module 7's
+  // org-wide feed — a periodic backend sweep (see voiceOfCustomer.service.ts)
+  // keeps this fresh on its own; listVoiceOfCustomerThemes just reads the
+  // latest period. checkVoiceOfCustomerThemesNow forces an immediate re-sweep
+  // scoped to the caller's own org/client. Pure read-only insights: no
+  // acknowledge route, unlike Module 7 — there's no alert state here.
+  listVoiceOfCustomerThemes: () =>
+    api.get<Wrapped<VocTheme[]>>(`${BASE}/ai/voice-of-customer`),
+  checkVoiceOfCustomerThemesNow: () =>
+    api.post<Wrapped<{ pairsChecked: number; pairsWithThemes: number; themesInserted: number; themes: VocTheme[] }>>(`${BASE}/ai/voice-of-customer/check-now`, {}),
   winProbability: (dealId: string) =>
     api.post<Wrapped<WinProbability>>(`${BASE}/ai/win-probability/${dealId}`, {}),
   summarizeAccount: (id: string) =>

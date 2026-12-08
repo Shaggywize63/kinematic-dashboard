@@ -858,6 +858,22 @@ export default function LeadsListPage() {
             )}
             <option value="updated:desc">Sort: Last updated</option>
             <option value="status:asc">Sort: Status</option>
+            {/* Module 3 (cold-lead/ghosting prediction): backend resolves this via
+                SORT_COLUMNS['ghost_risk'] → ghost_risk_score (leads.service.ts). */}
+            {!isBmw && (
+              <>
+                <option value="ghost_risk:desc">Sort: Ghost risk (high–low)</option>
+                <option value="ghost_risk:asc">Sort: Ghost risk (low–high)</option>
+              </>
+            )}
+            {/* Module 2 (conversational pre-qualification bot): backend resolves
+                this via SORT_COLUMNS['prequal'] → prequal_score (leads.service.ts). */}
+            {!isBmw && (
+              <>
+                <option value="prequal:desc">Sort: Pre-qual score (high–low)</option>
+                <option value="prequal:asc">Sort: Pre-qual score (low–high)</option>
+              </>
+            )}
           </Select>
         </div>
         <LayoutModeToggle mode={view.prefs.mode} onSetMode={view.setMode} modes={['table', 'cards', 'kanban']} />

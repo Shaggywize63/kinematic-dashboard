@@ -10,7 +10,12 @@ import { renderMentions } from '../../messaging/MentionInput';
 import { Button, T } from '../../ui';
 import ContactCard from './ContactCard';
 import LeadContactsCard from './LeadContactsCard';
+import LeadDuplicateCard from './LeadDuplicateCard';
+import LeadEnrichmentCard from './LeadEnrichmentCard';
+import LeadPrequalCard from './LeadPrequalCard';
+import OutreachSequenceCard from './OutreachSequenceCard';
 import LeadRequirementCard from './LeadRequirementCard';
+import LeadSentimentCard from './LeadSentimentCard';
 import { ActivityRow } from './FeedItems';
 import EditActivityModal from '../EditActivityModal';
 import SectionCard from './SectionCard';
@@ -188,6 +193,57 @@ export default function OverviewTab({
           </div>
         </SectionCard>
       )}
+
+      {/* Module 2 (conversational pre-qualification bot): WhatsApp pre-qual
+          conversation status + a manual "start" action. Self-fetches, so no
+          gate here beyond the lead existing — the manual start itself is
+          gated server-side by crm_settings.config.ai_prequal_enabled. */}
+      <LeadPrequalCard leadId={lead.id} />
+
+      {/* Module 8 (AI-drafted outreach sequences): one LLM call drafts a
+          multi-step follow-up plan for a rep to review and activate; from
+          there a backend sweep sends each due step with no further LLM
+          calls. Self-fetches, like the pre-qual card above. */}
+      <OutreachSequenceCard leadId={lead.id} />
+
+      {/* Module 4 (lead enrichment): the lead's own enrichment_* columns —
+          no fetch of its own, just a manual "Enrich now" re-run action. */}
+      <LeadEnrichmentCard
+        leadId={lead.id}
+        industry={lead.enrichment_industry}
+        companySize={lead.enrichment_company_size}
+        valueBand={lead.enrichment_value_band}
+        urgency={lead.enrichment_urgency}
+        summary={lead.enrichment_summary}
+        updatedAt={lead.enrichment_updated_at}
+      />
+
+      {/* Module 5 (semantic duplicate detection): the lead's own duplicate_*
+          columns — no fetch of its own beyond resolving the matched lead's
+          name. Shown unconditionally like the other AI cards above; it
+          renders to a quiet "check" prompt when there's no active flag. */}
+      <LeadDuplicateCard
+        leadId={lead.id}
+        duplicateOfLeadId={lead.duplicate_of_lead_id}
+        confidence={lead.duplicate_confidence}
+        reason={lead.duplicate_reason}
+        checkedAt={lead.duplicate_checked_at}
+        dismissed={lead.duplicate_dismissed}
+      />
+
+      {/* Module 6 (sentiment-triggered escalation): the lead's own
+          sentiment_* / escalation columns — no fetch of its own. A reading only
+          ever comes from an inbound WhatsApp reply or a rep note, so there's
+          no manual re-check button here, just the manager's acknowledge. */}
+      <LeadSentimentCard
+        leadId={lead.id}
+        label={lead.sentiment_label}
+        score={lead.sentiment_score}
+        reason={lead.sentiment_reason}
+        updatedAt={lead.sentiment_updated_at}
+        lastEscalatedAt={lead.last_escalated_at}
+        acknowledgedAt={lead.escalation_acknowledged_at}
+      />
 
       <ContactCard
         lead={lead}
