@@ -470,6 +470,19 @@ export interface DailyReport {
   /** The usable GPS trail, thinned to at most 600 points (`thinned` = points were dropped to get there). */
   route: { points: DailyReportRoutePoint[]; thinned: boolean };
   summary: { visits: number; visit_minutes: number; halts: number; halt_minutes: number; total_km: number };
+  /** The rep's own written account of the day (their "daily travel remark" form). Empty when none was filed. */
+  remarks: DailyReportRemark[];
+}
+/** One answer of a remark form, already printable. */
+export interface DailyReportRemarkAnswer { label: string; value: string }
+/** One "daily travel remark" submission, as the daily report carries it. */
+export interface DailyReportRemark {
+  submission_id: string;
+  form_id: string | null;
+  form_title: string | null;
+  ref_no: string | null;
+  submitted_at: string | null;
+  answers: DailyReportRemarkAnswer[];
 }
 export interface DailyReportTeamRow {
   user_id: string;

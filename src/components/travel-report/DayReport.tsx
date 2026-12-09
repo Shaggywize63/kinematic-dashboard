@@ -10,9 +10,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Car, Clock, Download, ListOrdered, Map as MapIcon, MapPin, PauseCircle, Printer, RefreshCw, Route, UserX, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Car, Clock, Download, ListOrdered, Map as MapIcon, MapPin, NotebookPen, PauseCircle, Printer, RefreshCw, Route, UserX, type LucideIcon } from 'lucide-react';
 import { InlineIcon } from '../ui/PageIcon';
-import api, { type DailyReport } from '../../lib/api';
+import api, { type DailyReport, type DailyReportRemark } from '../../lib/api';
 import { downloadCsv } from '../../lib/exportCsv';
 import {
   buildTimeline, fmtDay, fmtHours, fmtKm, isYmd, istToday, modeText, readDailyReport, routeEndpoints, routePath, slug, timeRange,
@@ -54,6 +54,51 @@ function MarkerNumber({ n, kind }: { n: number; kind: TimelineKind }) {
       width: 20, height: 20, borderRadius: 999, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       background: kind === 'visit' ? T.info : T.warn, color: '#FFFFFF', fontFamily: T.mono, fontSize: 11, fontWeight: 700,
     }}>{n}</span>
+  );
+}
+
+/**
+ * The rep's own account of the day — their "Daily Travel Remark" form, printed label by
+ * label beside the GPS timeline. The timeline says where the phone went; this says why,
+ * and whether the rep deviated from the plan and for what reason. Rendered whenever the
+ * day carries a remark, including a day with no attendance row (a rep can file the remark
+ * without a shift), and left out entirely when there is none.
+ */
+function RemarkCard({ remarks }: { remarks: DailyReportRemark[] }) {
+  if (!remarks.length) return null;
+  return (
+    <Card padding={0} style={{ overflow: 'hidden', breakInside: 'avoid' }}>
+      <div style={{ padding: '14px 16px', borderBottom: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <Eyebrow style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <InlineIcon icon={NotebookPen} size={13} />{remarks.length === 1 ? "Rep's remark" : "Rep's remarks"}
+        </Eyebrow>
+        <div style={{ fontSize: 12.5, color: T.dim }}>
+          Filled by the rep on the app, in their own words — the day&apos;s journey, its purpose and any deviation.
+        </div>
+      </div>
+      {remarks.map((r, i) => (
+        <div key={r.submission_id} style={{ padding: '14px 16px', borderTop: i ? `1px solid ${T.border}` : undefined, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{r.form_title || 'Daily travel remark'}</div>
+            <div style={{ fontSize: 12, color: T.mute }}>
+              {[r.ref_no, r.submitted_at ? fmtClock(r.submitted_at) : null].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+          {r.answers.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: T.mute }}>The rep filed the form but left every field blank.</div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, max-content) 1fr', gap: '6px 14px', fontSize: 13 }}>
+              {r.answers.map((a, j) => (
+                <div key={`${a.label}-${j}`} style={{ display: 'contents' }}>
+                  <div style={{ color: T.dim }}>{a.label}</div>
+                  <div style={{ whiteSpace: 'pre-wrap' }}>{a.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </Card>
   );
 }
 
@@ -211,6 +256,8 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
           />
         </Card>
       )}
+
+      {report && <RemarkCard remarks={report.remarks} />}
 
       {report && hasShift && (
         <>
