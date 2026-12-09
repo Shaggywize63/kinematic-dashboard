@@ -69,6 +69,10 @@ export const MENU_ITEMS: AppItem[] = [
   { id: 'stock_batches',     label: 'Stock & Batches', note: 'needs distribution_batches' },
   { id: 'crm',               label: 'CRM', note: 'needs the CRM package' },
   { id: 'ask_kini',          label: 'Ask KINI', note: 'needs the CRM package' },
+  // iOS-only side-menu row (Android reaches the same screen from a CRM Home tile, so it has no
+  // drawer entry to hide). It was missing here, which is why admins had no way to switch it off
+  // while it was drawing in every tenant's menu.
+  { id: 'plant_visit',       label: 'New Plant Visit', note: 'iOS only · needs the CRM package + crm_accounts' },
 ];
 
 /** Field-force bottom-tab items. Home is essential (always shown). New Form is

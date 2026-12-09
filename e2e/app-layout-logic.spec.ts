@@ -4,7 +4,7 @@ import {
   TAB_CAPABLE, MAX_EXTRA_TABS, APP_ITEM_NEEDS, needMet, setLabel, labelOf, defaultLabelOf, zoneOfItem,
 } from '../src/lib/appLayout';
 import { ALL_MODULES } from '../src/lib/modules';
-import type { AppCustomization } from '../src/lib/appCustomization';
+import { MENU_ITEMS, type AppCustomization } from '../src/lib/appCustomization';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -14,6 +14,26 @@ const FF = ['attendance', 'orders', 'activities', 'form_builder', 'field_expense
 const held = heldFrom(FF);
 
 test.describe('which screens a client\'s ticked modules provide', () => {
+  // A screen the apps draw but this catalogue omits is unmanageable: Client Management
+  // renders a toggle per MENU_ITEMS entry, so a missing id means no toggle, which means
+  // no way to switch the screen off however wrong it looks in the app.
+  //
+  // "New Plant Visit" is the case that proved it. On iOS it sat in the side menu's
+  // default order with no case in ClientFeatureGates.menuEntryAllowed, so it fell to
+  // `default: gate = true` and drew in EVERY tenant — including field-force clients with
+  // no CRM, for whom its POST /crm/visit-intake could only 403 (the route is behind
+  // requireModuleAccess('crm_accounts')). And because the id was missing here, no admin
+  // could hide it. Both halves had to be fixed; this pins the half that lives in this repo.
+  test('a side-menu screen the apps can draw is always manageable here', () => {
+    const ids = new Set(MENU_ITEMS.map((m) => m.id));
+    expect(ids.has('plant_visit'), 'New Plant Visit must be togglable from Client Management').toBe(true);
+    for (const item of MENU_ITEMS) {
+      expect(item.id.trim(), 'every entry needs a real id').not.toBe('');
+      expect(item.label.trim(), `${item.id} needs a human label`).not.toBe('');
+    }
+    expect(MENU_ITEMS.length, 'ids must be unique').toBe(ids.size);
+  });
+
   test('every module a screen needs exists in the catalogue', () => {
     const ids = new Set(ALL_MODULES.map((m) => m.id));
     for (const section of Object.values(APP_ITEM_NEEDS)) {
