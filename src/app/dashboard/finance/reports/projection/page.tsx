@@ -64,8 +64,29 @@ export default function ProjectionPage() {
     setAccess(ok ? 'allowed' : 'denied');
     if (!ok) router.replace('/dashboard/finance/reports');
   }, [router]);
-  const [tab, setTab] = useState<'projection' | 'hiring'>('projection');
+  const [tab, setTab] = useState<'projection' | 'valuation' | 'hiring'>('projection');
   const [scenario, setScenario] = useState<Scenario>('base');
+  // Valuation = ARR × multiple. The multiple is an assumption the user tunes; ARR is live, so the
+  // valuation moves as recurring sales/renewals change. Remembered per browser (default 4×).
+  const [multiple, setMultiple] = useState(4);
+  useEffect(() => {
+    try { const v = Number(window.localStorage.getItem('kinematic_valuation_multiple')); if (Number.isFinite(v) && v > 0) setMultiple(v); } catch { /* private mode */ }
+  }, []);
+  const saveMultiple = (v: number) => {
+    const m = Number.isFinite(v) && v > 0 ? Math.min(v, 50) : 4;
+    setMultiple(m);
+    try { window.localStorage.setItem('kinematic_valuation_multiple', String(m)); } catch { /* private mode */ }
+  };
+  // EBITDA multiple (earnings-based valuation lens). EBITDA multiples run higher than revenue ones; default 10×.
+  const [ebitdaMultiple, setEbitdaMultiple] = useState(10);
+  useEffect(() => {
+    try { const v = Number(window.localStorage.getItem('kinematic_ebitda_multiple')); if (Number.isFinite(v) && v > 0) setEbitdaMultiple(v); } catch { /* private mode */ }
+  }, []);
+  const saveEbitdaMultiple = (v: number) => {
+    const m = Number.isFinite(v) && v > 0 ? Math.min(v, 50) : 10;
+    setEbitdaMultiple(m);
+    try { window.localStorage.setItem('kinematic_ebitda_multiple', String(m)); } catch { /* private mode */ }
+  };
   const [params, setParams] = useState<Params>(DEFAULTS);
   const dp = useDebounced(params);
   const [data, setData] = useState<ProjectionData | null>(null);
@@ -109,7 +130,7 @@ export default function ProjectionPage() {
     <FinancePage title="Projection & Growth Plan" description="A 12-month billing projection from your invoices, and a hiring plan that moves with it"
       actions={<Button href="/dashboard/finance/reports">All reports</Button>}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-        <Segmented value={tab} onChange={setTab} options={[{ value: 'projection', label: 'Projection' }, { value: 'hiring', label: 'Hiring plan' }]} />
+        <Segmented value={tab} onChange={setTab} options={[{ value: 'projection', label: 'Projection' }, { value: 'valuation', label: 'Valuation' }, { value: 'hiring', label: 'Hiring plan' }]} />
         <span style={{ fontSize: 12.5, color: T.mute }}>All amounts are before GST. Recalculated from your live invoices{busy ? ' …' : ''}.</span>
       </div>
 
@@ -131,7 +152,124 @@ export default function ProjectionPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18, opacity: busy ? 0.6 : 1, transition: 'opacity .15s ease' }} aria-busy={busy}>
           {error && <div role="alert" style={{ fontSize: 13, color: T.red }}>{error}</div>}
 
-          {tab === 'projection' ? (
+          {tab === 'valuation' ? (
+            (() => {
+              const arr = num(data.summary.arr);
+              const valuation = arr * multiple;
+              // Base-case ARR in 12 months = the last projected month's base billing, annualised.
+              const endBase = data.months.length ? num(data.months[data.months.length - 1].base) : 0;
+              const projArr = endBase * 12;
+              const MULTS = [2, 3, 4, 5, 6, 8];
+              const chosen = MULTS.reduce((a, b) => (Math.abs(b - multiple) < Math.abs(a - multiple) ? b : a), MULTS[0]);
+              // EBITDA ≈ annualised recurring revenue − annualised operating expenses (the opex run-rate from
+              // your bills). A positive-EBITDA business can also be valued on an earnings multiple.
+              const opexAnnual = num(data.summary.monthly_expense) * 12;
+              const ebitda = arr - opexAnnual;
+              const margin = arr > 0 ? (ebitda / arr) * 100 : 0;
+              const ebitdaValuation = ebitda > 0 ? ebitda * ebitdaMultiple : 0;
+              return (
+                <>
+                  <Card>
+                    <CardTitle hint="A revenue-multiple estimate: annual recurring revenue (ARR) × a multiple you choose. ARR is read live from your recurring invoices, so this moves as recurring sales and renewals change. It is an indicative figure, not a formal valuation.">
+                      Current valuation
+                    </CardTitle>
+                    <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+                      <div>
+                        <div style={{ fontFamily: T.heading, fontSize: 40, fontWeight: 800, color: T.text, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{rs(valuation)}</div>
+                        <div style={{ fontSize: 13, color: T.mute, marginTop: 6 }}>{rs(arr)} ARR × {multiple}×</div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
+                        <Field label="Valuation multiple (× ARR)" htmlFor="val-mult">
+                          <Input id="val-mult" type="number" min={0.5} max={50} step={0.5} value={multiple}
+                            onChange={(e) => saveMultiple(Number(e.target.value))} style={{ width: 120 }} />
+                        </Field>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2 }}>
+                          {[3, 4, 5, 6].map((m) => (
+                            <Button key={m} size="sm" variant={m === multiple ? 'primary' : 'ghost'} onClick={() => saveMultiple(m)}>{m}×</Button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+
+                  <Card>
+                    <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr 1fr' : 'repeat(5, minmax(0, 1fr))', gap: 18 }}>
+                      <Stat label="Annual recurring revenue" value={rs(arr)} tone="info" hint={`${rs(data.summary.mrr)} MRR`} />
+                      <Stat label="EBITDA (annualised)" value={rs(ebitda)} tone={ebitda >= 0 ? 'ok' : 'red'} hint={`${margin.toFixed(0)}% margin · ARR − ${rs(opexAnnual)} opex`} />
+                      <Stat label="Recurring customers" value={data.summary.recurring_customers} hint={`Top 2 = ${data.summary.top2_share}% of revenue`} />
+                      <Stat label="Valuation at chosen multiple" value={rs(valuation)} tone="ok" hint={`${multiple}× ARR`} />
+                      <Stat label="Projected valuation · 12 mo (base)" value={rs(projArr * multiple)} tone="warn" hint={projArr > 0 ? `${rs(projArr)} projected ARR × ${multiple}×` : 'No base-case growth yet'} />
+                    </div>
+                  </Card>
+
+                  <Card>
+                    <CardTitle hint="How the valuation changes with the multiple you assume. Your chosen multiple is highlighted.">Sensitivity to the multiple</CardTitle>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 480 }}>
+                        <thead><tr><th style={th}>Multiple</th><th style={{ ...th, ...right }}>Valuation (now)</th><th style={{ ...th, ...right }}>Valuation (12 mo, base)</th></tr></thead>
+                        <tbody>
+                          {MULTS.map((m) => (
+                            <tr key={m} style={m === chosen ? { background: T.infoWash } : undefined}>
+                              <td style={{ ...td, fontWeight: m === chosen ? 700 : 400 }}>{m}×{m === chosen ? ' · chosen' : ''}</td>
+                              <td style={{ ...td, ...right }}>{rs(arr * m)}</td>
+                              <td style={{ ...td, ...right, color: T.mute }}>{projArr > 0 ? rs(projArr * m) : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+
+                  <Card>
+                    <CardTitle hint="EBITDA ≈ earnings before interest, tax, depreciation and amortisation. Here: annualised recurring revenue minus the operating-expense run-rate from your recorded bills. It moves live as recurring sales and bills change.">
+                      EBITDA
+                    </CardTitle>
+                    <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+                      <div>
+                        <div style={{ fontFamily: T.heading, fontSize: 34, fontWeight: 800, color: ebitda >= 0 ? T.ok : T.red, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{rs(ebitda)}</div>
+                        <div style={{ fontSize: 13, color: T.mute, marginTop: 6 }}>
+                          {rs(arr)} revenue − {rs(opexAnnual)} operating expenses · <strong style={{ color: ebitda >= 0 ? T.ok : T.red }}>{margin.toFixed(0)}% margin</strong>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: narrow ? 'left' : 'right' }}>
+                        {ebitda > 0 ? (
+                          <>
+                            <div style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase', color: T.mute }}>Valuation on EBITDA</div>
+                            <div style={{ fontFamily: T.heading, fontSize: 22, fontWeight: 700, color: T.text, fontVariantNumeric: 'tabular-nums', marginTop: 4 }}>{rs(ebitdaValuation)}</div>
+                            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginTop: 8, justifyContent: narrow ? 'flex-start' : 'flex-end' }}>
+                              <Field label="EBITDA multiple" htmlFor="ebitda-mult">
+                                <Input id="ebitda-mult" type="number" min={1} max={50} step={0.5} value={ebitdaMultiple} onChange={(e) => saveEbitdaMultiple(Number(e.target.value))} style={{ width: 110 }} />
+                              </Field>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 2 }}>
+                                {[8, 10, 12, 15].map((m) => (
+                                  <Button key={m} size="sm" variant={m === ebitdaMultiple ? 'primary' : 'ghost'} onClick={() => saveEbitdaMultiple(m)}>{m}×</Button>
+                                ))}
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <div style={{ fontSize: 12.5, color: T.mute, maxWidth: 260, lineHeight: 1.5 }}>
+                            EBITDA is not positive yet, so an earnings multiple isn&apos;t meaningful — the ARR multiple above is the basis. Grow recurring revenue past your operating costs and an EBITDA valuation appears here.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+
+                  <Card>
+                    <CardTitle>How this is worked out</CardTitle>
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: T.dim, lineHeight: 1.7 }}>
+                      <li><strong>Valuation = ARR × multiple.</strong> ARR ({rs(arr)}) is your annualised recurring revenue, read live from recurring invoices — so this figure updates as recurring sales, renewals, and cancellations happen.</li>
+                      <li><strong>EBITDA = ARR − annualised operating expenses.</strong> Operating expenses are your recorded bills&apos; run-rate ({rs(opexAnnual)}/year, from the Projection tab). It excludes interest, tax, depreciation/amortisation, and any salaries not booked as bills — so treat it as an operating-margin proxy, not an audited EBITDA.</li>
+                      <li>The <strong>multiple</strong> is your assumption of how many years of revenue (or of EBITDA) the business is worth. Revenue multiples for early-stage SaaS run ~2–8×; EBITDA multiples run higher (~8–15×). Adjust each to match how you expect a buyer to value it.</li>
+                      <li>The <strong>12-month (base)</strong> figure applies the ARR multiple to the base-case ARR the Projection tab forecasts, to show where the valuation is heading if the base case holds.</li>
+                      <li>These are <strong>indicative</strong> estimates for internal planning — not an audited or formal valuation, and they don&apos;t account for cash, debt or one-off revenue.</li>
+                    </ul>
+                  </Card>
+                </>
+              );
+            })()
+          ) : tab === 'projection' ? (
             <>
               <Card>
                 <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr 1fr' : 'repeat(6, minmax(0, 1fr))', gap: 18 }}>
