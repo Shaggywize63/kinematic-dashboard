@@ -473,6 +473,17 @@ export default function DashboardPage() {
     || (currUser as any)?.org_id === RAJKAMAL_ORG_ID
     || (currUser as any)?.orgId === RAJKAMAL_ORG_ID;
 
+  // KOF (Karnataka Co-operative Oilseeds Growers' Federation) works a city-wise
+  // patch, not a retail beat: no stores and no route plans, so Outlet Coverage
+  // can only ever read zero. Hide it for them, as for ByteBack and Rajkamal.
+  const KOF_CLIENT_ID = 'cfe0a95b-88a7-4985-bbe7-d095611abbd0';
+  const KOF_ORG_ID = 'dc331b20-8205-4b82-8fa3-43799be61105';
+  const isKof = selectedClientId === KOF_CLIENT_ID
+    || (currUser as any)?.client_id === KOF_CLIENT_ID
+    || (currUser as any)?.clientId === KOF_CLIENT_ID
+    || (currUser as any)?.org_id === KOF_ORG_ID
+    || (currUser as any)?.orgId === KOF_ORG_ID;
+
   const loadInit = useCallback(async () => {
     setLAtt(true); setLSumm(true); setLWeek(true);
     try {
@@ -860,9 +871,11 @@ export default function DashboardPage() {
                         <tr key={city.city}>
                           <td style={{ ...td, borderBottom: last ? 0 : td.borderBottom }}>
                             <div style={{ fontWeight:500 }}>{city.city}</div>
-                            <div style={{ fontSize:12, color:T.mute, marginTop:2 }}>
-                              {city.zones} zone{city.zones !== 1 ? 's' : ''}
-                            </div>
+                            {city.zones > 0 && (
+                              <div style={{ fontSize:12, color:T.mute, marginTop:2 }}>
+                                {city.zones} zone{city.zones !== 1 ? 's' : ''}
+                              </div>
+                            )}
                           </td>
                           <td style={{ ...tdNum, borderBottom: last ? 0 : td.borderBottom }}>{city.active_fes}</td>
                           <td style={{ ...tdNum, borderBottom: last ? 0 : td.borderBottom }}>{city.checkins ?? '—'}</td>
@@ -889,8 +902,9 @@ export default function DashboardPage() {
         )}
 
         {/* Row 5: Outlet Coverage — hidden for the insurance vertical (no outlets),
-            for ByteBack (route-less), and for Rajkamal (marketing-visit flow, no beat) */}
-        {!isIns && !isByteBack && !isRajkamal && (
+            for ByteBack (route-less), for Rajkamal (marketing-visit flow, no beat)
+            and for KOF (city-wise patch, no stores or route plans) */}
+        {!isIns && !isByteBack && !isRajkamal && !isKof && (
         <Card padding={0}>
           <div style={{ padding:'16px 16px 0' }}>
             <CardTitle
