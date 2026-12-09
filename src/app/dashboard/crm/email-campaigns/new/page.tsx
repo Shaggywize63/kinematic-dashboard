@@ -9,17 +9,18 @@
  *
  * Wired to /api/v1/crm/email-campaigns. Templates come from crmEmailTemplates.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   crmEmailCampaigns, crmEmailTemplates, crmLeads,
-  type EmailTemplate, type EmailAudience, type EmailCampaignPreview,
+  type EmailAudience, type EmailCampaignPreview,
 } from '../../../../../lib/crmApi';
-import type { Lead } from '../../../../../types/crm';
+import type { Lead, EmailTemplate } from '../../../../../types/crm';
 import { Braces, Database, Link2, Mail, Save, Send, Upload, Users } from 'lucide-react';
 import { PageIcon, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import AudienceBuilder from '../../../../../components/crm/email/AudienceBuilder';
 
 type PickContact = { id: string; name: string; email: string };
 
@@ -31,7 +32,6 @@ const C = {
 const card: React.CSSProperties = { background: C.s2, border: `1px solid ${C.border}`, borderRadius: 16, padding: 22, marginBottom: 16 };
 const input: React.CSSProperties = { width: '100%', background: 'var(--s4)', border: `1px solid ${C.border}`, padding: '10px 12px', borderRadius: 9, color: C.white, outline: 'none', fontSize: 13, boxSizing: 'border-box' };
 const label: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 700, color: C.gray, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 6 };
-const csv = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 // Merge variables the send loop fills from each recipient's lead record.
 const VARIABLES: Array<{ token: string; desc: string }> = [
@@ -49,12 +49,9 @@ export default function NewEmailCampaignPage() {
   const [throttle, setThrottle] = useState(60);
   const [copied, setCopied] = useState('');
 
-  // Audience filter state
-  const [consentOnly, setConsentOnly] = useState(true);
-  const [statusCsv, setStatusCsv] = useState('');
-  const [cityCsv, setCityCsv] = useState('');
-  const [tagsCsv, setTagsCsv] = useState('');
-  const [b2c, setB2c] = useState<'' | 'true' | 'false'>('');
+  // Audience filters, held as the EmailAudience the API actually takes — no
+  // comma-splitting between what the operator picked and what gets sent.
+  const [filters, setFilters] = useState<EmailAudience>({ marketing_consent: true });
 
   // Recipient source: existing CRM leads (audience filters / pick) OR an
   // uploaded CSV list (emailed directly, never written to crm_leads).
@@ -160,14 +157,8 @@ export default function NewEmailCampaignPage() {
   const audience = useCallback((): EmailAudience => {
     // Hand-picked contacts override the filters (the backend uses lead_ids exclusively).
     if (pickMode && selectedIds.length) return { lead_ids: selectedIds };
-    const a: EmailAudience = {};
-    if (consentOnly) a.marketing_consent = true;
-    const st = csv(statusCsv); if (st.length) a.status = st;
-    const ci = csv(cityCsv); if (ci.length) a.city = ci;
-    const tg = csv(tagsCsv); if (tg.length) a.tags = tg;
-    if (b2c) a.is_b2c = b2c === 'true';
-    return a;
-  }, [pickMode, selectedIds, consentOnly, statusCsv, cityCsv, tagsCsv, b2c]);
+    return filters;
+  }, [pickMode, selectedIds, filters]);
 
   const filteredContacts = useMemo(() => {
     const q = contactSearch.trim().toLowerCase();
@@ -180,16 +171,31 @@ export default function NewEmailCampaignPage() {
     setSelectedIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
 
-  const runPreview = async () => {
-    if (!templateId) { setErr('Pick an email template first.'); return; }
-    if (pickMode && !selectedIds.length) { setErr('Select at least one contact to send to.'); return; }
-    setPreviewing(true); setErr('');
-    try {
-      const r = await crmEmailCampaigns.preview({ audience: audience(), template_id: templateId });
-      setPreview(r.data);
-    } catch (e: any) { setErr(e?.message || 'Preview failed'); }
-    finally { setPreviewing(false); }
-  };
+  // Live audience resolution. "Who is about to be emailed" is the one number on
+  // this page that must never depend on the operator remembering to ask for it,
+  // so it re-resolves itself whenever the audience or the template changes.
+  // Debounced because typing a city fires on every keystroke, and sequenced by
+  // a run id so a slow early request can't overwrite a newer answer.
+  const previewRun = useRef(0);
+  useEffect(() => {
+    // Nothing to resolve yet: no template, or "pick specific people" with none picked.
+    if (!templateId || (pickMode && !selectedIds.length) || mode === 'csv') { setPreview(null); return; }
+    const run = ++previewRun.current;
+    setPreviewing(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await crmEmailCampaigns.preview({ audience: audience(), template_id: templateId });
+        if (run === previewRun.current) setPreview(r.data);
+      } catch (e: any) {
+        // A failed count must not block the form or shout over a real save
+        // error — it just leaves the figure unknown.
+        if (run === previewRun.current) setPreview(null);
+      } finally {
+        if (run === previewRun.current) setPreviewing(false);
+      }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [templateId, pickMode, selectedIds, mode, audience]);
 
   const save = async (thenLaunch: boolean) => {
     if (!name.trim()) { setErr('Give the campaign a name.'); return; }
@@ -267,7 +273,7 @@ export default function NewEmailCampaignPage() {
               No email templates yet. <Link href="/dashboard/crm/settings" style={{ color: C.blue }}>Create one in Settings → Email templates</Link> first.
             </div>
           ) : (
-            <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setPreview(null); }} style={{ ...input, appearance: 'auto' }}>
+            <select data-testid="template-select" aria-label="Email template" value={templateId} onChange={(e) => { setTemplateId(e.target.value); setPreview(null); }} style={{ ...input, appearance: 'auto' }}>
               <option value="">Select a template…</option>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -350,7 +356,7 @@ export default function NewEmailCampaignPage() {
               <div style={{ fontSize: 13, fontWeight: 700 }}>Import contacts from Google</div>
               <div style={{ fontSize: 12, color: C.grayd, marginTop: 2 }}>
                 {gStatus?.connected
-                  ? <>Connected as <b style={{ color: C.gray }}>{gStatus.email}</b>{!gStatus.has_contacts_scope && <span style={{ color: C.amber }}> · reconnect to grant Contacts access</span>}</>
+                  ? <>Connected as <b style={{ color: C.gray }}>{gStatus.email}</b>{!gStatus.has_contacts_scope && <span style={{ color: '#F5A524' }}> · reconnect to grant Contacts access</span>}</>
                   : 'Connect your Google account to pull your address book into the CRM.'}
               </div>
             </div>
@@ -381,27 +387,7 @@ export default function NewEmailCampaignPage() {
           ))}
         </div>
 
-        {!pickMode && (
-          <>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13, color: C.white, cursor: 'pointer', marginBottom: 14 }}>
-              <input type="checkbox" checked={consentOnly} onChange={(e) => { setConsentOnly(e.target.checked); setPreview(null); }} style={{ accentColor: C.green }} />
-              Only leads with marketing consent <span style={{ color: C.grayd }}>(recommended)</span>
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-              <div><span style={label}>Status (comma-separated)</span><input value={statusCsv} onChange={(e) => { setStatusCsv(e.target.value); setPreview(null); }} placeholder="new, contacted" style={input} /></div>
-              <div><span style={label}>City (comma-separated)</span><input value={cityCsv} onChange={(e) => { setCityCsv(e.target.value); setPreview(null); }} placeholder="Mumbai, Delhi" style={input} /></div>
-              <div><span style={label}>Tags (comma-separated)</span><input value={tagsCsv} onChange={(e) => { setTagsCsv(e.target.value); setPreview(null); }} placeholder="webinar, vip" style={input} /></div>
-              <div>
-                <span style={label}>Type</span>
-                <select value={b2c} onChange={(e) => { setB2c(e.target.value as any); setPreview(null); }} style={{ ...input, appearance: 'auto' }}>
-                  <option value="">Any</option>
-                  <option value="true">B2C only</option>
-                  <option value="false">B2B only</option>
-                </select>
-              </div>
-            </div>
-          </>
-        )}
+        {!pickMode && <AudienceBuilder value={filters} onChange={setFilters} />}
 
         {pickMode && (
           <div>
@@ -437,15 +423,23 @@ export default function NewEmailCampaignPage() {
             </div>
           </div>
         )}
-        <div style={{ marginTop: 16 }}>
-          <button onClick={runPreview} disabled={previewing || !templateId} style={{ background: C.s3, border: `1px solid ${C.border}`, color: C.white, padding: '9px 16px', borderRadius: 9, fontSize: 13, fontWeight: 700, cursor: previewing || !templateId ? 'not-allowed' : 'pointer', opacity: previewing || !templateId ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {!previewing && <InlineIcon icon={Users} />}{previewing ? 'Resolving…' : 'Preview audience'}
-          </button>
-        </div>
+        {/* No "Preview audience" button any more. Who receives this is the one
+            thing that must never be a click the operator can forget: the count
+            resolves itself whenever the audience or the template changes. */}
+        {!templateId && (
+          <div data-testid="audience-needs-template" style={{ marginTop: 16, fontSize: 12.5, color: C.grayd }}>
+            <InlineIcon icon={Users} /> Pick an email template above to see who this reaches.
+          </div>
+        )}
+        {templateId && previewing && !preview && (
+          <div data-testid="audience-resolving" style={{ marginTop: 16, fontSize: 12.5, color: C.grayd }}>
+            <InlineIcon icon={Users} /> Working out who this reaches…
+          </div>
+        )}
 
         {preview && (
-          <div style={{ marginTop: 16, background: 'var(--s4)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 }}>
-            <div style={{ fontSize: 22, fontWeight: 800, color: C.green }}>{preview.count.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600, color: C.gray }}>eligible recipient{preview.count === 1 ? '' : 's'}</span></div>
+          <div data-testid="audience-summary" style={{ marginTop: 16, background: 'var(--s4)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 16, opacity: previewing ? 0.55 : 1, transition: 'opacity .15s' }}>
+            <div data-testid="audience-count" style={{ fontSize: 22, fontWeight: 800, color: C.green }}>{preview.count.toLocaleString()} <span style={{ fontSize: 13, fontWeight: 600, color: C.gray }}>eligible recipient{preview.count === 1 ? '' : 's'}</span></div>
             <div style={{ fontSize: 12, color: C.grayd, marginTop: 6 }}>
               From {preview.total_candidates.toLocaleString()} matched · skipped {preview.skipped.no_email} no-email · {preview.skipped.duplicate} duplicate · {preview.skipped.suppressed} unsubscribed/bounced
             </div>
