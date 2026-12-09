@@ -5,8 +5,8 @@
  * No React and no network in here, so the ordering and CSV rules can be unit-tested directly.
  */
 import type {
-  AttendanceTravelLeg, AttendanceTravelMethod, DailyReport, DailyReportHalt, DailyReportRoutePoint,
-  DailyReportTeam, DailyReportTeamRow, DailyReportVisit,
+  AttendanceTravelLeg, AttendanceTravelMethod, DailyReport, DailyReportHalt, DailyReportRemark,
+  DailyReportRemarkAnswer, DailyReportRoutePoint, DailyReportTeam, DailyReportTeamRow, DailyReportVisit,
 } from './api';
 import { csvStamp, fmtClock, stampMs } from './visitTime';
 
@@ -123,7 +123,31 @@ export function readDailyReport(res: unknown): DailyReport | null {
       halts: num(s.halts, halts.length), halt_minutes: num(s.halt_minutes, haltMinutes),
       total_km: num(s.total_km, totalKm),
     },
+    remarks: readRemarks(d.remarks),
   };
+}
+
+/**
+ * The remark submissions a daily report carries, read leniently: a row with no printable
+ * answer is still kept (it still says the rep filed the form, and when), but an answer
+ * with a blank label or value is dropped so the card never shows an empty line.
+ */
+export function readRemarks(raw: unknown): DailyReportRemark[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((x: any) => ({
+      submission_id: String(x?.submission_id ?? ''),
+      form_id: str(x?.form_id),
+      form_title: str(x?.form_title),
+      ref_no: str(x?.ref_no),
+      submitted_at: str(x?.submitted_at),
+      answers: Array.isArray(x?.answers)
+        ? x.answers
+            .map((a: any) => ({ label: String(a?.label ?? '').trim(), value: String(a?.value ?? '').trim() }))
+            .filter((a: DailyReportRemarkAnswer) => a.label !== '' && a.value !== '')
+        : [],
+    }))
+    .filter((r: DailyReportRemark) => r.submission_id !== '');
 }
 
 /** Reads `{success, data:{date, rows}}` (or a bare rows list) into rows with numeric counts. */
