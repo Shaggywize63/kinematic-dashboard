@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../../../lib/api';
 import { Card, PageHeader, Pill, Th, Td, Btn, inr } from '../../../../components/distribution/Atoms';
 import { INDIA_STATES, parseGstinClient, stateName } from '../../../../lib/india';
@@ -55,6 +55,7 @@ interface ImportResult { created: number; skipped: number; total: number; errors
 export default function DistributorsPage() {
   const confirm = useConfirm();
   const [items, setItems] = useState<any[]>([]);
+  const [search, setSearch] = useState('');
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -222,7 +223,14 @@ export default function DistributorsPage() {
       default: return d[key];
     }
   }, []);
-  const { sorted, sort, toggle } = useTableSort<any>(items, distVal, { key: 'name', dir: 'asc' });
+  // Search over name, code, legal name, GSTIN, city and region (the whole list is loaded, so this is instant).
+  const searched = useMemo(() => {
+    const t = search.trim().toLowerCase();
+    if (!t) return items;
+    return items.filter((d: any) => [d.name, d.code, d.legal_name, d.gstin, d.region, d.address?.city]
+      .some((v) => String(v ?? '').toLowerCase().includes(t)));
+  }, [items, search]);
+  const { sorted, sort, toggle } = useTableSort<any>(searched, distVal, { key: 'name', dir: 'asc' });
   const { pageItems: pagedDistributors, bar } = usePagination(sorted);
 
   return (
@@ -377,6 +385,14 @@ export default function DistributorsPage() {
       )}
 
       <Card>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+          <input aria-label="Search distributors" value={search} onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name, code, GSTIN or city"
+            style={{ flex: '1 1 260px', minWidth: 0, background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '9px 12px', borderRadius: 8, fontSize: 13, outline: 'none' }} />
+          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+            {loading ? 'Loading…' : search.trim() ? `${searched.length} of ${items.length} distributors` : `${items.length} distributors`}
+          </span>
+        </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr>
             <Th><SortLabel label="Distributor" sortKey="name" sort={sort} onToggle={toggle} /></Th>
