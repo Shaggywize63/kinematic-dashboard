@@ -20,6 +20,9 @@ interface Integration {
   last_sync_at: string | null;
   last_error: string | null;
   last_event_count: number;
+  agent_version?: string | null;
+  latest_agent_version?: string;
+  agent_update_available?: boolean;
   created_at: string;
   updated_at: string;
   agent_secret?: string;
@@ -164,6 +167,8 @@ export default function DistributionIntegrationsPage() {
                   <span>Agent seen {formatLastSeen(i.last_seen_at)}</span>
                   <span>{i.last_event_count} jobs pushed</span>
                 </div>
+
+                {i.provider === 'tally' && <ConnectorVersionBadge i={i} />}
 
                 {i.last_error && (
                   <div style={{
@@ -401,6 +406,45 @@ function SuccessModal({ integration, onClose, onSetup }: { integration: Integrat
         </div>
       </div>
     </Modal>
+  );
+}
+
+// ── Connector version ─────────────────────────────────────────────────────────
+/**
+ * Which connector the Tally PC runs, against the latest one the Download button serves: green when
+ * current, amber with the version to install when behind, neutral before any connector reported.
+ */
+function ConnectorVersionBadge({ i }: { i: Integration }) {
+  const latest = i.latest_agent_version;
+  const have = i.agent_version;
+  const pill = (bg: string, fg: string, border: string): React.CSSProperties => ({
+    display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700,
+    padding: '4px 10px', borderRadius: 20, background: bg, color: fg, border: `1px solid ${border}`,
+  });
+  if (!have) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span style={pill('var(--s3)', 'var(--text-dim)', 'var(--border)')}>No connector yet</span>
+        {latest && <span style={pill('rgba(34, 197, 94, 0.10)', 'rgb(34, 197, 94)', 'rgba(34, 197, 94, 0.35)')}>New: connector v{latest}</span>}
+      </div>
+    );
+  }
+  if (i.agent_update_available) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span style={pill('rgba(251, 146, 60, 0.12)', 'rgb(234, 88, 12)', 'rgba(251, 146, 60, 0.45)')}>
+          <InlineIcon icon={AlertTriangle} size={12} />Connector v{have} · update to v{latest}
+        </span>
+        <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Download it below and run it on the Tally PC.</span>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <span style={pill('rgba(34, 197, 94, 0.10)', 'rgb(34, 197, 94)', 'rgba(34, 197, 94, 0.35)')}>
+        <InlineIcon icon={CheckCircle2} size={12} />Connector v{have} · latest
+      </span>
+    </div>
   );
 }
 

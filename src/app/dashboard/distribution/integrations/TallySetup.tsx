@@ -87,16 +87,29 @@ export function PairingPanel({ integrationId, autoGenerate }: { integrationId: s
   const [code, setCode] = useState<{ code: string; expires_at: string; server_url: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Each new code replaces the previous one on the server. Opening this panel used to make a fresh
+  // code every time, so a code someone was still typing on the Tally PC silently stopped working.
+  // The last code is kept for this browser tab until it expires and reused when the panel reopens;
+  // "New code" is the only thing that replaces it.
+  const storeKey = `kinematic.tallyPairing.${integrationId}`;
   const generate = useCallback(async () => {
     setBusy(true);
     try {
       const r = await api.post<{ data: { code: string; expires_at: string; server_url: string } }>(`${BASE}/${integrationId}/pairing-code`, {});
       setCode(r.data);
+      try { sessionStorage.setItem(storeKey, JSON.stringify(r.data)); } catch { /* storage unavailable */ }
     } catch (e: any) { toast.error(e.message || 'Could not create a pairing code'); }
     finally { setBusy(false); }
-  }, [integrationId]);
+  }, [integrationId, storeKey]);
 
-  useEffect(() => { if (autoGenerate) generate(); }, [autoGenerate, generate]);
+  useEffect(() => {
+    if (!autoGenerate) return;
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(storeKey) || 'null') as { code: string; expires_at: string; server_url: string } | null;
+      if (kept && new Date(kept.expires_at).getTime() > Date.now() + 60_000) { setCode(kept); return; }
+    } catch { /* storage unavailable or corrupt: make a new code */ }
+    generate();
+  }, [autoGenerate, generate, storeKey]);
 
   const cmd = code ? `kinematic-tally-agent.exe pair ${code.code}` : '';
   return (
