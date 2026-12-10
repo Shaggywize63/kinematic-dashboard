@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { FileText, Handshake, History, LayoutDashboard, Mic, SearchX } from 'lucide-react';
@@ -353,15 +353,29 @@ export default function LeadDetailPage() {
     }
   };
 
-  const loadUsers = async () => {
-    if (users.length > 0 || usersLoading) return;
+  // Identity MUST stay stable across renders: this is handed to children that call it from an
+  // effect (LeadHero's SuggestedOwner), so a fresh function each render re-fires that effect every
+  // render. The guard also has to be a ref rather than `users`/`usersLoading` state — with state,
+  // an assignable list that comes back EMPTY leaves `users.length === 0 && !usersLoading`, the
+  // guard stops holding, and the pair loops forever (an endless /users request storm that wedges
+  // the page; it is what broke every lead-page e2e spec and would hit any client whose assignable
+  // list is empty or whose request fails).
+  const usersRequested = useRef(false);
+  const loadUsers = useCallback(async () => {
+    if (usersRequested.current) return;
+    usersRequested.current = true;
     setUsersLoading(true);
     try {
       const r = await api.getUsers({ scope: 'assignable' }) as any;
       const list: UserOption[] = (r.data || r || []).map((u: any) => ({ id: u.id, name: u.name || u.full_name || u.email || 'User' }));
       setUsers(list);
-    } catch { setUsers([]); } finally { setUsersLoading(false); }
-  };
+    } catch {
+      setUsers([]);
+      // A failure is retryable (the user can reopen the assign menu); an empty list is a real
+      // answer, so that case stays latched and is not asked for again.
+      usersRequested.current = false;
+    } finally { setUsersLoading(false); }
+  }, []);
 
   const handleAssign = async (userId: string, userName: string) => {
     if (!lead) return;

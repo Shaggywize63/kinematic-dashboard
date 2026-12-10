@@ -79,10 +79,27 @@ function SuggestedOwner(p: {
   const [loading, setLoading] = useState(true);
   const fetchedRef = useRef(false);
 
-  useEffect(() => { p.onLoadUsers(); }, [p.onLoadUsers]);
+  const askedRef = useRef(false);
+  const sawLoadRef = useRef(false);
+
+  // Ask the parent for the assignable users exactly once. The ref matters: `onLoadUsers` is a
+  // prop, and if a caller ever hands us one whose identity changes per render, a bare
+  // `[p.onLoadUsers]` effect re-fires every render — which is how this panel once drove the lead
+  // page into an endless render/request loop.
+  useEffect(() => {
+    if (askedRef.current) return;
+    askedRef.current = true;
+    p.onLoadUsers();
+  }, [p.onLoadUsers]);
 
   useEffect(() => {
-    if (fetchedRef.current || p.usersLoading) return;
+    if (fetchedRef.current) return;
+    if (p.usersLoading) { sawLoadRef.current = true; return; }
+    // Before the parent's request starts, `usersLoading` is false and `users` is empty simply
+    // because nothing has been asked for yet. Latching on that is what made this panel give up
+    // before the list ever arrived, so an empty list only counts as an answer once a load has
+    // been seen to run and finish.
+    if (p.users.length === 0 && !sawLoadRef.current) return;
     fetchedRef.current = true;
     if (p.users.length === 0) { setLoading(false); return; }
     crmAi.leadRoutingPreview(p.leadId, p.users.map((u) => u.id))
