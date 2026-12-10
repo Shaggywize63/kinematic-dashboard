@@ -148,6 +148,23 @@ function sourceNote(fe: { location_source?: string | null }): string | null {
   if (fe.location_source === 'zone')    return 'No GPS fix yet — showing the zone meeting point, not their position.';
   return null;
 }
+/** A live fix coarser than this (metres) is a network / "approximate location" fallback, not real GPS.
+ *  Mirrors the backend trail's TRAIL_ACCURACY_LIMIT_M, which drops such fixes so the Live Trailing map
+ *  isn't drawn (and road-snapped) through places the rep never visited. Keep the two in sync. */
+const COARSE_ACCURACY_M = 500;
+/** Advisory when the rep's LIVE position is only approximate — the device granted "approximate location"
+ *  permission (location_precise === false) or the latest fix has a km-scale accuracy radius. These fixes
+ *  are filtered out of the trail, so the viewer should know why the trail looks sparse and that the rep
+ *  needs to enable precise GPS. null when the fix is trustworthy (or the pin is a stale/fallback one with
+ *  its own note). */
+function approxLocationHint(fe: { location_source?: string | null; location_precise?: boolean | null; location_accuracy_m?: number | null }): string | null {
+  if (fe.location_source !== 'live') return null;
+  const coarse = fe.location_accuracy_m != null && fe.location_accuracy_m > COARSE_ACCURACY_M;
+  const approx = fe.location_precise === false;
+  if (!coarse && !approx) return null;
+  const radius = fe.location_accuracy_m != null ? ` (±${Math.round(fe.location_accuracy_m)} m)` : '';
+  return `Approximate location only${radius} — this device is sending coarse GPS, so trail points are unreliable and are left off the map. Ask the rep to turn on precise / high-accuracy location for the app (iPhone: Settings ▸ [app] ▸ Location ▸ Precise Location; Android: App info ▸ Permissions ▸ Location ▸ Use precise location, and turn on Google Location Accuracy).`;
+}
 /** When the pin's position was captured (null for the zone fallback / unknown). */
 function capturedAt(fe: { location_source?: string | null; location_captured_at?: string | null; last_location_updated_at?: string | null }): string | null {
   if (fe.location_source === 'zone') return null;
@@ -883,6 +900,7 @@ function LocationBlock({ fe }: { fe: FELoc }) {
   const off = locationOff(fe);
   const seen = capturedAt(fe);
   const note = sourceNote(fe);
+  const approx = approxLocationHint(fe);
   const src = fe.location_source ? SOURCE_LABEL[fe.location_source] : null;
   const fresh = !off && !note && !!seen && Date.now() - new Date(seen).getTime() <= 10 * 60000;
   const paused = trackingPausedMinutes(fe);
@@ -940,6 +958,11 @@ function LocationBlock({ fe }: { fe: FELoc }) {
       {note && (
         <div style={{ flexBasis:'100%', fontSize:11, color:C.yellow, background:C.yellowD, borderRadius:8, padding:'5px 10px', display:'flex', alignItems:'center', gap:6 }}>
           <InlineIcon icon={AlertTriangle} size={12} />{note}
+        </div>
+      )}
+      {approx && (
+        <div style={{ flexBasis:'100%', fontSize:11, color:C.yellow, background:C.yellowD, borderRadius:8, padding:'6px 10px', display:'flex', alignItems:'flex-start', gap:6, lineHeight:1.4 }}>
+          <InlineIcon icon={AlertTriangle} size={12} style={{ marginTop:1, flexShrink:0 }} /><span>{approx}</span>
         </div>
       )}
       {paused != null && (
@@ -1413,6 +1436,13 @@ export default function LiveTrackingPage() {
                               style={{ flexShrink:0, fontSize:9, fontWeight:800, letterSpacing:'0.4px', textTransform:'uppercase',
                                 color:C.red, background:`${C.red}1f`, border:`1px solid ${C.red}55`, borderRadius:5, padding:'1px 5px' }}>
                               <InlineIcon icon={AlertTriangle} size={10} style={{ verticalAlign:'-1px', marginRight:3 }} />{fe.is_mock ? 'Mock GPS' : 'Teleport'}
+                            </span>
+                          )}
+                          {!fe.is_mock && !fe.is_suspect && approxLocationHint(fe) && (
+                            <span title={'Approximate location only — the device is sending coarse GPS, so trail points are unreliable. Ask the rep to enable precise / high-accuracy location for the app.'}
+                              style={{ flexShrink:0, fontSize:9, fontWeight:800, letterSpacing:'0.4px', textTransform:'uppercase',
+                                color:C.yellow, background:`${C.yellow}1f`, border:`1px solid ${C.yellow}55`, borderRadius:5, padding:'1px 5px' }}>
+                              <InlineIcon icon={AlertTriangle} size={10} style={{ verticalAlign:'-1px', marginRight:3 }} />Approx GPS
                             </span>
                           )}
                         </div>
