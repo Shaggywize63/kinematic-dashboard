@@ -810,6 +810,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       { href: '/dashboard/distribution/brands',           label: 'Brands',       icon: 'tag', module: 'distribution_brands' },
       { href: '/dashboard/distribution/distributors',     label: 'Distributors', icon: 'truck', module: 'distribution_distributors' },
       { href: '/dashboard/distribution/receivables',       label: 'Receivables',  icon: 'wallet', module: 'distribution_distributors' },
+      // Products (the SKU master) for clients with Distribution pricing; the API accepts either
+      // the 'skus' or the 'distribution_pricing' module, so Solar Seeds sees its 884 products here.
+      { href: '/dashboard/other-management/skus',         label: 'Products',     icon: 'boxes', module: 'distribution_pricing' },
       { href: '/dashboard/distribution/price-lists',      label: 'Price Lists',  icon: 'receipt', module: 'distribution_pricing' },
       { href: '/dashboard/distribution/schemes',          label: 'Schemes',      icon: 'badgePercent', module: 'distribution_schemes' },
       { href: '/dashboard/distribution/promotions',       label: 'Promotions',   icon: 'gift', module: 'distribution_promotions' },
