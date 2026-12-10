@@ -7,6 +7,7 @@ import CitySelect from '../../../components/CitySelect';
 import { AlertTriangle, CalendarDays, Check, CheckCircle2, FileText, FolderOpen, Landmark, LocateFixed, Map as MapIcon, MapPin, Phone, Plus, Power, RefreshCw, Upload, UserX, Users, X, type LucideIcon } from 'lucide-react';
 import { IconTile, InlineIcon, type IconTone } from '../../../components/ui/PageIcon';
 import { TOOLBAR_BTN_MIN_WIDTH } from '../../../components/ui';
+import { fieldForceTier, designationOf, isInFieldForceDirectory, TIER_LABEL, type FieldForceTier } from '../../../lib/fieldForceTier';
 
 // Demo insurance vertical relabels the field-force "TFF" metric to "Meetings".
 const tffLabel = () => (getStoredIndustryScope() === 'insurance' ? 'Meetings Today' : 'TFF Today');
@@ -138,6 +139,8 @@ export default function FieldExecutivesPage() {
   const [fCity,    setFCity]   = useState('');
   const [fSup,     setFSup]    = useState('');
   const [fCM,      setFCM]     = useState('');
+  // '' = field reps and supervisors together, which is the default view.
+  const [fTier,    setFTier]   = useState<'' | FieldForceTier>('');
   const [selected, setSelected]= useState<FieldExecutive|null>(null);
 
   const [showAdd,   setShowAdd]  = useState(false);
@@ -180,7 +183,14 @@ export default function FieldExecutivesPage() {
         return r?.users || [];
       };
       const all = pick(uR);
-      setFes(all.filter((u:any)=>u.role==='executive'||u.role==='field_executive'));
+      // The directory is the people who work the patch — field reps AND the
+      // supervisors over them — resolved by lib/fieldForceTier, not by the
+      // `executive` preset. A hierarchy-RBAC tenant puts every seat on the
+      // generic `sub_admin` preset and separates them by designation scope, so
+      // the old `role==='executive'` test listed NOBODY: KOF showed 0 of 21
+      // while 19 people were out working. Head office stays out (it is managed
+      // in Settings), which is what keeps this a field-force directory.
+      setFes(all.filter(isInFieldForceDirectory));
       setZones(pick(zR));
       setSups(pick(sR));
       setCMs(pick(cR));
@@ -204,10 +214,18 @@ export default function FieldExecutivesPage() {
     const mc = !fCity||(fe.zones?.city||fe.city)===fCity;
     const ms2= !fSup||fe.supervisor_id===fSup;
     const mc2= !fCM||fe.city_manager_id===fCM;
-    return ms&&mf&&mc&&ms2&&mc2;
+    const mt = !fTier||fieldForceTier(fe)===fTier;
+    return ms&&mf&&mc&&ms2&&mc2&&mt;
   });
 
-  const stats = { total:fes.length, active:fes.filter(f=>f.is_active).length, checkedIn:fes.filter(f=>f.is_checked_in).length, inactive:fes.filter(f=>!f.is_active).length };
+  const stats = {
+    total:fes.length,
+    field:fes.filter(f=>fieldForceTier(f)==='field').length,
+    supervisors:fes.filter(f=>fieldForceTier(f)==='supervisor').length,
+    active:fes.filter(f=>f.is_active).length,
+    checkedIn:fes.filter(f=>f.is_checked_in).length,
+    inactive:fes.filter(f=>!f.is_active).length,
+  };
 
   /* ── ADD ── */
   const handleAdd = async () => {
@@ -323,7 +341,7 @@ export default function FieldExecutivesPage() {
 
         {/* Stats */}
         <TileGrid id="field-executives-kpis" perRow={4} h={3} style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:14}}>
-          {([{l:'Total FEs',v:stats.total,c:C.blue,i:Users,t:'info'},{l:'Active',v:stats.active,c:C.green,i:CheckCircle2,t:'ok'},{l:'In Field',v:stats.checkedIn,c:C.purple,i:MapPin,t:'brand'},{l:'Inactive',v:stats.inactive,c:C.gray,i:UserX,t:'neutral'}] as {l:string;v:number;c:string;i:LucideIcon;t:IconTone}[]).map((s,i)=>(
+          {([{l:'Field Executives',v:stats.field,c:C.blue,i:Users,t:'info'},{l:'Supervisors',v:stats.supervisors,c:C.yellow,i:Landmark,t:'warn'},{l:'Active',v:stats.active,c:C.green,i:CheckCircle2,t:'ok'},{l:'In Field',v:stats.checkedIn,c:C.purple,i:MapPin,t:'brand'},{l:'Inactive',v:stats.inactive,c:C.gray,i:UserX,t:'neutral'}] as {l:string;v:number;c:string;i:LucideIcon;t:IconTone}[]).map((s,i)=>(
             <div key={s.l} style={{background:C.s2,border:`1px solid ${C.border}`,borderRadius:16,padding:'18px 20px',position:'relative',overflow:'hidden'}}>
               <IconTile icon={s.i} tone={s.t} style={{position:'absolute',top:12,right:14}} />
               <div style={{fontFamily:"'Syne',sans-serif",fontSize:32,fontWeight:800,color:s.c,lineHeight:1}}>{s.v}</div>
@@ -372,6 +390,13 @@ export default function FieldExecutivesPage() {
           {/* Row 2 — Advanced filters */}
           <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
             <span style={{fontSize:11,fontWeight:700,color:C.grayd,letterSpacing:'0.8px',flexShrink:0}}>FILTER BY</span>
+            {/* Tier — field reps vs the supervisors over them */}
+            <select value={fTier} onChange={e=>setFTier(e.target.value as ''|FieldForceTier)} className="kinp"
+              style={{...inp,width:'auto',minWidth:160,appearance:'none' as const,borderRadius:10,fontSize:12,background:fTier?C.s4:C.s2,borderColor:fTier?C.blue:C.border,color:fTier?C.white:C.gray}}>
+              <option value="">Field Execs + Supervisors</option>
+              <option value="field">Field Executives only</option>
+              <option value="supervisor">Supervisors only</option>
+            </select>
             {/* City */}
             <select value={fCity} onChange={e=>setFCity(e.target.value)} className="kinp"
               style={{...inp,width:'auto',minWidth:130,appearance:'none' as const,borderRadius:10,fontSize:12,background:fCity?C.s4:C.s2,borderColor:fCity?C.blue:C.border,color:fCity?C.white:C.gray}}>
@@ -390,20 +415,20 @@ export default function FieldExecutivesPage() {
               <option value="">All City Managers</option>
               {cms.map(cm=><option key={cm.id} value={cm.id}>{cm.name}</option>)}
             </select>
-            {(fCity||fSup||fCM) && (
-              <button onClick={()=>{setFCity('');setFSup('');setFCM('');}} style={{fontSize:12,color:C.red,background:'none',border:'none',cursor:'pointer',fontFamily:"'DM Sans',sans-serif",fontWeight:600,padding:'4px 8px',display:'inline-flex',alignItems:'center',gap:4}}><InlineIcon icon={X} size={14} />Clear</button>
+            {(fCity||fSup||fCM||fTier) && (
+              <button onClick={()=>{setFCity('');setFSup('');setFCM('');setFTier('');}} style={{fontSize:12,color:C.red,background:'none',border:'none',cursor:'pointer',fontFamily:"'DM Sans',sans-serif",fontWeight:600,padding:'4px 8px',display:'inline-flex',alignItems:'center',gap:4}}><InlineIcon icon={X} size={14} />Clear</button>
             )}
-            <span style={{marginLeft:'auto',fontSize:12,color:C.grayd,fontWeight:600}}>{shown.length} of {fes.length} executives</span>
+            <span style={{marginLeft:'auto',fontSize:12,color:C.grayd,fontWeight:600}}>{shown.length} of {fes.length} people</span>
           </div>
         </div>
 
         {/* Cards */}
         {loading ? (
-          <div style={{padding:60,textAlign:'center',color:C.grayd,fontSize:14}}>Loading field executives...</div>
+          <div style={{padding:60,textAlign:'center',color:C.grayd,fontSize:14}}>Loading field force...</div>
         ) : shown.length===0 ? (
           <div style={{padding:60,textAlign:'center',color:C.grayd,fontSize:14}}>
             <IconTile icon={Users} size={40} iconSize={20} style={{display:'flex',margin:'0 auto 10px'}} />
-            {fes.length===0?'No field executives yet. Add one to get started.':'No results match your filters.'}
+            {fes.length===0?'No field executives or supervisors yet. Add one to get started.':'No results match your filters.'}
           </div>
         ) : (
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(310px,1fr))',gap:14}}>
@@ -414,8 +439,19 @@ export default function FieldExecutivesPage() {
                 <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:14}}>
                   <div style={{width:44,height:44,borderRadius:13,background:fe.is_active?C.blueD:'rgba(122,139,160,0.1)',display:'flex',alignItems:'center',justifyContent:'center',fontFamily:"'Syne',sans-serif",fontWeight:800,fontSize:18,color:fe.is_active?C.blue:C.gray,flexShrink:0}}>{fe.name?.[0]||'?'}</div>
                   <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontSize:14,fontWeight:700,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{fe.name}</div>
-                    <div style={{fontSize:11,color:C.grayd,marginTop:2}}>{fe.employee_id||fe.id.slice(0,8)} · {fe.zones?.name||'No zone'}</div>
+                    <div style={{display:'flex',alignItems:'center',gap:6,minWidth:0}}>
+                      <div style={{fontSize:14,fontWeight:700,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{fe.name}</div>
+                      {/* A supervisor is in the field WITH the team, so they sit in
+                          the same list — the badge is what tells them apart. */}
+                      {fieldForceTier(fe)==='supervisor' && (
+                        <span style={{fontSize:9,fontWeight:800,padding:'2px 6px',borderRadius:5,flexShrink:0,background:'rgba(255,184,0,0.14)',color:C.yellow,letterSpacing:'0.3px',textTransform:'uppercase' as const}}>SUP</span>
+                      )}
+                    </div>
+                    <div style={{fontSize:11,color:C.grayd,marginTop:2,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>
+                      {/* The tenant's own designation when it has one ("Marketing
+                          Officer"), else the generic tier label. */}
+                      {designationOf(fe)||TIER_LABEL[fieldForceTier(fe)]} · {fe.zones?.name||fe.city||'No zone'}
+                    </div>
                   </div>
                   <span style={{fontSize:10,fontWeight:700,padding:'3px 8px',borderRadius:20,flexShrink:0,background:fe.is_checked_in?'rgba(0,217,126,0.12)':!fe.is_active?'rgba(122,139,160,0.1)':'rgba(224,30,44,0.1)',color:fe.is_checked_in?C.green:!fe.is_active?C.gray:C.red}}>{fe.is_checked_in?'● Active':!fe.is_active?'Inactive':'Absent'}</span>
                 </div>

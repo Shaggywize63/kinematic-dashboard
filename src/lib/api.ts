@@ -1277,7 +1277,13 @@ class ApiClient {
       };
     }>(
       '/api/v1/auth/login',
-      { email, password }
+      // `platform: 'web'` identifies this as the dashboard. The backend's
+      // per-client dashboard allow-list keys off it, so a tenant can reserve
+      // the dashboard for head office while the field team keeps the app.
+      // It has to be an explicit positive signal: the backend must never
+      // infer "browser" from the absence of a mobile header, or an old app
+      // build without that header would lock a field rep out mid-shift.
+      { email, password, platform: 'web' }
     );
   }
 
