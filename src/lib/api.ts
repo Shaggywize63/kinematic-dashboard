@@ -510,6 +510,17 @@ export interface DailyReportTeamRow {
   visit_minutes: number;
   halts: number;
   halt_minutes: number;
+  /**
+   * Where each punch happened, with the name the server resolved. The team row carried times, hours
+   * and counts but no location, so the table and its CSV could report 29.8 km travelled without
+   * saying where from or to. A check-out location appears only once the person has checked out.
+   */
+  checkin_lat?: number | null;
+  checkin_lng?: number | null;
+  checkin_place?: string | null;
+  checkout_lat?: number | null;
+  checkout_lng?: number | null;
+  checkout_place?: string | null;
 }
 export interface DailyReportTeam { date: string; rows: DailyReportTeamRow[] }
 

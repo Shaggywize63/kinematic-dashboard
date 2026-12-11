@@ -9,6 +9,7 @@ import type {
   DailyReportRemarkAnswer, DailyReportRoutePoint, DailyReportTeam, DailyReportTeamRow, DailyReportVisit,
 } from './api';
 import { csvStamp, fmtClock, stampMs } from './visitTime';
+import { tidyAddress } from './placeName';
 
 export interface LatLng { lat: number; lng: number }
 
@@ -168,6 +169,12 @@ export function readTeamReport(res: unknown): DailyReportTeam | null {
     mode: str(x?.mode), label: str(x?.label),
     total_km: num(x?.total_km), visits: num(x?.visits), visit_minutes: num(x?.visit_minutes),
     halts: num(x?.halts), halt_minutes: num(x?.halt_minutes),
+    // Where the day started and ended, with the server's name for each. A server that predates
+    // these fields sends nothing and the location columns simply come out empty.
+    checkin_lat: numOrNull(x?.checkin_lat), checkin_lng: numOrNull(x?.checkin_lng),
+    checkin_place: str(x?.checkin_place),
+    checkout_lat: numOrNull(x?.checkout_lat), checkout_lng: numOrNull(x?.checkout_lng),
+    checkout_place: str(x?.checkout_place),
   }));
   return { date: String(d.date ?? ''), rows };
 }
@@ -470,26 +477,49 @@ export function timelineCsvRows(
   return [...timeline, ...remarks];
 }
 
+/**
+ * The team export.
+ *
+ * It used to carry times, hours and counts but NO location at all — so it could report that someone
+ * travelled 29.83 km and halted three times without saying where their day started or ended, which
+ * is the first thing a reader asks of a day's summary. The place columns sit next to the punch they
+ * belong to, each with its coordinates and an openable map link, as the per-employee day export does.
+ */
 export const TEAM_CSV_COLUMNS = [
-  'Employee', 'Employee ID', 'Date', 'Check-in', 'Check-out', 'Hours', 'Mode of transport', 'Distance (km)',
+  'Employee', 'Employee ID', 'Date',
+  'Check-in', 'Check-in place', 'Check-in latitude', 'Check-in longitude', 'Check-in map link',
+  'Check-out', 'Check-out place', 'Check-out latitude', 'Check-out longitude', 'Check-out map link',
+  'Hours', 'Mode of transport', 'Distance (km)',
   'Visits', 'Visit minutes', 'Halts', 'Halt minutes',
 ] as const;
 
 export function teamCsvRows(rows: DailyReportTeamRow[], date: string): Array<Record<string, unknown>> {
-  return rows.map((r) => ({
-    Employee: csvSafe(r.name),
-    'Employee ID': csvSafe(r.employee_id || ''),
-    Date: date,
-    'Check-in': csvStamp(r.checkin_at),
-    'Check-out': csvStamp(r.checkout_at),
-    Hours: r.total_hours == null ? '' : Number(r.total_hours.toFixed(2)),
-    'Mode of transport': r.mode || r.label ? modeText(r.mode, r.label) : '',
-    'Distance (km)': Number(r.total_km.toFixed(2)),
-    Visits: r.visits,
-    'Visit minutes': r.visit_minutes,
-    Halts: r.halts,
-    'Halt minutes': r.halt_minutes,
-  }));
+  return rows.map((r) => {
+    const inAt = point(r.checkin_lat, r.checkin_lng);
+    const outAt = point(r.checkout_lat, r.checkout_lng);
+    return {
+      Employee: csvSafe(r.name),
+      'Employee ID': csvSafe(r.employee_id || ''),
+      Date: date,
+      'Check-in': csvStamp(r.checkin_at),
+      'Check-in place': csvSafe(tidyAddress(r.checkin_place)),
+      'Check-in latitude': inAt ? coord(inAt.lat) : '',
+      'Check-in longitude': inAt ? coord(inAt.lng) : '',
+      'Check-in map link': mapLink(inAt),
+      'Check-out': csvStamp(r.checkout_at),
+      'Check-out place': csvSafe(tidyAddress(r.checkout_place)),
+      'Check-out latitude': outAt ? coord(outAt.lat) : '',
+      'Check-out longitude': outAt ? coord(outAt.lng) : '',
+      'Check-out map link': mapLink(outAt),
+      Hours: r.total_hours == null ? '' : Number(r.total_hours.toFixed(2)),
+      'Mode of transport': r.mode || r.label ? modeText(r.mode, r.label) : '',
+      'Distance (km)': Number(r.total_km.toFixed(2)),
+      Visits: r.visits,
+      'Visit minutes': r.visit_minutes,
+      Halts: r.halts,
+      'Halt minutes': r.halt_minutes,
+    };
+  });
 }
 
 /** "09:12 AM – 10:05 AM", "09:12 AM – now" or just "09:12 AM" for a point event. */

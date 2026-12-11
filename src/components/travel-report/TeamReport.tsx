@@ -10,7 +10,8 @@ import { InlineIcon } from '../ui/PageIcon';
 import api, { type DailyReportTeamRow } from '../../lib/api';
 import { downloadCsv } from '../../lib/exportCsv';
 import { SortLabel, useTableSort, type SortState } from '../../lib/tableSort';
-import { fmtKm, fmtDay, istToday, isYmd, modeText, readTeamReport, teamCsvRows, TEAM_CSV_COLUMNS } from '../../lib/travelReport';
+import { fmtKm, fmtDay, istToday, isYmd, modeText, point, readTeamReport, teamCsvRows, TEAM_CSV_COLUMNS } from '../../lib/travelReport';
+import { formatLatLngShort, tidyAddress } from '../../lib/placeName';
 import { fmtClock, fmtMinutes } from '../../lib/visitTime';
 import { Button, Card, EmptyState, Eyebrow, Field, IconButton, Input, T } from '../ui';
 import { shareInflight } from './shareInflight';
@@ -24,6 +25,22 @@ const parseTs = (v?: string | null): number | null => {
   const t = Date.parse(v.replace(' ', 'T'));
   return Number.isNaN(t) ? null : t;
 };
+
+/**
+ * The place a punch happened, under its time. The server resolves the name once for everyone, so
+ * this never geocodes; with no name it shows the coordinates, which still locate the punch, and with
+ * no fix at all it shows nothing rather than an empty line.
+ */
+function PunchPlace({ place, lat, lng }: { place?: string | null; lat?: number | null; lng?: number | null }) {
+  const at = point(lat, lng);
+  const name = tidyAddress(place);
+  if (!name && !at) return null;
+  return (
+    <div style={{ fontSize: 11, color: T.mute, fontWeight: 400, whiteSpace: 'normal', overflowWrap: 'anywhere', marginTop: 2 }}>
+      {name || (at ? formatLatLngShort(at.lat, at.lng) : '')}
+    </div>
+  );
+}
 
 // What each sortable column compares. Times sort by the instant, the mode by what is shown.
 const sortValue = (r: DailyReportTeamRow, key: string): unknown => {
@@ -142,8 +159,16 @@ export default function TeamReport({ date, onDateChange, onOpen, clientId }: {
                       {r.employee_id && <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.mute }}>{r.employee_id}</span>}
                     </button>
                   </td>
-                  <td style={tdTime}>{fmtClock(r.checkin_at)}</td>
-                  <td style={tdTime}>{r.checkout_at ? fmtClock(r.checkout_at) : <span style={{ color: T.mute }}>—</span>}</td>
+                  {/* The place sits under its own punch time — the table said how far someone
+                      travelled but never where their day started or ended. */}
+                  <td style={tdTime}>
+                    {fmtClock(r.checkin_at)}
+                    <PunchPlace place={r.checkin_place} lat={r.checkin_lat} lng={r.checkin_lng} />
+                  </td>
+                  <td style={tdTime}>
+                    {r.checkout_at ? fmtClock(r.checkout_at) : <span style={{ color: T.mute }}>—</span>}
+                    <PunchPlace place={r.checkout_place} lat={r.checkout_lat} lng={r.checkout_lng} />
+                  </td>
                   <td style={td}>{r.mode || r.label ? modeText(r.mode, r.label) : <span style={{ color: T.mute }}>—</span>}</td>
                   <td style={tdNum}>{fmtKm(r.total_km)}</td>
                   <td style={tdNum}>

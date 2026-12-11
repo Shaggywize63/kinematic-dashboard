@@ -104,10 +104,15 @@ export function AttendanceAurora(props: AttendanceAuroraProps) {
   const ringSize = tile ? Math.round(clamp(Math.min(tile.width * 0.42, tile.height - 170), BASE_SIZE, 340)) : BASE_SIZE;
   const k = ringSize / BASE_SIZE;
 
-  const counts = GROUPS.map((g) => g.pick(props));
+  // A head count is never negative. The server once derived "absent" by subtracting one population
+  // from another (a role-filtered roster minus every attendance row), so a client whose field staff
+  // hold a different role reported absent: -13 — and since the ring's total is the sum of its four
+  // groups, that read as "13 of 0 checked in, 0%". The server no longer does that; this floor keeps
+  // any other source from rendering a count that cannot exist.
+  const counts = GROUPS.map((g) => Math.max(0, Math.round(g.pick(props) || 0)));
   const people = counts.reduce((a, b) => a + b, 0);
-  const checkedIn = props.present + props.on_break + props.checked_out;
-  const pct = people > 0 ? Math.round((checkedIn / people) * 100) : 0;
+  const checkedIn = counts[0] + counts[1] + counts[2];
+  const pct = people > 0 ? Math.min(100, Math.round((checkedIn / people) * 100)) : 0;
   const focus = hover ? GROUPS.find((g) => g.key === hover) ?? null : null;
 
   const first = timeIST(first_check_in);
