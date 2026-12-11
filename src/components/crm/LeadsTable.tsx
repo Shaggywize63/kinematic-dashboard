@@ -222,9 +222,12 @@ export default function LeadsTable({
   if (showScore) colWidths.push('8%');
   if (showGhostRisk) colWidths.push('9%');
   if (showPrequal) colWidths.push('9%');
-  if (isVisible('latest_update')) colWidths.push('18%');
+  if (isVisible('latest_update')) colWidths.push('15%');
   if (showSource) colWidths.push('10%');
-  if (showOwner) colWidths.push('12%');
+  // Wide enough for avatar + a typical name + the reassign caret without
+  // overflowing into the next column (the Ghost risk/Pre-qual columns added
+  // above narrowed this one from its old 18% down to a width that clipped).
+  if (showOwner) colWidths.push('15%');
   if (isVisible('created_by')) colWidths.push('11%');
   if (isVisible('created_at')) colWidths.push('11%');
   colWidths.push('0'); // zero-width actions anchor
@@ -466,7 +469,7 @@ const LeadRow = memo(function LeadRow({
       {!hidden.has('latest_update') && <LatestUpdateCell lead={l} />}
       {showSource && <td style={{ ...tdStyle, color: T.dim }} data-label="Source">{l.source_name || <Dash />}</td>}
       {showOwner && (
-        <td style={{ ...tdStyle, whiteSpace: 'nowrap' }} data-label="Owner">
+        <td style={{ ...tdStyle, whiteSpace: 'nowrap', overflow: 'hidden' }} data-label="Owner">
           {onAssign ? (
             <InlineOwnerAssign currentOwnerId={l.owner_id} currentOwnerName={l.owner_name} onAssign={handleAssign} />
           ) : (

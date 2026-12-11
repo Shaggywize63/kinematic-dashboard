@@ -61,18 +61,21 @@ export default function InlineOwnerAssign({ currentOwnerId, currentOwnerName, on
         type="button"
         onClick={(e) => { e.stopPropagation(); e.preventDefault(); setOpen(true); }}
         disabled={busy}
-        title="Click to reassign"
+        title={currentOwnerName ? `${currentOwnerName} — click to reassign` : 'Click to reassign'}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, background: 'transparent',
           border: '1px dashed transparent', padding: '2px 6px', borderRadius: 6,
           color: 'var(--text)', cursor: busy ? 'wait' : 'pointer', fontSize: 12,
+          maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden',
         }}
         onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
         onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'transparent')}
       >
         <OwnerAvatar name={currentOwnerName} size={size} />
-        <span>{busy ? '…' : (currentOwnerName || 'Unassigned')}</span>
-        <span style={{ fontSize: 9, color: 'var(--text-dim)', marginLeft: 2 }}>▾</span>
+        <span style={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {busy ? '…' : (currentOwnerName || 'Unassigned')}
+        </span>
+        <span style={{ flex: 'none', fontSize: 9, color: 'var(--text-dim)', marginLeft: 2 }}>▾</span>
       </button>
 
       {open && (
