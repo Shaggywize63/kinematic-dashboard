@@ -692,13 +692,13 @@ function AttendanceContent() {
 
       if (!allRecords.length) { setExpErr('No attendance data found for the selected range.'); setExpLoading(false); return; }
 
-      generateExcel(allRecords, dates);
+      await generateExcel(allRecords, dates);
     } catch (e: any) {
       setExpErr(e.message || 'Export failed');
     } finally { setExpLoading(false); }
   };
 
-  const generateExcel = (records: (AttendanceRecord & { _date: string })[], dates: string[]) => {
+  const generateExcel = async (records: (AttendanceRecord & { _date: string })[], dates: string[]) => {
     // Build user summary map
     interface UserSummary {
       uid: string;
@@ -745,31 +745,27 @@ function AttendanceContent() {
     });
 
     const allUsers = Object.values(userMap).sort((a, b) => a.name.localeCompare(b.name));
-    // ── Excel 2003 SpreadsheetML (.xls) so the file opens with real worksheet
-    //    tabs — a Summary sheet and a Details sheet — without pulling in a heavy
-    //    xlsx dependency. The Details sheet carries the selfie image links as
-    //    clickable hyperlinks. ──
-    const xesc = (v: any) => String(v ?? '')
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-    const strCell = (v: any) => `<Cell><Data ss:Type="String">${xesc(v)}</Data></Cell>`;
-    const numCell = (v: number) => `<Cell><Data ss:Type="Number">${Number.isFinite(v) ? v : 0}</Data></Cell>`;
-    const hdrCell = (v: any) => `<Cell ss:StyleID="hdr"><Data ss:Type="String">${xesc(v)}</Data></Cell>`;
-    // A clickable hyperlink cell (the URL both shows and links); "—" when absent.
-    const linkCell = (url?: string) => url
-      ? `<Cell ss:HRef="${xesc(url)}"><Data ss:Type="String">${xesc(url)}</Data></Cell>`
-      : strCell('—');
-    const row = (cells: string[]) => `<Row>${cells.join('')}</Row>`;
-    const sheet = (name: string, header: string[], bodyRows: string[]) =>
-      `<Worksheet ss:Name="${xesc(name)}"><Table>${row(header.map(hdrCell))}${bodyRows.join('')}</Table></Worksheet>`;
+    // ── A real .xlsx workbook (OOXML, via exceljs — already a dependency, loaded on
+    //    demand so it stays out of the page bundle).
+    //
+    //    This used to emit Excel 2003 SpreadsheetML under an .xls name. Excel opens
+    //    that, but warns that the extension does not match the contents, and Google
+    //    Sheets, Apple Numbers and the Excel mobile apps do not read it at all — so
+    //    for anyone not opening it in desktop Excel there was no table on screen,
+    //    only a failed import or a single column of XML.
+    //
+    //    Each sheet is a genuine Excel table: a styled header that stays put while
+    //    scrolling, a filter on every column, and widths that fit the content.
+    //    Numbers are written as numbers (not text), so hours, counts and distances
+    //    sum, sort and pivot instead of needing to be re-typed. ──
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Kinematic';
+    wb.created = new Date();
 
-    const fmtTime = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
-    // A coordinate pair anyone can open, rather than two numbers a reader has to paste into a map.
-    const mapCell = (lat?: number | null, lng?: number | null) =>
-      (lat != null && lng != null)
-        ? linkCell(`https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`)
-        : strCell('—');
-    const yesNo = (v?: boolean | null) => (v == null ? '—' : v ? 'Yes' : 'No');
+    const EM = '—';
+    const fmtTime = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : EM;
+    const yesNo = (v?: boolean | null) => (v == null ? EM : v ? 'Yes' : 'No');
     const dayName = (ymd: string) => {
       const d = new Date(`${ymd}T00:00:00Z`);
       return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
@@ -778,21 +774,51 @@ function AttendanceContent() {
       const d = new Date(`${ymd}T00:00:00Z`);
       return Number.isNaN(d.getTime()) ? ymd : `${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })} (${dayName(ymd)})`;
     };
+    /** A number, or the em dash when there is nothing to report — never a 0 standing in for "unknown". */
+    const numOr = (v: number | null | undefined, digits = 0): number | string =>
+      (v == null || !Number.isFinite(Number(v))) ? EM : Number(Number(v).toFixed(digits));
+    const mapUrl = (lat?: number | null, lng?: number | null) =>
+      (lat != null && lng != null) ? `https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}` : null;
+
+    /** Writes one sheet as a table: header row styled + frozen, autofilter on, widths applied. */
+    const addSheet = (name: string, headers: string[], widths: number[], rows: Array<Array<unknown>>, freezeCols = 0) => {
+      const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: freezeCols, ySplit: 1 }] });
+      ws.columns = headers.map((h, i) => ({ header: h, key: String(i), width: widths[i] ?? 16 }));
+      rows.forEach((r) => ws.addRow(r));
+      const head = ws.getRow(1);
+      head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0A0E1A' } };
+      head.alignment = { vertical: 'middle', wrapText: true };
+      head.height = 28;
+      // The filter is what makes it behave as a table: any column can be narrowed in place.
+      if (rows.length) {
+        ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: headers.length } };
+      }
+      return ws;
+    };
+
+    /** Turns a cell holding a URL into a hyperlink that shows a short label instead of the raw link. */
+    const linkify = (ws: any, rowNumber: number, colNumber: number, url: string | null, label: string) => {
+      const cell = ws.getCell(rowNumber, colNumber);
+      if (!url) { cell.value = EM; return; }
+      cell.value = { text: label, hyperlink: url };
+      cell.font = { color: { argb: 'FF0B62D0' }, underline: true };
+    };
 
     // ══ SHEET 1: per-person summary over the whole range ══
     // The per-person figures (id, role, city, zone, supervisor, days, average) were already being
     // computed above and then thrown away — the sheet only wrote five of them.
-    const summarySheet = sheet(
+    addSheet(
       'Summary',
       ['Employee ID', 'Name', 'Role', 'City', 'Zone', 'Supervisor', 'Days in range',
         'Present', 'Half Days', 'On Leave', 'Absent', 'Total Hours', 'Avg Hours / Worked Day'],
-      allUsers.map(u => row([
-        strCell(u.employee_id || '—'), strCell(u.name), strCell(u.role || '—'),
-        strCell(u.city || '—'), strCell(u.zone || '—'), strCell(u.supervisor || '—'),
-        numCell(u.totalDays),
-        numCell(u.presentDays), numCell(u.halfDays), numCell(u.onLeaveDays), numCell(u.absentDays),
-        strCell(fmtHrs(u.totalHours)), strCell(fmtHrs(u.avgHoursPerDay)),
-      ])),
+      [14, 22, 18, 16, 14, 18, 13, 10, 11, 10, 9, 13, 20],
+      allUsers.map(u => [
+        u.employee_id || EM, u.name, u.role || EM, u.city || EM, u.zone || EM, u.supervisor || EM,
+        u.totalDays, u.presentDays, u.halfDays, u.onLeaveDays, u.absentDays,
+        fmtHrs(u.totalHours), fmtHrs(u.avgHoursPerDay),
+      ]),
+      2,
     );
 
     // ══ SHEET 2: the attendance register — every person down the side, every DAY across the top ══
@@ -802,89 +828,88 @@ function AttendanceContent() {
     records.forEach(r => {
       (byUserDate[r.user_id] ||= {})[r._date] = r;
     });
-    const dayWiseSheet = sheet(
+    addSheet(
       'Day-wise',
       ['Employee ID', 'Name', ...dates.map(colHdr), 'Present', 'Half Days', 'On Leave', 'Absent', 'Total Hours'],
+      [14, 22, ...dates.map(() => 20), 10, 11, 10, 9, 13],
       allUsers.map(u => {
         const cells = dates.map(d => {
           const r = byUserDate[u.uid]?.[d];
           // No record for that day is not the same as a recorded absence, so say so rather than
           // printing "Absent" over a day the person may simply not have been rostered for.
-          if (!r) return strCell('No record');
+          if (!r) return 'No record';
           const status = classifyDay(r);
           const h = calcHours(r);
-          return strCell(h != null ? `${status} · ${fmtHrs(h)}` : status);
+          return h != null ? `${status} · ${fmtHrs(h)}` : status;
         });
-        return row([
-          strCell(u.employee_id || '—'), strCell(u.name), ...cells,
-          numCell(u.presentDays), numCell(u.halfDays), numCell(u.onLeaveDays), numCell(u.absentDays),
-          strCell(fmtHrs(u.totalHours)),
-        ]);
+        return [
+          u.employee_id || EM, u.name, ...cells,
+          u.presentDays, u.halfDays, u.onLeaveDays, u.absentDays, fmtHrs(u.totalHours),
+        ];
       }),
+      2,
     );
 
     // ══ SHEET 3: one row per person per day — the full record of that day ══
     // Everything below already rides on the attendance row the page fetched; the export was sending
     // eight of these columns and dropping the rest, including both punches' locations.
-    const detailSheet = sheet(
+    const detailHeaders = ['Date', 'Day', 'Employee ID', 'Name', 'Role', 'City', 'Zone', 'Status',
+      'Check-in', 'Check-out', 'Total Hours', 'Hours (decimal)', 'Break (min)',
+      'Late', 'Minutes Late', 'Mode of Transport',
+      'Check-in Location', 'Check-in Lat', 'Check-in Lng', 'Distance from Site (m)', 'Mock GPS',
+      'Check-out Location', 'Check-out Lat', 'Check-out Lng',
+      'Face Verified (in)', 'Face Score (in)', 'Face Verified (out)',
+      'Regularised', 'Override Reason', 'Notes',
+      'Check-in Image', 'Check-out Image'];
+    const sorted = [...records].sort((a, b) =>
+      a._date.localeCompare(b._date) || (a.users?.name || '').localeCompare(b.users?.name || ''));
+    const detailWs = addSheet(
       'Details',
-      ['Date', 'Day', 'Employee ID', 'Name', 'Role', 'City', 'Zone', 'Status',
-        'Check-in', 'Check-out', 'Total Hours', 'Hours (decimal)', 'Break (min)',
-        'Late', 'Minutes Late', 'Mode of Transport',
-        'Check-in Location', 'Check-in Lat', 'Check-in Lng', 'Distance from Site (m)', 'Mock GPS',
-        'Check-out Location', 'Check-out Lat', 'Check-out Lng',
-        'Face Verified (in)', 'Face Score (in)', 'Face Verified (out)',
-        'Regularised', 'Override Reason', 'Notes',
-        'Check-in Image', 'Check-out Image'],
-      [...records]
-        .sort((a, b) => a._date.localeCompare(b._date) || (a.users?.name || '').localeCompare(b.users?.name || ''))
-        .map(r => {
-          const u = userMap[r.user_id];
-          const h = calcHours(r);
-          return row([
-            strCell(r._date), strCell(dayName(r._date)),
-            strCell(u?.employee_id || '—'), strCell(r.users?.name || u?.name || ''),
-            strCell(u?.role || '—'), strCell(u?.city || '—'), strCell(u?.zone || '—'),
-            strCell(classifyDay(r)),
-            strCell(fmtTime(r.checkin_at)), strCell(fmtTime(r.checkout_at)),
-            strCell(fmtHrs(h)), h == null ? strCell('—') : numCell(Number(h.toFixed(2))),
-            r.break_minutes == null ? strCell('—') : numCell(r.break_minutes),
-            strCell(r.late ? yesNo(r.late.is_late) : '—'),
-            r.late?.is_late ? numCell(r.late.minutes_late) : strCell('—'),
-            strCell(r.transport_label || r.transport_mode || '—'),
-            mapCell(r.checkin_lat, r.checkin_lng),
-            r.checkin_lat == null ? strCell('—') : numCell(Number(Number(r.checkin_lat).toFixed(6))),
-            r.checkin_lng == null ? strCell('—') : numCell(Number(Number(r.checkin_lng).toFixed(6))),
-            r.checkin_distance_m == null ? strCell('—') : numCell(Math.round(r.checkin_distance_m)),
-            strCell(yesNo(r.checkin_is_mock)),
-            mapCell(r.checkout_lat, r.checkout_lng),
-            r.checkout_lat == null ? strCell('—') : numCell(Number(Number(r.checkout_lat).toFixed(6))),
-            r.checkout_lng == null ? strCell('—') : numCell(Number(Number(r.checkout_lng).toFixed(6))),
-            strCell(yesNo(r.checkin_face_verified)),
-            r.checkin_face_score == null ? strCell('—') : numCell(Number(Number(r.checkin_face_score).toFixed(3))),
-            strCell(yesNo(r.checkout_face_verified)),
-            strCell(yesNo(r.is_regularised)),
-            strCell(r.override_reason || '—'), strCell(r.notes || '—'),
-            linkCell(r.checkin_selfie_url), linkCell(r.checkout_selfie_url),
-          ]);
-        }),
+      detailHeaders,
+      [12, 7, 14, 22, 18, 16, 14, 12, 11, 11, 12, 15, 12, 8, 13, 19,
+        19, 13, 13, 20, 11, 19, 13, 13, 17, 15, 18, 13, 26, 30, 16, 16],
+      sorted.map(r => {
+        const u = userMap[r.user_id];
+        const h = calcHours(r);
+        return [
+          r._date, dayName(r._date), u?.employee_id || EM, r.users?.name || u?.name || '',
+          u?.role || EM, u?.city || EM, u?.zone || EM, classifyDay(r),
+          fmtTime(r.checkin_at), fmtTime(r.checkout_at),
+          fmtHrs(h), numOr(h, 2), numOr(r.break_minutes),
+          r.late ? yesNo(r.late.is_late) : EM, r.late?.is_late ? r.late.minutes_late : EM,
+          r.transport_label || r.transport_mode || EM,
+          '', numOr(r.checkin_lat, 6), numOr(r.checkin_lng, 6), numOr(r.checkin_distance_m), yesNo(r.checkin_is_mock),
+          '', numOr(r.checkout_lat, 6), numOr(r.checkout_lng, 6),
+          yesNo(r.checkin_face_verified), numOr(r.checkin_face_score, 3), yesNo(r.checkout_face_verified),
+          yesNo(r.is_regularised), r.override_reason || EM, r.notes || EM,
+          '', '',
+        ];
+      }),
+      4,
     );
+    // The four link columns, written after the rows so each is a real hyperlink rather than a long
+    // URL the reader has to copy out. Column numbers are 1-based.
+    const cIn = detailHeaders.indexOf('Check-in Location') + 1;
+    const cOut = detailHeaders.indexOf('Check-out Location') + 1;
+    const cInImg = detailHeaders.indexOf('Check-in Image') + 1;
+    const cOutImg = detailHeaders.indexOf('Check-out Image') + 1;
+    sorted.forEach((r, i) => {
+      const rowNo = i + 2; // row 1 is the header
+      linkify(detailWs, rowNo, cIn, mapUrl(r.checkin_lat, r.checkin_lng), 'Open map');
+      linkify(detailWs, rowNo, cOut, mapUrl(r.checkout_lat, r.checkout_lng), 'Open map');
+      linkify(detailWs, rowNo, cInImg, r.checkin_selfie_url || null, 'Photo');
+      linkify(detailWs, rowNo, cOutImg, r.checkout_selfie_url || null, 'Photo');
+    });
 
-    const workbook =
-      '<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n' +
-      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
-      '<Styles><Style ss:ID="hdr"><Font ss:Bold="1"/></Style></Styles>' +
-      summarySheet + dayWiseSheet + detailSheet +
-      '</Workbook>';
-
-    const filename = `kinematic_attendance_${expFrom}_to_${expTo}.xls`;
-    const blob = new Blob([workbook], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const filename = `kinematic_attendance_${expFrom}_to_${expTo}.xlsx`;
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setShowExport(false);
   };
 
@@ -1691,7 +1716,7 @@ function AttendanceContent() {
         open={showExport}
         onClose={() => setShowExport(false)}
         title="Export attendance"
-        subtitle="Downloads an Excel workbook: a range summary, a day-by-day register, and a full record of every day."
+        subtitle="Downloads a real .xlsx workbook — a range summary, a day-by-day register, and a full record of every day. Each sheet is a filterable table."
         width={520}
         footer={
           <>
@@ -1713,6 +1738,7 @@ function AttendanceContent() {
             {[
               { title: 'Summary sheet', desc: 'Per person over the range — ID, role, city, zone, supervisor, present, half days, on leave, absent, total and average hours' },
               { title: 'Day-wise sheet', desc: 'The register: every person down the side, every day across the top, each cell the status and hours for that day' },
+              { title: 'Opens anywhere', desc: 'A genuine .xlsx — Excel, Google Sheets, Numbers and the mobile apps, with frozen headers and a filter on every column' },
               { title: 'Details sheet', desc: 'Per person per day — times, hours, break, lateness, transport, both punches\u2019 locations as map links, distance from site, mock-GPS and face checks, notes and selfie links' },
             ].map((s, i) => (
               <div key={s.title} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '8px 12px', background: T.raised, borderRadius: 8 }}>

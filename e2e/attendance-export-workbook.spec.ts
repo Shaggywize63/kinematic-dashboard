@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync } from 'fs';
+import ExcelJS from 'exceljs';
 import { mockApi, seedSession, SEED_USER } from './utils';
 
 /**
@@ -60,8 +60,6 @@ const RAVI_D1 = {
   users: { name: RAVI.name, role: RAVI.role, employee_id: RAVI.employee_id, zones: RAVI.zones },
 };
 
-const NS = 'urn:schemas-microsoft-com:office:spreadsheet';
-
 async function setup(page: Page, team: Record<string, unknown[]>) {
   await page.clock.setFixedTime(new Date(NOW));
   await seedSession(page, SEED_USER);
@@ -84,7 +82,7 @@ async function setup(page: Page, team: Record<string, unknown[]>) {
   });
 }
 
-/** Runs the export over D1..D2 and returns the parsed workbook. */
+/** Runs the export over D1..D2 and reads the real .xlsx back with exceljs. */
 async function exportRange(page: Page): Promise<{ name: string; book: Record<string, string[][]> }> {
   await page.goto('/dashboard/attendance-overview');
   await expect(page.getByText('Asha Menon').first()).toBeVisible({ timeout: 60_000 });
@@ -100,20 +98,28 @@ async function exportRange(page: Page): Promise<{ name: string; book: Record<str
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Download Excel' }).click(),
   ]);
-  const xml = readFileSync((await download.path())!, 'utf8');
-  const book = await page.evaluate(({ x, ns }) => {
-    const doc = new DOMParser().parseFromString(x, 'application/xml');
-    const out: Record<string, string[][]> = {};
-    for (const ws of Array.from(doc.getElementsByTagNameNS(ns, 'Worksheet'))) {
-      const nm = ws.getAttributeNS(ns, 'Name') || '';
-      out[nm] = Array.from(ws.getElementsByTagNameNS(ns, 'Row')).map((r) =>
-        Array.from(r.getElementsByTagNameNS(ns, 'Cell')).map((c) => {
-          const d = c.getElementsByTagNameNS(ns, 'Data')[0];
-          return d?.textContent ?? '';
-        }));
-    }
-    return out;
-  }, { x: xml, ns: NS });
+
+  // Reading it with exceljs is the point: a file Excel-family tools cannot parse fails here, which
+  // is exactly what the old Excel-2003-XML-named-.xls did everywhere but desktop Excel.
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile((await download.path())!);
+  const book: Record<string, string[][]> = {};
+  wb.eachSheet((ws) => {
+    const rows: string[][] = [];
+    ws.eachRow({ includeEmpty: false }, (row) => {
+      const cells: string[] = [];
+      // row.values is 1-based with a hole at 0.
+      for (let c = 1; c <= ws.columnCount; c++) {
+        const v = row.getCell(c).value as any;
+        if (v == null) { cells.push(''); continue; }
+        if (typeof v === 'object' && 'hyperlink' in v) { cells.push(String(v.hyperlink)); continue; }
+        if (typeof v === 'object' && 'text' in v) { cells.push(String(v.text)); continue; }
+        cells.push(String(v));
+      }
+      rows.push(cells);
+    });
+    book[ws.name] = rows;
+  });
   return { name: download.suggestedFilename(), book };
 }
 
@@ -123,8 +129,53 @@ test.describe('Attendance export workbook', () => {
   test('has three sheets: the range summary, the day register, and the full detail', async ({ page }) => {
     await setup(page, TEAM);
     const { name, book } = await exportRange(page);
-    expect(name).toBe(`kinematic_attendance_${D1}_to_${D2}.xls`);
+    expect(name).toBe(`kinematic_attendance_${D1}_to_${D2}.xlsx`);
     expect(Object.keys(book)).toEqual(['Summary', 'Day-wise', 'Details']);
+  });
+
+  test('is a real .xlsx, and every sheet is a filterable table with a frozen header', async ({ page }) => {
+    // The file used to be Excel 2003 SpreadsheetML named .xls. Desktop Excel opened it with a
+    // format-mismatch warning; Google Sheets, Numbers and the mobile Excel apps did not open it at
+    // all — so for most readers there was no table on screen. Reading it back with exceljs here is
+    // the check that it is genuine OOXML, and these are the affordances that make it behave as a
+    // table rather than a dump of cells.
+    await setup(page, TEAM);
+    await page.goto('/dashboard/attendance-overview');
+    await expect(page.getByText('Asha Menon').first()).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: /export/i }).first().click();
+    await page.locator('#exp-from').fill(D1);
+    await page.locator('#exp-to').fill(D2);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download Excel' }).click(),
+    ]);
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile((await download.path())!);   // throws if it is not real xlsx
+
+    for (const ws of wb.worksheets) {
+      // The header stays on screen while scrolling a long range. (exceljs types a view as a union
+      // of the pane shapes; ySplit only exists on the frozen one, hence the narrow cast.)
+      const view = ws.views?.[0] as { state?: string; xSplit?: number; ySplit?: number } | undefined;
+      expect(view?.state, `${ws.name} header is frozen`).toBe('frozen');
+      expect(view?.ySplit, `${ws.name} freezes exactly the header row`).toBe(1);
+      // Any column can be narrowed in place — this is what "a table" means to a reader.
+      expect(ws.autoFilter, `${ws.name} has a filter`).toBeTruthy();
+      // Columns are sized to their content, so nothing reads as ##### or a truncated header. A
+      // column is either explicitly sized or left at the sheet default — exceljs omits the <col>
+      // entry when a width equals its default of 9, so an undefined width here means "the default",
+      // not "unset". What must hold is that a column is never zero-width, and that the columns
+      // holding names and places are wide enough to read.
+      expect(ws.columnCount).toBe(ws.getRow(1).cellCount);  // no stray columns past the header
+      for (let c = 1; c <= ws.columnCount; c++) {
+        const w = ws.getColumn(c).width;
+        expect(w === undefined || w > 0, `${ws.name} column ${c} is not zero-width`).toBe(true);
+      }
+      const nameCol = ws.getRow(1).values as unknown[];
+      const nameAt = nameCol.indexOf('Name');
+      if (nameAt > 0) expect(ws.getColumn(nameAt).width, `${ws.name} Name column is readable`).toBeGreaterThan(15);
+      expect(ws.getRow(1).font?.bold, `${ws.name} header is bold`).toBe(true);
+    }
   });
 
   test('Summary carries the person\'s details and averages that were computed and then dropped', async ({ page }) => {
