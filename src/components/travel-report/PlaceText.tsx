@@ -1,7 +1,7 @@
 'use client';
 /**
  * A place name for a point on the Daily Travel Report, from the same reverse-geocode helper the Live Trailing page
- * uses (src/lib/placeName.ts: cached per ~11 m cell, in-flight lookups shared, at most two at a time).
+ * uses (src/lib/placeName.ts: cached per ~11 m cell, in-flight lookups shared, a few at a time).
  *
  * It NEVER blocks the row: the coordinates are on screen immediately and are swapped for the name when (if) the
  * lookup answers. A lookup starts only once the row has scrolled into view — or when `eager` is set, which the
@@ -22,7 +22,7 @@ export default function PlaceText({ at, eager, label }: { at: LatLng | null; eag
     <span ref={ref} data-testid="place" style={{ display: 'inline-flex', flexDirection: 'column', gap: 1, minWidth: 0 }} title={name?.full}>
       <span style={{ color: T.text, overflowWrap: 'anywhere' }}>
         {label && <span style={{ color: T.mute }}>{label} </span>}
-        {name ? name.short : formatLatLngShort(at.lat, at.lng)}
+        {name ? name.full : formatLatLngShort(at.lat, at.lng)}
       </span>
       {name && <span style={{ fontFamily: T.mono, fontSize: 11, color: T.mute }}>{formatLatLngShort(at.lat, at.lng)}</span>}
     </span>
@@ -58,7 +58,12 @@ export async function resolvePlaces(points: LatLng[], timeoutMs?: number): Promi
   }
 }
 
-/** The name known for a point right now ("" if none yet) — what the CSV carries. */
+/**
+ * The name known for a point right now ("" if none yet) — what the CSV and the print view carry.
+ *
+ * The FULL address, not the compact label: a row read away from the map has nothing else to locate
+ * it by, and "KPS layout, Arasikere" leaves out the state and postcode that make it findable.
+ */
 export function knownPlaceName(p: LatLng): string {
-  return peekPlaceName(p.lat, p.lng)?.short ?? '';
+  return peekPlaceName(p.lat, p.lng)?.full ?? '';
 }

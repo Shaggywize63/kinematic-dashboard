@@ -28,6 +28,18 @@ export interface GeoResult { formatted_address?: string; types?: string[]; addre
 
 const PLUS_CODE_PREFIX = /^[A-Z0-9]{4,8}\+[A-Z0-9]{2,3},?\s*/;
 
+/**
+ * Tidy a formatted address for display: drop a leading plus code ("86HW+392, KPS layout, …"), which
+ * is a coordinate encoding rather than part of the address and is what `pickPlace` already strips
+ * from a browser lookup. Server-resolved names never went through that, so the same point read
+ * differently depending on which side named it. Strips nothing if a plus code is all there is.
+ */
+export function tidyAddress(s: string | null | undefined): string {
+  const t = (s || '').trim();
+  if (!t) return '';
+  return t.replace(PLUS_CODE_PREFIX, '').trim() || t;
+}
+
 /** Component long-name of the first of `types` that is present, in priority order. */
 function component(comps: GeoComponent[], types: string[]): string | undefined {
   for (const t of types) {
@@ -116,11 +128,12 @@ export function peekPlaceName(lat?: number | null, lng?: number | null): PlaceNa
  * name in the payload. Seeding it here means every reader (the on-screen row, the
  * CSV, the print view) uses that one name and the browser never geocodes the point
  * at all. A browser lookup already in the cache is left as-is. `short` defaults to
- * the first few comma parts of a long formatted address.
+ * the first few comma parts of a long formatted address, and the name is tidied the same way a
+ * browser lookup is, so one point reads the same whichever side resolved it.
  */
 export function seedPlaceName(lat: number | null | undefined, lng: number | null | undefined, name: string | null | undefined): void {
   if (!valid(lat, lng)) return;
-  const full = (name || '').trim();
+  const full = tidyAddress(name);
   if (!full) return;
   const key = cellKey(lat, lng as number);
   if (cache.has(key)) return;

@@ -11,7 +11,7 @@ import api, { type DailyReportTeamRow } from '../../lib/api';
 import { downloadCsv } from '../../lib/exportCsv';
 import { SortLabel, useTableSort, type SortState } from '../../lib/tableSort';
 import { fmtKm, fmtDay, istToday, isYmd, modeText, point, readTeamReport, teamCsvRows, TEAM_CSV_COLUMNS } from '../../lib/travelReport';
-import { formatLatLngShort } from '../../lib/placeName';
+import { formatLatLngShort, tidyAddress } from '../../lib/placeName';
 import { fmtClock, fmtMinutes } from '../../lib/visitTime';
 import { Button, Card, EmptyState, Eyebrow, Field, IconButton, Input, T } from '../ui';
 import { shareInflight } from './shareInflight';
@@ -33,10 +33,11 @@ const parseTs = (v?: string | null): number | null => {
  */
 function PunchPlace({ place, lat, lng }: { place?: string | null; lat?: number | null; lng?: number | null }) {
   const at = point(lat, lng);
-  if (!place && !at) return null;
+  const name = tidyAddress(place);
+  if (!name && !at) return null;
   return (
     <div style={{ fontSize: 11, color: T.mute, fontWeight: 400, whiteSpace: 'normal', overflowWrap: 'anywhere', marginTop: 2 }}>
-      {place || (at ? formatLatLngShort(at.lat, at.lng) : '')}
+      {name || (at ? formatLatLngShort(at.lat, at.lng) : '')}
     </div>
   );
 }

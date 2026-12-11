@@ -18,7 +18,9 @@ test.use({ timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
 
 const DATE = '2026-10-08';
 const at = (hhmm: string, date = DATE) => `${date}T${hhmm}:00+05:30`;
-const NAME = '80 Feet Road, Koramangala, Bengaluru'; // what the stand-in geocoder returns for any point
+// The FULL address the stand-in geocoder returns for any point. The report shows the whole address,
+// not the compact "route, area, city" label — a row read away from the map has nothing else to go on.
+const NAME = 'Plot 7, 80 Feet Rd, Koramangala, Bengaluru, Karnataka 560034, India';
 // What the SERVER resolved for each punch — it ships these on `shift`, and they win over a browser lookup.
 const PUNCH_IN = 'Gate 2, Prestige Tech Park, Bengaluru';
 const PUNCH_OUT = 'Sony World Signal, Koramangala, Bengaluru';
@@ -467,6 +469,25 @@ test.describe('Daily Travel Report — Employee day', () => {
     expect(body[2].slice(C.event, C.lng + 1)).toEqual(['Visit', `${DATE} 10:05`, `${DATE} 10:23`, '18m', '18', '', '', 'Customer Visit', NAME, '13.05', '80.2']);
     expect(body[4].slice(C.event, C.lng + 1)).toEqual(['Halt', `${DATE} 12:30`, `${DATE} 12:52`, '22m', '22', '', '', '6 GPS pings', NAME, '13.07', '80.23']);
     expect(body[6].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 14:30`, `${DATE} 18:05`, '', '', '8', '', 'Dealer Visit → Check-out · straight line']);
+  });
+
+  test('a server name keeps its whole address but loses the plus-code prefix', async ({ page }) => {
+    // Google prefixes a rural formatted_address with a plus code — "86HW+392, KPS layout, …" — which
+    // is a coordinate encoding, not part of the address. The browser lookup already dropped it
+    // (pickPlace); a name the SERVER resolved did not go through that, so the same point read
+    // differently depending on which side named it. Everything after it is kept.
+    const plusCoded = {
+      ...DAY,
+      shift: { ...DAY.shift, checkin_place: '86HW+392, KPS layout, Arasikere, Karnataka 573103, India' },
+      travel: { total_km: 0, method: 'none' as const, legs: [] },
+      visits: [], halts: [], route: { points: [], thinned: false },
+      summary: { visits: 0, visit_minutes: 0, halts: 0, halt_minutes: 0, total_km: 0 },
+    };
+    await setup(page, { day: () => ({ body: { success: true, data: plusCoded } }) });
+    await openDay(page);
+    const { csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
+    const body = csv.slice(1).filter((r) => r.length > 1);
+    expect(body[0][C.place]).toBe('KPS layout, Arasikere, Karnataka 573103, India');
   });
 
   test('the check-in and check-out rows are located even on a day with no travel legs', async ({ page }) => {

@@ -9,6 +9,7 @@ import type {
   DailyReportRemarkAnswer, DailyReportRoutePoint, DailyReportTeam, DailyReportTeamRow, DailyReportVisit,
 } from './api';
 import { csvStamp, fmtClock, stampMs } from './visitTime';
+import { tidyAddress } from './placeName';
 
 export interface LatLng { lat: number; lng: number }
 
@@ -501,12 +502,12 @@ export function teamCsvRows(rows: DailyReportTeamRow[], date: string): Array<Rec
       'Employee ID': csvSafe(r.employee_id || ''),
       Date: date,
       'Check-in': csvStamp(r.checkin_at),
-      'Check-in place': csvSafe(r.checkin_place || ''),
+      'Check-in place': csvSafe(tidyAddress(r.checkin_place)),
       'Check-in latitude': inAt ? coord(inAt.lat) : '',
       'Check-in longitude': inAt ? coord(inAt.lng) : '',
       'Check-in map link': mapLink(inAt),
       'Check-out': csvStamp(r.checkout_at),
-      'Check-out place': csvSafe(r.checkout_place || ''),
+      'Check-out place': csvSafe(tidyAddress(r.checkout_place)),
       'Check-out latitude': outAt ? coord(outAt.lat) : '',
       'Check-out longitude': outAt ? coord(outAt.lng) : '',
       'Check-out map link': mapLink(outAt),
