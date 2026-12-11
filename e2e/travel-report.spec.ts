@@ -393,23 +393,118 @@ test.describe('Daily Travel Report — Employee day', () => {
     expect(await gm<number>(page, 'window.__gm.geocodes.length')).toBe(distinct);
   });
 
+  // Column positions, so the assertions below read as names rather than magic numbers.
+  const C = {
+    seq: 0, date: 1, employee: 2, empId: 3, event: 4, start: 5, end: 6, duration: 7, minutes: 8, km: 9,
+    customer: 10, details: 11,
+    place: 12, lat: 13, lng: 14, map: 15,
+    toPlace: 16, toLat: 17, toLng: 18, toMap: 19,
+    dayIn: 20, dayOut: 21, dayHours: 22, mode: 23,
+    dayKm: 24, dayVisits: 25, dayVisitMin: 26, dayHalts: 27, dayHaltMin: 28,
+  };
+
   test('"Export CSV" writes the timeline rows in order, with place names and coordinates', async ({ page }) => {
     await setup(page);
     await openDay(page);
     const { name, csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
 
     expect(name).toMatch(new RegExp(`^daily-travel-asha-menon-${DATE}-\\d{4}-\\d{2}-\\d{2}\\.csv$`));
-    expect(csv[0]).toEqual(['#', 'Date', 'Employee', 'Employee ID', 'Event', 'Start', 'End', 'Minutes', 'Distance (km)', 'Customer', 'Details', 'Place', 'Latitude', 'Longitude']);
+    expect(csv[0]).toEqual([
+      '#', 'Date', 'Employee', 'Employee ID', 'Event', 'Start', 'End', 'Duration', 'Minutes', 'Distance (km)',
+      'Customer', 'Details',
+      'Place', 'Latitude', 'Longitude', 'Map link',
+      'To place', 'To latitude', 'To longitude', 'To map link',
+      'Day check-in', 'Day check-out', 'Day hours', 'Mode of transport',
+      'Day distance (km)', 'Day visits', 'Day visit minutes', 'Day halts', 'Day halt minutes',
+    ]);
     const body = csv.slice(1).filter((r) => r.length > 1);
-    expect(body.map((r) => r[4])).toEqual(['Check-in', 'Travel', 'Visit', 'Travel', 'Halt', 'Visit', 'Travel', 'Check-out']);
-    expect(body.map((r) => r[0])).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(body.map((r) => r[C.event])).toEqual(['Check-in', 'Travel', 'Visit', 'Travel', 'Halt', 'Visit', 'Travel', 'Check-out']);
+    expect(body.map((r) => r[C.seq])).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
 
-    expect(body[0]).toEqual(['1', DATE, 'Asha Menon', 'E-1', 'Check-in', `${DATE} 09:12`, '', '', '', '', '', NAME, '13', '80.1']);
-    expect(body[1].slice(4, 11)).toEqual(['Travel', `${DATE} 09:12`, `${DATE} 10:05`, '', '9.1', '', 'Check-in → Customer Visit']);
-    expect(body[1][11]).toBe(`${NAME} → ${NAME}`);
-    expect(body[2]).toEqual(['3', DATE, 'Asha Menon', 'E-1', 'Visit', `${DATE} 10:05`, `${DATE} 10:23`, '18', '', '', 'Customer Visit', NAME, '13.05', '80.2']);
-    expect(body[4]).toEqual(['5', DATE, 'Asha Menon', 'E-1', 'Halt', `${DATE} 12:30`, `${DATE} 12:52`, '22', '', '', '6 GPS pings', NAME, '13.07', '80.23']);
-    expect(body[6].slice(4, 11)).toEqual(['Travel', `${DATE} 14:30`, `${DATE} 18:05`, '', '8', '', 'Dealer Visit → Check-out · straight line']);
+    expect(body[0].slice(C.seq, C.map + 1)).toEqual([
+      '1', DATE, 'Asha Menon', 'E-1', 'Check-in', `${DATE} 09:12`, '', '', '', '', '', '',
+      NAME, '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
+    ]);
+    expect(body[1].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 09:12`, `${DATE} 10:05`, '', '', '9.1', '', 'Check-in → Customer Visit']);
+    expect(body[1][C.place]).toBe(`${NAME} → ${NAME}`);
+    expect(body[2].slice(C.event, C.lng + 1)).toEqual(['Visit', `${DATE} 10:05`, `${DATE} 10:23`, '18m', '18', '', '', 'Customer Visit', NAME, '13.05', '80.2']);
+    expect(body[4].slice(C.event, C.lng + 1)).toEqual(['Halt', `${DATE} 12:30`, `${DATE} 12:52`, '22m', '22', '', '', '6 GPS pings', NAME, '13.07', '80.23']);
+    expect(body[6].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 14:30`, `${DATE} 18:05`, '', '', '8', '', 'Dealer Visit → Check-out · straight line']);
+  });
+
+  test('a travel leg exports where it ENDED too, not only where it began', async ({ page }) => {
+    // The export used to carry one coordinate per row, documented as "where it started" for a leg — so a
+    // leg said how far someone travelled without saying where to. Both ends are needed to retrace a day.
+    await setup(page);
+    await openDay(page);
+    const { csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
+    const body = csv.slice(1).filter((r) => r.length > 1);
+
+    const firstLeg = body[1];
+    expect(firstLeg[C.lat]).toBe('13');            // check-in
+    expect(firstLeg[C.lng]).toBe('80.1');
+    expect(firstLeg[C.toLat]).toBe('13.05');       // the visit it travelled to
+    expect(firstLeg[C.toLng]).toBe('80.2');
+    expect(firstLeg[C.toPlace]).toBe(NAME);
+    expect(firstLeg[C.toMap]).toBe('https://www.google.com/maps?q=13.05,80.2');
+
+    // A point-in-time row has no destination to report.
+    expect(body[0][C.toLat]).toBe('');
+    expect(body[0][C.toPlace]).toBe('');
+  });
+
+  test('every row carries the shift it belongs to, so the file reads on its own', async ({ page }) => {
+    await setup(page);
+    await openDay(page);
+    const { csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
+    const body = csv.slice(1).filter((r) => r.length > 1);
+
+    // The same figures as the report header on screen, on each row (so the rows can be filtered or pivoted).
+    for (const r of body) {
+      expect(r[C.dayIn]).toBe(`${DATE} 09:12`);
+      expect(r[C.dayOut]).toBe(`${DATE} 18:05`);
+      expect(r[C.dayHours]).toBe('8.88');
+      expect(r[C.mode]).toBe('Own Bike');
+      expect(r[C.dayKm]).toBe('23.4');
+      expect(r[C.dayVisits]).toBe('2');
+      expect(r[C.dayVisitMin]).toBe('38');
+      expect(r[C.dayHalts]).toBe('1');
+      expect(r[C.dayHaltMin]).toBe('22');
+    }
+  });
+
+  test("the rep's own remarks are exported, as their own rows", async ({ page }) => {
+    // The remark sits beside the timeline on screen; leaving it out of the export meant the one part of the
+    // day written in the rep's own words was the one part a reviewer could not take away with them.
+    const WITH_REMARK = {
+      ...DAY,
+      remarks: [{
+        submission_id: 'r1', form_id: 'f1', form_title: 'Daily travel remark', ref_no: 'DTR-7',
+        submitted_at: at('18:20'),
+        answers: [
+          { label: 'Where did you go?', value: 'Chennai south dealers' },
+          { label: 'Why the halt?', value: 'Dealer was at the bank' },
+        ],
+      }],
+    };
+    await setup(page, { day: () => ({ body: { success: true, data: WITH_REMARK } }) });
+    await openDay(page);
+    const { csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
+    const body = csv.slice(1).filter((r) => r.length > 1);
+
+    // Appended after the eight timeline rows, numbered on from them.
+    expect(body).toHaveLength(9);
+    const remark = body[8];
+    expect(remark[C.seq]).toBe('9');
+    expect(remark[C.event]).toBe('Remark');
+    expect(remark[C.start]).toBe(`${DATE} 18:20`);
+    expect(remark[C.details]).toBe('Daily travel remark DTR-7 — Where did you go?: Chennai south dealers; Why the halt?: Dealer was at the bank');
+    // It is a written note, not a place or a distance.
+    expect(remark[C.lat]).toBe('');
+    expect(remark[C.km]).toBe('');
+    // …but it still says whose day it was.
+    expect(remark[C.employee]).toBe('Asha Menon');
+    expect(remark[C.dayHours]).toBe('8.88');
   });
 
   test('"Print / Save as PDF" names every row first, then calls window.print()', async ({ page }) => {

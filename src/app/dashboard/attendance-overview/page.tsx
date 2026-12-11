@@ -701,6 +701,7 @@ function AttendanceContent() {
   const generateExcel = (records: (AttendanceRecord & { _date: string })[], dates: string[]) => {
     // Build user summary map
     interface UserSummary {
+      uid: string;
       name: string; employee_id: string; role: string;
       city: string; zone: string; supervisor: string;
       records: (AttendanceRecord & { _date: string })[];
@@ -713,6 +714,7 @@ function AttendanceContent() {
       if (!userMap[uid]) {
         const u = users.find(u => u.id === uid);
         userMap[uid] = {
+          uid,
           name: r.users?.name || u?.name || uid,
           employee_id: r.users?.employee_id || (u as any)?.employee_id || '',
           role: (r.users as any)?.role || (u as any)?.role || '',
@@ -735,7 +737,11 @@ function AttendanceContent() {
       // Approved leave is neither present nor absent — exclude it from absent.
       u.absentDays   = Math.max(0, dates.length - u.presentDays - u.halfDays - u.onLeaveDays);
       u.totalHours   = u.records.reduce((acc, r) => acc + (calcHours(r) || 0), 0);
-      u.avgHoursPerDay = u.presentDays > 0 ? u.totalHours / u.presentDays : 0;
+      // Divide by the days that actually CONTRIBUTED hours — present plus half days. Dividing by
+      // presentDays alone counted a half day's hours in the numerator and not in the denominator, so
+      // someone with one full day and one half day averaged their whole fortnight's hours "per day".
+      const workedDays = u.presentDays + u.halfDays;
+      u.avgHoursPerDay = workedDays > 0 ? u.totalHours / workedDays : 0;
     });
 
     const allUsers = Object.values(userMap).sort((a, b) => a.name.localeCompare(b.name));
@@ -758,36 +764,117 @@ function AttendanceContent() {
       `<Worksheet ss:Name="${xesc(name)}"><Table>${row(header.map(hdrCell))}${bodyRows.join('')}</Table></Worksheet>`;
 
     const fmtTime = (iso?: string) => iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—';
+    // A coordinate pair anyone can open, rather than two numbers a reader has to paste into a map.
+    const mapCell = (lat?: number | null, lng?: number | null) =>
+      (lat != null && lng != null)
+        ? linkCell(`https://www.google.com/maps?q=${Number(lat).toFixed(6)},${Number(lng).toFixed(6)}`)
+        : strCell('—');
+    const yesNo = (v?: boolean | null) => (v == null ? '—' : v ? 'Yes' : 'No');
+    const dayName = (ymd: string) => {
+      const d = new Date(`${ymd}T00:00:00Z`);
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+    };
+    const colHdr = (ymd: string) => {
+      const d = new Date(`${ymd}T00:00:00Z`);
+      return Number.isNaN(d.getTime()) ? ymd : `${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })} (${dayName(ymd)})`;
+    };
 
-    // ══ SHEET 1: per-person summary ══
+    // ══ SHEET 1: per-person summary over the whole range ══
+    // The per-person figures (id, role, city, zone, supervisor, days, average) were already being
+    // computed above and then thrown away — the sheet only wrote five of them.
     const summarySheet = sheet(
       'Summary',
-      ['Name', 'Present', 'Half Days', 'On Leave', 'Absent', 'Total Hours'],
+      ['Employee ID', 'Name', 'Role', 'City', 'Zone', 'Supervisor', 'Days in range',
+        'Present', 'Half Days', 'On Leave', 'Absent', 'Total Hours', 'Avg Hours / Worked Day'],
       allUsers.map(u => row([
-        strCell(u.name), numCell(u.presentDays), numCell(u.halfDays),
-        numCell(u.onLeaveDays), numCell(u.absentDays), strCell(fmtHrs(u.totalHours)),
+        strCell(u.employee_id || '—'), strCell(u.name), strCell(u.role || '—'),
+        strCell(u.city || '—'), strCell(u.zone || '—'), strCell(u.supervisor || '—'),
+        numCell(u.totalDays),
+        numCell(u.presentDays), numCell(u.halfDays), numCell(u.onLeaveDays), numCell(u.absentDays),
+        strCell(fmtHrs(u.totalHours)), strCell(fmtHrs(u.avgHoursPerDay)),
       ])),
     );
 
-    // ══ SHEET 2: one row per person per day, with total hours and selfie links ══
+    // ══ SHEET 2: the attendance register — every person down the side, every DAY across the top ══
+    // This is the sheet the Summary alone could not give: a range used to collapse to one row per
+    // person, so "who was absent on the 4th" meant reading the Details sheet line by line.
+    const byUserDate: Record<string, Record<string, AttendanceRecord & { _date: string }>> = {};
+    records.forEach(r => {
+      (byUserDate[r.user_id] ||= {})[r._date] = r;
+    });
+    const dayWiseSheet = sheet(
+      'Day-wise',
+      ['Employee ID', 'Name', ...dates.map(colHdr), 'Present', 'Half Days', 'On Leave', 'Absent', 'Total Hours'],
+      allUsers.map(u => {
+        const cells = dates.map(d => {
+          const r = byUserDate[u.uid]?.[d];
+          // No record for that day is not the same as a recorded absence, so say so rather than
+          // printing "Absent" over a day the person may simply not have been rostered for.
+          if (!r) return strCell('No record');
+          const status = classifyDay(r);
+          const h = calcHours(r);
+          return strCell(h != null ? `${status} · ${fmtHrs(h)}` : status);
+        });
+        return row([
+          strCell(u.employee_id || '—'), strCell(u.name), ...cells,
+          numCell(u.presentDays), numCell(u.halfDays), numCell(u.onLeaveDays), numCell(u.absentDays),
+          strCell(fmtHrs(u.totalHours)),
+        ]);
+      }),
+    );
+
+    // ══ SHEET 3: one row per person per day — the full record of that day ══
+    // Everything below already rides on the attendance row the page fetched; the export was sending
+    // eight of these columns and dropping the rest, including both punches' locations.
     const detailSheet = sheet(
       'Details',
-      ['Date', 'Name', 'Check-in', 'Check-out', 'Total Hours', 'Status', 'Check-in Image', 'Check-out Image'],
+      ['Date', 'Day', 'Employee ID', 'Name', 'Role', 'City', 'Zone', 'Status',
+        'Check-in', 'Check-out', 'Total Hours', 'Hours (decimal)', 'Break (min)',
+        'Late', 'Minutes Late', 'Mode of Transport',
+        'Check-in Location', 'Check-in Lat', 'Check-in Lng', 'Distance from Site (m)', 'Mock GPS',
+        'Check-out Location', 'Check-out Lat', 'Check-out Lng',
+        'Face Verified (in)', 'Face Score (in)', 'Face Verified (out)',
+        'Regularised', 'Override Reason', 'Notes',
+        'Check-in Image', 'Check-out Image'],
       [...records]
         .sort((a, b) => a._date.localeCompare(b._date) || (a.users?.name || '').localeCompare(b.users?.name || ''))
-        .map(r => row([
-          strCell(r._date), strCell(r.users?.name || ''),
-          strCell(fmtTime(r.checkin_at)), strCell(fmtTime(r.checkout_at)),
-          strCell(fmtHrs(calcHours(r))), strCell(classifyDay(r)),
-          linkCell(r.checkin_selfie_url), linkCell(r.checkout_selfie_url),
-        ])),
+        .map(r => {
+          const u = userMap[r.user_id];
+          const h = calcHours(r);
+          return row([
+            strCell(r._date), strCell(dayName(r._date)),
+            strCell(u?.employee_id || '—'), strCell(r.users?.name || u?.name || ''),
+            strCell(u?.role || '—'), strCell(u?.city || '—'), strCell(u?.zone || '—'),
+            strCell(classifyDay(r)),
+            strCell(fmtTime(r.checkin_at)), strCell(fmtTime(r.checkout_at)),
+            strCell(fmtHrs(h)), h == null ? strCell('—') : numCell(Number(h.toFixed(2))),
+            r.break_minutes == null ? strCell('—') : numCell(r.break_minutes),
+            strCell(r.late ? yesNo(r.late.is_late) : '—'),
+            r.late?.is_late ? numCell(r.late.minutes_late) : strCell('—'),
+            strCell(r.transport_label || r.transport_mode || '—'),
+            mapCell(r.checkin_lat, r.checkin_lng),
+            r.checkin_lat == null ? strCell('—') : numCell(Number(Number(r.checkin_lat).toFixed(6))),
+            r.checkin_lng == null ? strCell('—') : numCell(Number(Number(r.checkin_lng).toFixed(6))),
+            r.checkin_distance_m == null ? strCell('—') : numCell(Math.round(r.checkin_distance_m)),
+            strCell(yesNo(r.checkin_is_mock)),
+            mapCell(r.checkout_lat, r.checkout_lng),
+            r.checkout_lat == null ? strCell('—') : numCell(Number(Number(r.checkout_lat).toFixed(6))),
+            r.checkout_lng == null ? strCell('—') : numCell(Number(Number(r.checkout_lng).toFixed(6))),
+            strCell(yesNo(r.checkin_face_verified)),
+            r.checkin_face_score == null ? strCell('—') : numCell(Number(Number(r.checkin_face_score).toFixed(3))),
+            strCell(yesNo(r.checkout_face_verified)),
+            strCell(yesNo(r.is_regularised)),
+            strCell(r.override_reason || '—'), strCell(r.notes || '—'),
+            linkCell(r.checkin_selfie_url), linkCell(r.checkout_selfie_url),
+          ]);
+        }),
     );
 
     const workbook =
       '<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n' +
       '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
       '<Styles><Style ss:ID="hdr"><Font ss:Bold="1"/></Style></Styles>' +
-      summarySheet + detailSheet +
+      summarySheet + dayWiseSheet + detailSheet +
       '</Workbook>';
 
     const filename = `kinematic_attendance_${expFrom}_to_${expTo}.xls`;
@@ -1604,7 +1691,7 @@ function AttendanceContent() {
         open={showExport}
         onClose={() => setShowExport(false)}
         title="Export attendance"
-        subtitle="Downloads an Excel workbook: a Summary sheet and a Details sheet with times, total hours and selfie links."
+        subtitle="Downloads an Excel workbook: a range summary, a day-by-day register, and a full record of every day."
         width={520}
         footer={
           <>
@@ -1621,11 +1708,12 @@ function AttendanceContent() {
           <RangePresetPicker from={expFrom} to={expTo} onChange={(f, t) => { setExpFrom(f); setExpTo(t); }} idPrefix="exp" />
         </Section>
 
-        <Section eyebrow="What's included" hint="Two worksheet tabs in one Excel file." style={{ paddingBottom: 0 }}>
+        <Section eyebrow="What's included" hint="Three worksheet tabs in one Excel file." style={{ paddingBottom: 0 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {[
-              { title: 'Summary sheet', desc: 'Per person — present, half days, on leave, absent, total hours' },
-              { title: 'Details sheet', desc: 'Per person per day — check-in, check-out, total hours, status, and check-in/out image links' },
+              { title: 'Summary sheet', desc: 'Per person over the range — ID, role, city, zone, supervisor, present, half days, on leave, absent, total and average hours' },
+              { title: 'Day-wise sheet', desc: 'The register: every person down the side, every day across the top, each cell the status and hours for that day' },
+              { title: 'Details sheet', desc: 'Per person per day — times, hours, break, lateness, transport, both punches\u2019 locations as map links, distance from site, mock-GPS and face checks, notes and selfie links' },
             ].map((s, i) => (
               <div key={s.title} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '8px 12px', background: T.raised, borderRadius: 8 }}>
                 <span style={{ fontFamily: T.mono, fontSize: 11, color: T.mute, marginTop: 2, minWidth: 14 }}>{i + 1}</span>
