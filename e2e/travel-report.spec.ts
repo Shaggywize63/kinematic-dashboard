@@ -25,12 +25,20 @@ const PUNCH_OUT = 'Sony World Signal, Koramangala, Bengaluru';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 const TEAM = [
+  // Still on shift: a located check-in, and no check-out to locate yet.
   { user_id: 'u-ravi', name: 'Ravi Kumar', employee_id: 'E-2', checkin_at: at('08:55'), checkout_at: null, total_hours: null,
-    mode: 'car', label: 'Car', total_km: 5, visits: 1, visit_minutes: 18, halts: 0, halt_minutes: 0 },
+    mode: 'car', label: 'Car', total_km: 5, visits: 1, visit_minutes: 18, halts: 0, halt_minutes: 0,
+    checkin_lat: 13, checkin_lng: 80.1, checkin_place: 'Depot Gate 2, Guindy',
+    checkout_lat: null, checkout_lng: null, checkout_place: null },
   { user_id: 'u-asha', name: 'Asha Menon', employee_id: 'E-1', checkin_at: at('09:12'), checkout_at: at('18:05'), total_hours: 8.88,
-    mode: 'own_bike', label: 'Own Bike', total_km: 23.4, visits: 3, visit_minutes: 54, halts: 2, halt_minutes: 41 },
+    mode: 'own_bike', label: 'Own Bike', total_km: 23.4, visits: 3, visit_minutes: 54, halts: 2, halt_minutes: 41,
+    checkin_lat: 13, checkin_lng: 80.1, checkin_place: 'Depot Gate 2, Guindy',
+    checkout_lat: 13.09, checkout_lng: 80.25, checkout_place: 'Sholinganallur Junction' },
+  // A punch the geocoder could not name: the coordinates still locate it.
   { user_id: 'u-evil', name: '=HYPERLINK("http://x")', employee_id: null, checkin_at: at('10:00'), checkout_at: at('17:00'), total_hours: 7,
-    mode: null, label: null, total_km: 0, visits: 0, visit_minutes: 0, halts: 0, halt_minutes: 0 },
+    mode: null, label: null, total_km: 0, visits: 0, visit_minutes: 0, halts: 0, halt_minutes: 0,
+    checkin_lat: 13.5, checkin_lng: 80.9, checkin_place: null,
+    checkout_lat: null, checkout_lng: null, checkout_place: null },
 ];
 
 const leg = (index: number, km: number, method: string, from: any, to: any) => ({ index, km, method, from, to });
@@ -212,15 +220,31 @@ test.describe('Daily Travel Report — Team table', () => {
     const { name, csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
     expect(name).toMatch(new RegExp(`^daily-travel-team-${DATE}-\\d{4}-\\d{2}-\\d{2}\\.csv$`));
     expect(csv[0]).toEqual([
-      'Employee', 'Employee ID', 'Date', 'Check-in', 'Check-out', 'Hours', 'Mode of transport', 'Distance (km)',
+      'Employee', 'Employee ID', 'Date',
+      'Check-in', 'Check-in place', 'Check-in latitude', 'Check-in longitude', 'Check-in map link',
+      'Check-out', 'Check-out place', 'Check-out latitude', 'Check-out longitude', 'Check-out map link',
+      'Hours', 'Mode of transport', 'Distance (km)',
       'Visits', 'Visit minutes', 'Halts', 'Halt minutes',
     ]);
     const body = csv.slice(1).filter((r) => r.length > 1);
     expect(body).toHaveLength(3);
     const asha = body.find((r) => r[0] === 'Asha Menon')!;
-    expect(asha).toEqual(['Asha Menon', 'E-1', DATE, `${DATE} 09:12`, `${DATE} 18:05`, '8.88', 'Own Bike', '23.4', '3', '54', '2', '41']);
+    expect(asha).toEqual(['Asha Menon', 'E-1', DATE,
+      `${DATE} 09:12`, 'Depot Gate 2, Guindy', '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
+      `${DATE} 18:05`, 'Sholinganallur Junction', '13.09', '80.25', 'https://www.google.com/maps?q=13.09,80.25',
+      '8.88', 'Own Bike', '23.4', '3', '54', '2', '41']);
+
+    // Still on shift: the check-in is located, the check-out columns are all empty — not a 0,0 point.
     const ravi = body.find((r) => r[0] === 'Ravi Kumar')!;
-    expect(ravi.slice(3, 7)).toEqual([`${DATE} 08:55`, '', '', 'Car']); // still on shift: no check-out, no hours
+    expect(ravi.slice(3, 13)).toEqual([
+      `${DATE} 08:55`, 'Depot Gate 2, Guindy', '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
+      '', '', '', '', '']);
+
+    // A punch with no resolved name keeps its coordinates and its map link, so it is still findable.
+    const evil = body.find((r) => r[0] === `'=HYPERLINK("http://x")`)!;
+    expect(evil[4]).toBe('');                                                    // no place name
+    expect(evil[5]).toBe('13.5');
+    expect(evil[7]).toBe('https://www.google.com/maps?q=13.5,80.9');
     expect(body.some((r) => r[0] === `'=HYPERLINK("http://x")`)).toBe(true); // would otherwise run as a formula
   });
 
