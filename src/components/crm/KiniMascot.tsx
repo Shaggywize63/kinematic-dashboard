@@ -101,11 +101,6 @@ export default function KiniMascot({ size = 40 }: { size?: number }) {
       style={{ display: 'block', overflow: 'visible', flexShrink: 0 }}
       aria-hidden="true"
     >
-      <g className="kini-antenna">
-        <line x1="50" y1="36" x2="50" y2="21" stroke="#D01E2C" strokeWidth="3.2" strokeLinecap="round" />
-        <circle cx="50" cy="14" r="8.2" fill="#F5F0EA" stroke="#D01E2C" strokeWidth="3" />
-        <text x="50" y="14.4" textAnchor="middle" dominantBaseline="central" fontFamily="Manrope,Arial,sans-serif" fontWeight="800" fontSize="9" fill="#D01E2C">K</text>
-      </g>
       <rect x="9" y="49" width="11" height="22" rx="5.5" fill="#BE1B27" />
       <rect x="80" y="49" width="11" height="22" rx="5.5" fill="#BE1B27" />
       <rect x="17" y="31" width="66" height="60" rx="19" fill="#D01E2C" />
@@ -117,6 +112,16 @@ export default function KiniMascot({ size = 40 }: { size?: number }) {
       <g className="kini-eye"><g className="kini-pupil"><ellipse cx="58" cy="57" rx="5.4" ry="6.6" fill="#0A0E1A" /><circle cx="56" cy="54.6" r="1.7" fill="#fff" /></g></g>
       <path d="M42 68 Q50 77 58 68" fill="none" stroke="#0A0E1A" strokeWidth="3.2" strokeLinecap="round" />
       <rect x="41" y="84" width="18" height="3.4" rx="1.7" fill="#B01722" />
+      {/* Festive edition (Christmas / New Year 2027): Santa hat in place of the antenna;
+          the K antenna ball is its pom-pom and keeps the wiggle. Revert after the season. */}
+      <path d="M20,37 C22,22 36,14 52,13 C62,13.5 70,12 76,8 C78,16 80,24 80,37 Z" fill="#A9121C" />
+      <path d="M30,26 C38,19 48,16 58,15.5" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" opacity="0.18" />
+      <rect x="15" y="30" width="70" height="11" rx="5.5" fill="#FFFFFF" stroke="#E4DDD3" strokeWidth="0.9" />
+      {[[21, 35.5], [33, 34], [47, 36.5], [61, 34], [75, 36]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="1.3" fill="#EDE7DF" />)}
+      <g className="kini-antenna">
+        <circle cx="77" cy="9" r="8.2" fill="#FFFFFF" stroke="#D01E2C" strokeWidth="3" />
+        <text x="77" y="9.4" textAnchor="middle" dominantBaseline="central" fontFamily="Manrope,Arial,sans-serif" fontWeight="800" fontSize="9" fill="#D01E2C">K</text>
+      </g>
     </svg>
   );
 }
