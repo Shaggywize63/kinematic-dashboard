@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
+import ExcelJS from 'exceljs';
 import { demoLogin, mockApi, seedSession, SEED_USER } from './utils';
 
 /**
@@ -303,7 +304,7 @@ test.describe('Attendance — Excel export', () => {
     },
   ];
 
-  test('downloads a two-sheet .xls workbook with total hours and selfie image links', async ({ page }) => {
+  test('downloads a real .xlsx workbook with total hours and selfie image links', async ({ page }) => {
     await setup(page, { team: WITH_SELFIES });
     await goDaily(page);
 
@@ -319,20 +320,33 @@ test.describe('Attendance — Excel export', () => {
       page.waitForEvent('download'),
       dialog.getByRole('button', { name: 'Download Excel' }).click(),
     ]);
-    expect(download.suggestedFilename()).toMatch(/^kinematic_attendance_\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}\.xls$/);
+    expect(download.suggestedFilename()).toMatch(/^kinematic_attendance_\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}\.xlsx$/);
 
-    const xml = readFileSync((await download.path())!, 'utf8');
-    // Two real worksheet tabs.
-    expect(xml).toContain('ss:Name="Summary"');
-    expect(xml).toContain('ss:Name="Details"');
+    // Genuine OOXML, not Excel 2003 SpreadsheetML under an .xls name — that older file parsed only
+    // in desktop Excel, so Sheets, Numbers and the mobile apps showed no table at all. readFile
+    // throwing here is the regression guard for that.
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile((await download.path())!);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Summary', 'Day-wise', 'Details']);
+
+    const details = wb.getWorksheet('Details')!;
+    const headers = (details.getRow(1).values as unknown[]).map(String);
     // Details sheet has the image-link columns…
-    expect(xml).toContain('Check-in Image');
-    expect(xml).toContain('Check-out Image');
-    // …and the selfie URLs are written as clickable hyperlinks.
-    expect(xml).toContain('ss:HRef="https://img.example/checkin-asha.jpg"');
-    expect(xml).toContain('ss:HRef="https://img.example/checkout-asha.jpg"');
+    expect(headers).toContain('Check-in Image');
+    expect(headers).toContain('Check-out Image');
+
+    // …and the selfie URLs are written as hyperlinks, labelled rather than printed raw.
+    const links: string[] = [];
+    details.eachRow((row) => row.eachCell((cell) => {
+      const v = cell.value as { hyperlink?: string } | null;
+      if (v && typeof v === 'object' && v.hyperlink) links.push(v.hyperlink);
+    }));
+    expect(links).toContain('https://img.example/checkin-asha.jpg');
+    expect(links).toContain('https://img.example/checkout-asha.jpg');
+
     // Both reps are present in the Details sheet.
-    expect(xml).toContain('Asha Menon');
-    expect(xml).toContain('Ravi Kumar');
+    const names = details.getColumn(headers.indexOf('Name')).values.map(String);
+    expect(names).toContain('Asha Menon');
+    expect(names).toContain('Ravi Kumar');
   });
 });
