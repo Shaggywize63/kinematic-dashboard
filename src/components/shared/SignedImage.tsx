@@ -21,6 +21,18 @@ import api from '@/lib/api';
 const SIGNABLE_RE =
   /\/storage\/v1\/object\/(?:public|sign|authenticated)\/(?:kinematic-selfies|kinematic-form-photos|form-responses|kinematic-avatars|kinematic-materials)\//;
 
+/**
+ * Does this stored URL point at a private bucket, so it must be signed before it can be opened?
+ *
+ * Exported because an EXPORT has the same problem as a render site but cannot solve it the same
+ * way: a hyperlink in a downloaded file is followed by Excel, outside the app, with no session, so
+ * the raw stored URL answers "Bucket not found". A file export must therefore write a signed link
+ * (see lib/reportPhotos) and, where signing failed, no link at all rather than one that 404s.
+ */
+export function isSignableObjectUrl(url?: string | null): boolean {
+  return !!url && SIGNABLE_RE.test(url);
+}
+
 // Cache signed URLs by original stored URL. TTL a little under the 300s the
 // backend grants, so we never hand back an about-to-expire URL.
 const SIGNED_TTL_MS = 4 * 60 * 1000;

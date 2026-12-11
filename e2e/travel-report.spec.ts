@@ -19,6 +19,9 @@ test.use({ timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
 const DATE = '2026-10-08';
 const at = (hhmm: string, date = DATE) => `${date}T${hhmm}:00+05:30`;
 const NAME = '80 Feet Road, Koramangala, Bengaluru'; // what the stand-in geocoder returns for any point
+// What the SERVER resolved for each punch — it ships these on `shift`, and they win over a browser lookup.
+const PUNCH_IN = 'Gate 2, Prestige Tech Park, Bengaluru';
+const PUNCH_OUT = 'Sony World Signal, Koramangala, Bengaluru';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 const TEAM = [
@@ -43,7 +46,13 @@ const ROUTE = Array.from({ length: 12 }, (_, i) => ({ lat: 13 + i * 0.01, lng: 8
 const DAY = {
   date: DATE,
   user: { id: 'u-asha', name: 'Asha Menon', employee_id: 'E-1', role: 'field_executive' },
-  shift: { attendance_id: 'att-1', checkin_at: at('09:12'), checkout_at: at('18:05'), total_hours: 8.88, in_progress: false },
+  shift: {
+    attendance_id: 'att-1', checkin_at: at('09:12'), checkout_at: at('18:05'), total_hours: 8.88, in_progress: false,
+    // The punches, as the server reports them: their own coordinates plus the name IT resolved, which
+    // the report prefers over the browser's own lookup so every reader sees the one name.
+    checkin_lat: P.home.lat, checkin_lng: P.home.lng, checkin_place: PUNCH_IN,
+    checkout_lat: P.home.lat, checkout_lng: P.home.lng, checkout_place: PUNCH_OUT,
+  },
   transport: { mode: 'own_bike', label: 'Own Bike' },
   travel: {
     total_km: 23.4, method: 'mixed',
@@ -390,7 +399,10 @@ test.describe('Daily Travel Report — Employee day', () => {
     const distinct = timelinePlaces(buildTimeline(readDailyReport(DAY)!)).length;
     expect(distinct).toBeLessThan(2 * 8); // the fixture really does repeat points (check-in = check-out = home, …)
     await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
-    expect(await gm<number>(page, 'window.__gm.geocodes.length')).toBe(distinct);
+    // The server named the two punches and the page seeds those names into the shared cache, so the
+    // browser looks up only what the server left unnamed. Check-in and check-out share one ~11 m cell
+    // here (both at home), so exactly one cell is already known.
+    expect(await gm<number>(page, 'window.__gm.geocodes.length')).toBe(distinct - 1);
   });
 
   // Column positions, so the assertions below read as names rather than magic numbers.
@@ -423,13 +435,42 @@ test.describe('Daily Travel Report — Employee day', () => {
 
     expect(body[0].slice(C.seq, C.map + 1)).toEqual([
       '1', DATE, 'Asha Menon', 'E-1', 'Check-in', `${DATE} 09:12`, '', '', '', '', '', '',
-      NAME, '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
+      PUNCH_IN, '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
     ]);
     expect(body[1].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 09:12`, `${DATE} 10:05`, '', '', '9.1', '', 'Check-in → Customer Visit']);
-    expect(body[1][C.place]).toBe(`${NAME} → ${NAME}`);
+    // The leg starts in the same ~11 m cell as the check-in, so it shows the one name that cell has.
+    expect(body[1][C.place]).toBe(`${PUNCH_IN} → ${NAME}`);
     expect(body[2].slice(C.event, C.lng + 1)).toEqual(['Visit', `${DATE} 10:05`, `${DATE} 10:23`, '18m', '18', '', '', 'Customer Visit', NAME, '13.05', '80.2']);
     expect(body[4].slice(C.event, C.lng + 1)).toEqual(['Halt', `${DATE} 12:30`, `${DATE} 12:52`, '22m', '22', '', '', '6 GPS pings', NAME, '13.07', '80.23']);
     expect(body[6].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 14:30`, `${DATE} 18:05`, '', '', '8', '', 'Dealer Visit → Check-out · straight line']);
+  });
+
+  test('the check-in and check-out rows are located even on a day with no travel legs', async ({ page }) => {
+    // These two rows used to take their location from the FIRST and LAST travel leg's endpoint, so a
+    // rep who checked in and out at the same place — or whose GPS trail never arrived — had no legs
+    // and therefore no coordinate and no place name on either row. The punch coordinates are always
+    // on the attendance row, so the report now carries them directly.
+    const noLegs = {
+      ...DAY,
+      // A distinct check-out point, so each punch's own name is visible (DAY punches in and out at home).
+      shift: { ...DAY.shift, checkout_lat: 13.2, checkout_lng: 80.4 },
+      travel: { total_km: 0, method: 'none' as const, legs: [] },
+      visits: [], halts: [], route: { points: [], thinned: false },
+      summary: { visits: 0, visit_minutes: 0, halts: 0, halt_minutes: 0, total_km: 0 },
+    };
+    await setup(page, { day: () => ({ body: { success: true, data: noLegs } }) });
+    await openDay(page);
+    const { csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
+    const body = csv.slice(1).filter((r) => r.length > 1);
+
+    expect(body.map((r) => r[C.event])).toEqual(['Check-in', 'Check-out']);
+    expect(body[0][C.place]).toBe(PUNCH_IN);
+    expect(body[0][C.lat]).toBe('13');
+    expect(body[0][C.lng]).toBe('80.1');
+    expect(body[0][C.map]).toBe('https://www.google.com/maps?q=13,80.1');
+    expect(body[1][C.place]).toBe(PUNCH_OUT);
+    expect(body[1][C.lat]).toBe('13.2');
+    expect(body[1][C.lng]).toBe('80.4');
   });
 
   test('a travel leg exports where it ENDED too, not only where it began', async ({ page }) => {
@@ -527,7 +568,12 @@ test.describe('Daily Travel Report — Employee day', () => {
     expect(printed.title).toBe(`Daily Travel Report - Asha Menon - ${DATE}`);
     // 11 point cells (check-in, 3 legs × 2 ends, 2 visits + 1 halt, check-out); every one already carries its name.
     expect(printed.places).toHaveLength(11);
-    for (const p of printed.places) expect(p).toContain('Koramangala');
+    // Every cell carries a NAME rather than bare coordinates — the geocoded one for the points the
+    // browser resolved, the server's own for the punches. (Asserting one specific name would only
+    // re-test which name a cell got, not the thing that matters: that none was left unnamed.)
+    for (const p of printed.places) expect(p, `unnamed cell: ${p}`).toMatch(/[A-Za-z]{3,}/);
+    expect(printed.places.some((p) => p.includes(NAME))).toBe(true);
+    expect(printed.places.some((p) => p.includes(PUNCH_IN))).toBe(true);
     await expect(page.locator('.tr-printonly')).toContainText('Generated'); // print-only: not shown on screen
   });
 

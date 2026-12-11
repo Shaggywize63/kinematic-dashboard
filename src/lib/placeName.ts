@@ -83,7 +83,12 @@ const FAIL_TTL_MS = 60_000;
 const CACHE_MAX = 2000;
 
 // Tiny FIFO limiter — at most MAX_CONCURRENT geocodes in flight.
-const MAX_CONCURRENT = 2;
+//
+// Two was too few for a whole day's travel report: an export has to resolve every row before it can
+// write the file, and at two at a time a long timeline spent longer queueing than geocoding and ran
+// out of budget with its tail unnamed. Six keeps the burst well inside Google's per-second quota
+// (the server-side resolver already runs four) while cutting that wait to a third.
+const MAX_CONCURRENT = 6;
 let active = 0;
 const waiting: Array<() => void> = [];
 function acquire(): Promise<void> {

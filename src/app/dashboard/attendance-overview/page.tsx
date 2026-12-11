@@ -15,7 +15,8 @@ import { addDaysYmd, eachDay, gapStatus, istMinutesOfDay, istTodayYmd, parseRule
 import PlaceText from '../../../components/travel-report/PlaceText';
 import { useSeen } from '../../../lib/placeName';
 import { modeText } from '../../../lib/travelReport';
-import SignedImage, { openSignedUrl } from '@/components/shared/SignedImage';
+import SignedImage, { isSignableObjectUrl, openSignedUrl } from '@/components/shared/SignedImage';
+import { REPORT_PHOTO_TTL_SECONDS, signPhotoUrls } from '../../../lib/reportPhotos';
 import Modal from '../../../components/crm/shared/Modal';
 import { useAuth } from '../../../hooks/useAuth';
 import { useClient } from '../../../context/ClientContext';
@@ -805,6 +806,45 @@ function AttendanceContent() {
       cell.font = { color: { argb: 'FF0B62D0' }, underline: true };
     };
 
+    // ── Selfie links have to be SIGNED before they go in the file. ───────────────────────────────
+    // The selfie buckets are private, and what the punch stores is the `/object/public/…` form,
+    // which answers {"error":"Bucket not found"} on its own. On screen that is invisible because
+    // SignedImage / openSignedUrl exchange the stored URL for a short-lived signed one first — but a
+    // hyperlink inside a downloaded workbook is followed by Excel, outside the app, with no session
+    // to sign with. So the export signs every selfie up front, with the longest life the backend
+    // grants (7 days), exactly as the Work Activities export does.
+    //
+    // A URL we could not sign gets NO hyperlink: the caller may not be allowed to see it, or the
+    // object is missing, and either way linking its raw URL only yields the storage error above.
+    const selfieUrls = Array.from(new Set(
+      records.flatMap(r => [r.checkin_selfie_url, r.checkout_selfie_url])
+        .filter((u): u is string => typeof u === 'string' && u.length > 0),
+    ));
+    const signedSelfies = selfieUrls.length
+      ? await signPhotoUrls(selfieUrls, (batch) => api.signMediaBatch(batch, REPORT_PHOTO_TTL_SECONDS))
+      : {};
+    /** The link to write for a stored selfie URL: the signed one, or none when it could not be signed. */
+    const selfieLink = (stored?: string | null): string | null => {
+      if (!stored) return null;
+      const signed = signedSelfies[stored];
+      if (signed) return signed;
+      // Not a private-bucket object (an external or already-public image) — the stored URL opens fine.
+      return isSignableObjectUrl(stored) ? null : stored;
+    };
+    /**
+     * The photo cell. Three distinct states, because "there is no selfie" and "there is a selfie you
+     * cannot open" are different facts and a bare dash would hide the second:
+     *   no selfie recorded  -> "—"
+     *   signed              -> a "Photo" hyperlink, good for 7 days
+     *   could not be signed -> the words, so the reader knows a photo exists and why it is not here
+     */
+    const photoCellFor = (ws: any, rowNumber: number, colNumber: number, stored?: string | null) => {
+      if (!stored) { linkify(ws, rowNumber, colNumber, null, 'Photo'); return; }
+      const link = selfieLink(stored);
+      if (link) { linkify(ws, rowNumber, colNumber, link, 'Photo'); return; }
+      ws.getCell(rowNumber, colNumber).value = 'Photo unavailable';
+    };
+
     // ══ SHEET 1: per-person summary over the whole range ══
     // The per-person figures (id, role, city, zone, supervisor, days, average) were already being
     // computed above and then thrown away — the sheet only wrote five of them.
@@ -897,8 +937,8 @@ function AttendanceContent() {
       const rowNo = i + 2; // row 1 is the header
       linkify(detailWs, rowNo, cIn, mapUrl(r.checkin_lat, r.checkin_lng), 'Open map');
       linkify(detailWs, rowNo, cOut, mapUrl(r.checkout_lat, r.checkout_lng), 'Open map');
-      linkify(detailWs, rowNo, cInImg, r.checkin_selfie_url || null, 'Photo');
-      linkify(detailWs, rowNo, cOutImg, r.checkout_selfie_url || null, 'Photo');
+      photoCellFor(detailWs, rowNo, cInImg, r.checkin_selfie_url);
+      photoCellFor(detailWs, rowNo, cOutImg, r.checkout_selfie_url);
     });
 
     const filename = `kinematic_attendance_${expFrom}_to_${expTo}.xlsx`;
@@ -1740,6 +1780,7 @@ function AttendanceContent() {
               { title: 'Day-wise sheet', desc: 'The register: every person down the side, every day across the top, each cell the status and hours for that day' },
               { title: 'Opens anywhere', desc: 'A genuine .xlsx — Excel, Google Sheets, Numbers and the mobile apps, with frozen headers and a filter on every column' },
               { title: 'Details sheet', desc: 'Per person per day — times, hours, break, lateness, transport, both punches\u2019 locations as map links, distance from site, mock-GPS and face checks, notes and selfie links' },
+              { title: 'Selfie links last 7 days', desc: 'The photos sit in a private bucket, so each link is signed as you download. Re-export after a week to refresh them' },
             ].map((s, i) => (
               <div key={s.title} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '8px 12px', background: T.raised, borderRadius: 8 }}>
                 <span style={{ fontFamily: T.mono, fontSize: 11, color: T.mute, marginTop: 2, minWidth: 14 }}>{i + 1}</span>

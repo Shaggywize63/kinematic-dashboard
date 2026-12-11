@@ -30,13 +30,27 @@ export default function PlaceText({ at, eager, label }: { at: LatLng | null; eag
 }
 
 /**
- * Looks up every given point (shared cache, so repeats are free) and resolves when they are all answered or after
- * `timeoutMs`, whichever comes first — a slow or unavailable geocoder delays an export by seconds, never forever.
+ * Looks up every given point (shared cache, so repeats are free) and resolves when they are all answered or when
+ * the budget runs out — a slow or unavailable geocoder delays an export by seconds, never forever.
+ *
+ * The budget SCALES WITH THE WORK. It used to be a flat 6 s, while placeName.ts runs at most two geocodes at a
+ * time, so a day with more than ~30 unnamed points could not finish: the race expired and the export was written
+ * with the tail of the timeline still showing bare coordinates. That read as "the report doesn't show location
+ * names" even though the names were on their way. Points the server already named cost nothing (they are cache
+ * hits), so this budget only ever applies to the remainder.
  */
-export async function resolvePlaces(points: LatLng[], timeoutMs = 6000): Promise<void> {
+const PLACE_BUDGET_MS_PER_POINT = 400;
+const PLACE_BUDGET_MIN_MS = 6000;
+const PLACE_BUDGET_MAX_MS = 45_000;
+
+export async function resolvePlaces(points: LatLng[], timeoutMs?: number): Promise<void> {
   if (points.length === 0) return;
+  const budget = timeoutMs ?? Math.min(
+    PLACE_BUDGET_MAX_MS,
+    Math.max(PLACE_BUDGET_MIN_MS, points.length * PLACE_BUDGET_MS_PER_POINT),
+  );
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+  const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, budget); });
   try {
     await Promise.race([Promise.all(points.map((p) => getPlaceName(p.lat, p.lng))).then(() => undefined), timeout]);
   } finally {
