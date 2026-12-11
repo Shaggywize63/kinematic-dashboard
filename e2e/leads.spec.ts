@@ -79,4 +79,21 @@ test.describe('Leads list (demo mode)', () => {
     await expect(page).toHaveURL(/\/dashboard\/crm\/leads\/new$/);
     await expect(page.getByRole('heading', { name: 'New Lead' })).toBeVisible();
   });
+
+  // Regression: the Owner cell's reassign button (avatar + name + caret) used to have no
+  // width limit in a `white-space: nowrap` cell, so on a real owner name it visually spilled
+  // past the column into "Uploaded by", overlapping that cell's "—" placeholder glyph.
+  test('the Owner cell never overflows past its own column', async ({ page }) => {
+    const row = page.locator('tr.lead-row').filter({ hasText: 'Vikram Reddy' });
+    const ownerCell = row.locator('td[data-label="Owner"]');
+    await expect(ownerCell.getByRole('button')).toBeVisible();
+
+    const cellBox = await ownerCell.boundingBox();
+    const btnBox = await ownerCell.getByRole('button').boundingBox();
+    expect(cellBox).not.toBeNull();
+    expect(btnBox).not.toBeNull();
+    // A couple of px of float-rounding slack; anything more means the button is spilling
+    // into the next column again.
+    expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(cellBox!.x + cellBox!.width + 2);
+  });
 });
