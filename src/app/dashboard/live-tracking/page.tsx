@@ -12,6 +12,7 @@ import { escapeHtml, readDocumentTheme } from '../../../lib/googleMaps';
 import { usePlaceName, useSeen, getPlaceName, peekPlaceName, formatLatLng, formatLatLngShort, googleMapsUrl, type PlaceName } from '../../../lib/placeName';
 
 import { trackingPausedMinutes, trackingPausedText } from '../../../lib/trackingPaused';
+import { fieldForceTier, type FieldForceTier } from '../../../lib/fieldForceTier';
 const C = {
   bg: 'var(--bg)', s1: 'var(--s1)', s2: 'var(--s2)', s3: 'var(--s3)', s4: 'var(--s4)',
   border: 'var(--border)', borderL: 'var(--border-l)',
@@ -29,6 +30,10 @@ const C = {
 interface FELoc {
   id: string; name: string; employee_id?: string;
   role: string; zone_name?: string; city?: string;
+  // The seat's designation and its data_scope. In a hierarchy-RBAC tenant the
+  // preset `role` is `sub_admin` for everyone, so these are the only way to
+  // tell a field rep from the supervisor over them.
+  designation?: string|null; data_scope?: string|null;
   status: 'active'|'on_break'|'checked_out'|'absent';
   lat: number|null; lng: number|null;
   // Where lat/lng came from and when it was captured: 'live' = latest GPS ping,
@@ -77,12 +82,38 @@ interface TrailPoint { lat: number; lng: number; battery_percentage?: number; ca
  * field, so they stay off the map entirely.
  */
 const SUPERVISOR_ROLES = ['supervisor', 'city-manager', 'program-manager', 'hr', 'admin', 'main-admin'];
-const NEVER_TRACKED_ROLES = ['client', 'super-admin'];
 const roleKey = (l: { role?: string | null }): string => (l.role || '').toLowerCase().replace(/_/g, '-');
-const isSupervisorLoc = (l: FELoc): boolean => SUPERVISOR_ROLES.includes(roleKey(l));
-const isFieldRepLoc = (l: FELoc): boolean => {
-  const r = roleKey(l);
-  return !NEVER_TRACKED_ROLES.includes(r) && !SUPERVISOR_ROLES.includes(r);
+
+/**
+ * Which tier a tracked seat belongs to.
+ *
+ * A preset supervisor role still wins, so a tenant that marks its managers
+ * 'supervisor' / 'hr' / 'main-admin' keeps the layer it has always had. Only
+ * the rows those presets don't describe fall through to the designation's
+ * data_scope — which is the ONLY thing separating a KOF field rep from a
+ * Marketing Officer, since all 21 of its seats are `sub_admin` or `client`.
+ */
+const tierOfLoc = (l: FELoc): FieldForceTier => {
+  if (SUPERVISOR_ROLES.includes(roleKey(l))) return 'supervisor';
+  return fieldForceTier({ role: l.role, org_role: { name: l.designation, data_scope: l.data_scope } });
+};
+
+const isFieldRepLoc = (l: FELoc): boolean =>
+  roleKey(l) !== 'super-admin' && tierOfLoc(l) === 'field';
+
+/**
+ * Supervisors, plus the office tier when the backend says this set includes
+ * managers (`includes_managers`, from the client's
+ * `live_tracking_includes_managers` setting). The page used to drop every
+ * `client`-role row outright and had no concept of the office tier, so an
+ * opted-in tenant still lost its managers here after the backend had
+ * deliberately sent them. Deciding it from the backend's own flag keeps every
+ * other tenant's map exactly as it was.
+ */
+const isSupervisorLoc = (l: FELoc, includesManagers: boolean): boolean => {
+  if (roleKey(l) === 'super-admin') return false;
+  const t = tierOfLoc(l);
+  return t === 'supervisor' || (t === 'office' && includesManagers);
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -978,6 +1009,10 @@ function LocationBlock({ fe }: { fe: FELoc }) {
 export default function LiveTrackingPage() {
   const [fes,         setFEs]         = useState<FELoc[]>([]);
   const [supervisors, setSupervisors] = useState<FELoc[]>([]);
+  // The backend's own answer to "does this client track managers too?"
+  // (`live_tracking_includes_managers`). Held so the tier split and the
+  // supervisor layer follow the server's decision instead of a second guess.
+  const [includesManagers, setIncludesManagers] = useState(false);
   const [outlets,     setOutlets]     = useState<Outlet[]>([]);
   const [warehouses,  setWarehouses]  = useState<Warehouse[]>([]);
   const [zones,       setZones]       = useState<Zone[]>([]);
@@ -1111,8 +1146,9 @@ export default function LiveTrackingPage() {
       if (isDemo) {
         const locData = demoMocks.mockLocations();
         const locs: FELoc[] = locData.data.locations as FELoc[];
+        setIncludesManagers(false);
         setFEs(locs.filter(isFieldRepLoc));
-        setSupervisors(locs.filter(isSupervisorLoc));
+        setSupervisors(locs.filter((l) => isSupervisorLoc(l, false)));
         setOutlets([]);
         setWarehouses([]);
         setZones([]);
@@ -1125,9 +1161,13 @@ export default function LiveTrackingPage() {
         ]);
 
         if (locRes.status === 'fulfilled') {
-          const locs: FELoc[] = (locRes.value?.data ?? locRes.value)?.locations || (locRes.value?.data ?? locRes.value) || [];
+          const payload = (locRes.value?.data ?? locRes.value) || {};
+          const locs: FELoc[] = payload?.locations || payload || [];
+          // Mirror the backend's own per-client decision rather than guessing.
+          const inc = payload?.includes_managers === true;
+          setIncludesManagers(inc);
           setFEs(locs.filter(isFieldRepLoc));
-          setSupervisors(locs.filter(isSupervisorLoc));
+          setSupervisors(locs.filter((l) => isSupervisorLoc(l, inc)));
         } else {
           setError(`Failed to load live locations: ${(locRes as PromiseRejectedResult).reason?.message || 'Unknown error'}`);
         }
