@@ -112,6 +112,12 @@ export function readDailyReport(res: unknown): DailyReport | null {
       attendance_id: str(d.shift?.attendance_id),
       checkin_at: str(d.shift?.checkin_at), checkout_at: str(d.shift?.checkout_at),
       total_hours: numOrNull(d.shift?.total_hours), in_progress: d.shift?.in_progress === true,
+      // Where the two punches happened, with the server's name for each. A server that predates
+      // these fields simply sends nothing, and the timeline falls back to the travel legs as before.
+      checkin_lat: numOrNull(d.shift?.checkin_lat), checkin_lng: numOrNull(d.shift?.checkin_lng),
+      checkin_place: str(d.shift?.checkin_place),
+      checkout_lat: numOrNull(d.shift?.checkout_lat), checkout_lng: numOrNull(d.shift?.checkout_lng),
+      checkout_place: str(d.shift?.checkout_place),
     },
     transport: { mode: str(d.transport?.mode), label: str(d.transport?.label) },
     travel: { total_km: totalKm, method: (str(d.travel?.method) as AttendanceTravelMethod | null) || 'none', legs },
@@ -228,8 +234,15 @@ export function buildTimeline(report: DailyReport): TimelineItem[] {
     items.push({
       key: 'checkin', kind: 'checkin', start: report.shift.checkin_at, end: null, openEnd: false, minutes: null, km: null,
       title: KIND_LABEL.checkin, detail: '', customerName: null,
-      at: firstLeg?.from?.kind === 'checkin' ? point(firstLeg.from.lat, firstLeg.from.lng) : null, to: null,
-      place: firstLeg?.from?.kind === 'checkin' ? (firstLeg.from.place ?? null) : null, placeTo: null,
+      // The punch's own location first — it is always on the attendance row. The first leg's start
+      // is the fallback for a server that predates `shift.checkin_lat`; before that fallback existed
+      // alone, a day with no travel legs showed no location here at all, and so no place name.
+      at: point(report.shift.checkin_lat, report.shift.checkin_lng)
+        ?? (firstLeg?.from?.kind === 'checkin' ? point(firstLeg.from.lat, firstLeg.from.lng) : null),
+      to: null,
+      place: report.shift.checkin_place
+        ?? (firstLeg?.from?.kind === 'checkin' ? (firstLeg.from.place ?? null) : null),
+      placeTo: null,
     });
   }
   legs.forEach((l, i) => {
@@ -262,8 +275,12 @@ export function buildTimeline(report: DailyReport): TimelineItem[] {
     items.push({
       key: 'checkout', kind: 'checkout', start: report.shift.checkout_at, end: null, openEnd: false, minutes: null, km: null,
       title: KIND_LABEL.checkout, detail: '', customerName: null,
-      at: lastLeg?.to?.kind === 'checkout' ? point(lastLeg.to.lat, lastLeg.to.lng) : null, to: null,
-      place: lastLeg?.to?.kind === 'checkout' ? (lastLeg.to.place ?? null) : null, placeTo: null,
+      at: point(report.shift.checkout_lat, report.shift.checkout_lng)
+        ?? (lastLeg?.to?.kind === 'checkout' ? point(lastLeg.to.lat, lastLeg.to.lng) : null),
+      to: null,
+      place: report.shift.checkout_place
+        ?? (lastLeg?.to?.kind === 'checkout' ? (lastLeg.to.place ?? null) : null),
+      placeTo: null,
     });
   }
 

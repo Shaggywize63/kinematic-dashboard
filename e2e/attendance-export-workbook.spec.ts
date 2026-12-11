@@ -60,13 +60,26 @@ const RAVI_D1 = {
   users: { name: RAVI.name, role: RAVI.role, employee_id: RAVI.employee_id, zones: RAVI.zones },
 };
 
-async function setup(page: Page, team: Record<string, unknown[]>) {
+async function setup(
+  page: Page,
+  team: Record<string, unknown[]>,
+  /** Stored selfie URL -> signed URL (or null for "could not be signed"); omitted means no call is expected. */
+  signed?: Record<string, string | null>,
+) {
   await page.clock.setFixedTime(new Date(NOW));
   await seedSession(page, SEED_USER);
   await mockApi(page, {
     me: { success: true, data: SEED_USER },
     onRequest: async (route, url, method) => {
       const u = new URL(url);
+      // The export signs private-bucket selfies before writing them as hyperlinks.
+      if (method === 'POST' && u.pathname === '/api/v1/media/sign-batch') {
+        signCalls.push(JSON.parse(route.request().postData() || '{}'));
+        const out: Record<string, string | null> = {};
+        for (const k of (signCalls.at(-1)!.urls ?? [])) out[k] = signed?.[k] ?? null;
+        await route.fulfill({ json: { success: true, data: { urls: out, expiresIn: 604800 } } });
+        return true;
+      }
       if (method !== 'GET') return false;
       const ok = (data: unknown) => route.fulfill({ json: { success: true, data } }).then(() => true);
       if (u.pathname === '/api/v1/attendance/team') {
@@ -124,6 +137,17 @@ async function exportRange(page: Page): Promise<{ name: string; book: Record<str
 }
 
 const TEAM = { [D1]: [ASHA_D1, RAVI_D1], [D2]: [ASHA_D2] };
+
+/** Every sign-batch body the page sent during a test. */
+let signCalls: Array<{ urls?: string[]; ttl?: number }> = [];
+test.beforeEach(() => { signCalls = []; });
+
+/** Stored selfie URLs in the shape a real punch writes: the private bucket, `/object/public/…` form. */
+const STORED_IN = 'https://dataapi.kinematicapp.com/storage/v1/object/public/kinematic-selfies/org-1/u-asha/1760000000_checkin.jpg';
+const STORED_OUT = 'https://dataapi.kinematicapp.com/storage/v1/object/public/kinematic-selfies/org-1/u-asha/1760000900_checkout.jpg';
+const PRIVATE_SELFIES = {
+  [D1]: [{ ...ASHA_D1, checkin_selfie_url: STORED_IN, checkout_selfie_url: STORED_OUT }],
+};
 
 test.describe('Attendance export workbook', () => {
   test('has three sheets: the range summary, the day register, and the full detail', async ({ page }) => {
@@ -233,6 +257,48 @@ test.describe('Attendance export workbook', () => {
     expect(asha[col('Check-out Location')]).toBe('https://www.google.com/maps?q=12.978400,77.640800');
     expect(asha[col('Check-in Lat')]).toBe('12.9716');
     expect(asha[col('Check-out Lng')]).toBe('77.6408');
+  });
+
+  test('selfie links are SIGNED, never the raw private-bucket URL', async ({ page }) => {
+    // A punch stores the `/object/public/kinematic-selfies/…` form, but that bucket is private, so
+    // the raw URL answers {"error":"Bucket not found"}. On screen it never shows because
+    // SignedImage signs first; a hyperlink in a downloaded workbook has no session to sign with, so
+    // the export must sign up front — which the old .xls export never did, and its links were dead.
+    const SIGNED_IN = 'https://dataapi.kinematicapp.com/storage/v1/object/sign/kinematic-selfies/org-1/u-asha/1760000000_checkin.jpg?token=abc';
+    await setup(page, PRIVATE_SELFIES, { [STORED_IN]: SIGNED_IN, [STORED_OUT]: null });
+    const { book } = await exportRange(page);
+    const det = book.Details;
+    const h = det[0];
+    const col = (label: string) => h.indexOf(label);
+    const asha = det.find((r) => r[col('Name')] === 'Asha Menon')!;
+
+    // Signed: the cell links to the signed URL, not the stored one.
+    expect(asha[col('Check-in Image')]).toBe(SIGNED_IN);
+    // Not signable by this caller (missing object, or not theirs to see): say so rather than ship a
+    // link that 404s. "—" would wrongly read as "no selfie was taken".
+    expect(asha[col('Check-out Image')]).toBe('Photo unavailable');
+
+    // The raw stored URL must appear NOWHERE in the workbook.
+    const everything = JSON.stringify(book);
+    expect(everything).not.toContain(STORED_IN);
+    expect(everything).not.toContain(STORED_OUT);
+
+    // One batch call, both URLs, asking for the longest life the backend grants.
+    expect(signCalls).toHaveLength(1);
+    expect(signCalls[0].urls?.sort()).toEqual([STORED_IN, STORED_OUT].sort());
+    expect(signCalls[0].ttl).toBe(7 * 24 * 60 * 60);
+  });
+
+  test('a day with no selfie asks for nothing and reads as an em dash', async ({ page }) => {
+    // ASHA_D2 / RAVI_D1 carry no selfie columns at all. Signing must not be called for them, and the
+    // cell must read "—" (nothing recorded), which is a different fact from "Photo unavailable".
+    await setup(page, { [D2]: [ASHA_D2] });
+    const { book } = await exportRange(page);
+    const det = book.Details;
+    const col = (label: string) => det[0].indexOf(label);
+    expect(det[1][col('Check-in Image')]).toBe('—');
+    expect(det[1][col('Check-out Image')]).toBe('—');
+    expect(signCalls).toHaveLength(0);
   });
 
   test('Details carries the day\'s whole record, not just the times', async ({ page }) => {

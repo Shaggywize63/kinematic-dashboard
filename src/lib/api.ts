@@ -462,6 +462,18 @@ export interface DailyReport {
     checkout_at: string | null;
     total_hours: number | null;
     in_progress: boolean;
+    /**
+     * Where each punch happened, with the name the server resolved for it. Present only when that
+     * punch has a time: a leave placeholder or an open shift has no location for the punch it is
+     * missing. The timeline's first and last rows used to borrow their location from the first and
+     * last travel leg, so a day with no legs showed neither a coordinate nor a place name.
+     */
+    checkin_lat?: number | null;
+    checkin_lng?: number | null;
+    checkin_place?: string | null;
+    checkout_lat?: number | null;
+    checkout_lng?: number | null;
+    checkout_place?: string | null;
   };
   transport: { mode: string | null; label: string | null };
   travel: { total_km: number; method: AttendanceTravelMethod; legs: AttendanceTravelLeg[] };

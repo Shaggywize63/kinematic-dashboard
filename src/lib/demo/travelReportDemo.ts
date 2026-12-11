@@ -51,7 +51,12 @@ export function demoDailyReport(date: string, userId: string, people: DemoPerson
   return {
     date,
     user: { id: userId, name, employee_id: who?.users?.employee_id || 'KIN-001', role: who?.users?.role || 'executive' },
-    shift: { attendance_id: `demo-att-${date}`, checkin_at: t('09:12'), checkout_at: t('18:05'), total_hours: 8.88, in_progress: false },
+    shift: {
+      attendance_id: `demo-att-${date}`, checkin_at: t('09:12'), checkout_at: t('18:05'), total_hours: 8.88, in_progress: false,
+      // The punches, as the server now reports them, with the names it resolved.
+      checkin_lat: home.lat, checkin_lng: home.lng, checkin_place: 'Indiranagar 100ft Road, Bengaluru',
+      checkout_lat: home.lat, checkout_lng: home.lng, checkout_place: 'Indiranagar 100ft Road, Bengaluru',
+    },
     transport: { mode: m ? m.mode : null, label: m ? m.label : null },
     travel: {
       total_km: 23.6, method: 'gps_trail',
