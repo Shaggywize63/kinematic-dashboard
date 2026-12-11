@@ -11,6 +11,7 @@ import Modal from '../../../components/crm/shared/Modal';
 import { useAuth } from '../../../hooks/useAuth';
 import { useClient } from '../../../context/ClientContext';
 import { fmtHrs } from '../../../lib/utils';
+import { designationOf, fieldForceTier, TIER_LABEL, type FieldForceTier } from '../../../lib/fieldForceTier';
 import { usePageTitle } from '../../../lib/pageTitle';
 import { Avatar, Badge, Button, Card, EmptyState, Eyebrow, Field, IconButton, Input, PageHeader, Segmented, Select, T, useIsCompact } from '../../../components/ui';
 
@@ -28,6 +29,11 @@ interface FieldExecutive {
   client_id?: string;
   email?: string;
   is_checked_in?: boolean; today_cc?: number; today_ecc?: number; hours_worked?: number;
+  /** The seat's designation, as `/api/v1/users` embeds it. Decides the tier
+   *  in a hierarchy-RBAC tenant, where every seat shares one preset role. */
+  org_role?: { name?: string | null; data_scope?: string | null }
+           | { name?: string | null; data_scope?: string | null }[]
+           | null;
 }
 interface FormData {
   name: string; mobile: string; password: string; app_password?: string; employee_id: string;
@@ -70,9 +76,12 @@ const roleLabel = (r: string) => (r || '').replace(/[_-]/g, ' ').replace(/\b\w/g
 
 /* ── CSV export ── */
 function exportCSV(data: FieldExecutive[], supMap: Record<string,string>) {
-  const headers = ['Name','Employee ID','Mobile','Role','Zone','City','Supervisor','Status','Joined'];
+  const headers = ['Name','Employee ID','Mobile','Role','Tier','Zone','City','Supervisor','Status','Joined'];
   const rows = data.map(fe => [
-    fe.name, fe.employee_id||'', fe.mobile||'', fe.role,
+    fe.name, fe.employee_id||'', fe.mobile||'',
+    // In a hierarchy tenant every seat is `sub_admin`, so the raw preset made
+    // this column the same word on every row. Prefer the designation.
+    designationOf(fe) || roleLabel(fe.role), TIER_LABEL[fieldForceTier(fe)],
     fe.zones?.name||'', fe.zones?.city||fe.city||'',
     fe.supervisor_id ? (supMap[fe.supervisor_id]||fe.supervisor_id) : '',
     fe.is_active?'Active':'Inactive',
@@ -193,21 +202,33 @@ export default function ManpowerDirectoryPage() {
       if (uR.status === 'rejected') {
         throw new Error(uR.reason?.message || 'Failed to load users');
       }
-      // The "Users" directory lists FIELD STAFF — field executives & supervisors
-      // — not the manager/admin tier. Field-force tenants (e.g. ByteBack) put
-      // their field reps on the generic 'sub_admin' preset, distinguished from
-      // managers only by their org_role data_scope ('own' = field rep,
-      // 'team'/'all' = manager/admin). So show the field preset roles OR any
-      // user scoped to 'own', and never the team/org-wide managers/admins.
-      // getUsers scopes rows to the caller's org + client already.
-      const FIELD_ROLES = ['executive', 'fe', 'field_executive', 'field-executive', 'supervisor'];
-      setStaff(pick(val(uR)).filter((u:any) => {
-        const role = (u.role || '').toLowerCase().trim();
-        const scope = (u.org_role?.data_scope || '').toLowerCase();
-        return FIELD_ROLES.includes(role) || scope === 'own';
-      }));
+      // The directory lists EVERY seat in the workspace — field executives,
+      // supervisors and head office alike — and leaves the narrowing to the
+      // Tier control in the toolbar. It used to keep only the field presets or
+      // a seat scoped 'own', which in a hierarchy-RBAC tenant (KOF, ByteBack)
+      // meant it showed the ten field reps and silently dropped the nine
+      // supervisors and the office seats above them: every one of those is a
+      // `sub_admin` separated only by its designation's data_scope. Nothing is
+      // filtered here any more, so a seat can never go missing from the one
+      // page that is meant to account for all of them.
+      // Safe to show unfiltered: `getUsers` already scopes rows to the caller's
+      // org + client and hides soft-deleted seats (`.is('deleted_at', null)`),
+      // so this page adds no scoping of its own and loses none either.
+      const allUsers = pick(val(uR));
+      setStaff(allUsers);
       setZones(pick(val(zR)));
-      setSups(pick(val(sR)).filter((u:any) => (u.role || '').toLowerCase().trim() === 'supervisor'));
+      // Supervisor options for the toolbar filter and for resolving the CSV's
+      // Supervisor column. `?role=supervisor` comes back EMPTY in a hierarchy
+      // tenant, where a supervisor is a `sub_admin` scoped 'team' — which left
+      // the dropdown blank and made the CSV print raw UUIDs. Take the union of
+      // both shapes.
+      const supById = new Map<string, FieldExecutive>();
+      allUsers.filter((u:any) => fieldForceTier(u) === 'supervisor')
+              .forEach((u:any) => supById.set(u.id, u));
+      pick(val(sR)).filter((u:any) => (u.role || '').toLowerCase().trim() === 'supervisor')
+                   .forEach((u:any) => supById.set(u.id, u));
+      setSups(Array.from(supById.values())
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))));
       setCMs(pick(val(cR)));
       setCities(pick(val(cityR)).filter((c:any) => c.is_active));
       setClients(pick(val(clR)));
@@ -235,19 +256,21 @@ export default function ManpowerDirectoryPage() {
     const q = search.toLowerCase();
     const ms = !q||fe.name?.toLowerCase().includes(q)||(fe.employee_id||'').toLowerCase().includes(q)||(fe.zones?.name||'').toLowerCase().includes(q)||(fe.mobile||'').includes(q);
     const mf = filter==='all'||(filter==='active'&&fe.is_active)||(filter==='inactive'&&!fe.is_active)||(filter==='checked_in'&&fe.is_checked_in);
-    const mr = fRole==='all'
-      || (fRole==='executive' && (fe.role==='executive'||fe.role==='field_executive'||fe.role==='field-executive'))
-      || (fRole==='supervisor' && fe.role==='supervisor');
+    const mr = fRole==='all' || fieldForceTier(fe) === fRole;
     const mc = !fCity||(fe.zones?.city||fe.city)===fCity;
     const ms2= !fSup||fe.supervisor_id===fSup;
     const mc2= !fCM||fe.city_manager_id===fCM;
     return ms&&mf&&mr&&mc&&ms2&&mc2;
   });
 
+  // Counted by tier, not by preset: a hierarchy tenant has no row whose role
+  // is literally 'executive', so the old counts all read 0 beside a full list.
+  const byTier = (t: FieldForceTier) => staff.filter(u => fieldForceTier(u) === t).length;
   const stats = {
     total: staff.length,
-    executives: staff.filter(u=>u.role==='executive'||u.role==='field_executive').length,
-    supervisors: staff.filter(u=>u.role==='supervisor').length,
+    executives: byTier('field'),
+    supervisors: byTier('supervisor'),
+    office: byTier('office'),
     active: staff.filter(f=>f.is_active).length
   };
 
@@ -423,7 +446,7 @@ export default function ManpowerDirectoryPage() {
       <div style={{display:'flex',flexDirection:'column',gap:20}}>
         <PageHeader
           title="Manpower directory"
-          description="Field executives and supervisors across your workspace — add, edit and activate members."
+          description="Every member of your workspace — field executives, supervisors and head office. Add, edit and activate."
           compact={narrow}
           actions={
             <>
@@ -436,11 +459,12 @@ export default function ManpowerDirectoryPage() {
         {error && <ErrorNote>{error}</ErrorNote>}
 
         {/* Stats */}
-        <TileGrid id="manpower-directory-kpis" perRow={4} h={3} style={{display:'grid',gridTemplateColumns:narrow?'repeat(2, minmax(0,1fr))':'repeat(4, minmax(0,1fr))',gap:14}}>
+        <TileGrid id="manpower-directory-kpis" perRow={5} h={3} style={{display:'grid',gridTemplateColumns:narrow?'repeat(2, minmax(0,1fr))':'repeat(5, minmax(0,1fr))',gap:14}}>
           {([
             { l:'Total manpower', v:stats.total, icon:Users, tone:'brand' },
-            { l:'Executives', v:stats.executives, icon:User, tone:'brand' },
+            { l:'Field executives', v:stats.executives, icon:User, tone:'brand' },
             { l:'Supervisors', v:stats.supervisors, icon:UserCog, tone:'brand' },
+            { l:'Head office', v:stats.office, icon:Landmark, tone:'info' },
             { l:'Currently active', v:stats.active, c:T.ok, icon:Activity, tone:'ok' },
           ] as { l:string; v:number; c?:string; icon:LucideIcon; tone:IconTone }[]).map((s)=>(
             <Card key={s.l} padding={16}>
@@ -459,7 +483,7 @@ export default function ManpowerDirectoryPage() {
             <Search size={16} strokeWidth={1.6} style={{position:'absolute',left:10,top:'50%',transform:'translateY(-50%)',color:T.mute,pointerEvents:'none'}} />
             <Input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search name, ID, mobile or zone" aria-label="Search staff" style={{paddingLeft:32}} />
           </div>
-          <Segmented value={fRole} onChange={setFRole} options={[{value:'all',label:'All'},{value:'executive',label:'Executives'},{value:'supervisor',label:'Supervisors'}]} />
+          <Segmented value={fRole} onChange={setFRole} options={[{value:'all',label:'All'},{value:'field',label:'Field'},{value:'supervisor',label:'Supervisors'},{value:'office',label:'Head office'}]} />
           <Select value={filter} onChange={e=>setFilter(e.target.value)} aria-label="Status" style={{width:140}}>
             <option value="all">All statuses</option>
             <option value="active">Active</option>
@@ -500,7 +524,7 @@ export default function ManpowerDirectoryPage() {
             <EmptyState
               icon={<Users size={20} strokeWidth={1.6} />}
               title={staff.length === 0 ? 'No members yet' : 'No staff match these filters'}
-              description={staff.length === 0 ? 'Add a field executive or supervisor, or bulk upload a CSV.' : 'Try a different search, role or status.'}
+              description={staff.length === 0 ? 'Add a field executive, supervisor or office member, or bulk upload a CSV.' : 'Try a different search, tier or status.'}
               action={staff.length === 0
                 ? <Button variant="primary" size="sm" onClick={()=>{setForm(EMPTY_FORM);setFErr('');setShowAdd(true);}} icon={<Plus size={14} strokeWidth={2} />}>Add member</Button>
                 : (hasFilters || search || filter !== 'all' || fRole !== 'all')
@@ -540,10 +564,14 @@ export default function ManpowerDirectoryPage() {
                             </div>
                           </div>
                         </td>
-                        <td style={td}><Badge tone={u.role==='supervisor'?'info':'neutral'}>{roleLabel(u.role)}</Badge></td>
+                        <td style={td}>
+                          <Badge tone={fieldForceTier(u)==='supervisor'?'info':fieldForceTier(u)==='office'?'warn':'neutral'}>
+                            {designationOf(u) || roleLabel(u.role)}
+                          </Badge>
+                        </td>
                         <td style={{...td,color:T.dim}}>{u.zones?.city||u.city||'—'}</td>
                         <td style={{...td,color:T.dim}}>{u.zones?.name||'—'}</td>
-                        <td style={{...td,color:T.dim}}>{u.role!=='supervisor' ? (u.supervisors?.name||'—') : <span style={{color:T.mute}}>n/a</span>}</td>
+                        <td style={{...td,color:T.dim}}>{u.supervisors?.name||'—'}</td>
                         <td style={td}><Badge tone={st.tone} dot={st.tone==='ok'}>{st.label}</Badge></td>
                         <td style={{...td,textAlign:'right',fontFamily:T.mono,fontSize:12.5,fontVariantNumeric:'tabular-nums'}}>{u.today_ecc??'—'}</td>
                         <td style={{...td,textAlign:'right',fontFamily:T.mono,fontSize:12.5,fontVariantNumeric:'tabular-nums',color:T.dim}}>{fmtHrs(u.hours_worked)}</td>
