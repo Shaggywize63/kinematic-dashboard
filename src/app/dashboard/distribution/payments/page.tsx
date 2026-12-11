@@ -46,9 +46,10 @@ export default function PaymentsPage() {
   const [err, setErr] = useState('');
   const [mode, setMode] = useState('');
   const [status, setStatus] = useState('');
-  // The list returns outlet_id / salesman_id only — resolve them to names.
-  const names = useDistributionNames({ salesmen: true, outlets: true });
-  const { outletName, salesmanName } = names;
+  // The list returns outlet_id / distributor_id / salesman_id only — resolve them to names. A dealer-direct
+  // payment (Solar Seeds: the dealer pays, no outlet) carries only distributor_id.
+  const names = useDistributionNames({ salesmen: true, outlets: true, distributors: true });
+  const { outletName, salesmanName, distributorName } = names;
   const reqId = useRef(0);
 
   const load = useCallback(async () => {
@@ -73,7 +74,9 @@ export default function PaymentsPage() {
   }, [mode, status]);
   useEffect(() => { load(); }, [load, selectedClientId]);
 
-  const outletLabel = useCallback((p: any) => outletName(p.outlet_id) || shortId(p.outlet_id), [outletName]);
+  const outletLabel = useCallback((p: any) => (p.outlet_id
+    ? outletName(p.outlet_id) || shortId(p.outlet_id)
+    : `${distributorName(p.distributor_id) || shortId(p.distributor_id)} (dealer)`), [outletName, distributorName]);
   const collectorLabel = useCallback((p: any) => salesmanName(p.salesman_id) || shortId(p.salesman_id), [salesmanName]);
 
   // Type-aware, client-side column sorting for the payment list (names sort by what the cell shows).
@@ -115,7 +118,7 @@ export default function PaymentsPage() {
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980 }}>
           <thead><tr>
             <Th><SortLabel label="Payment #" sortKey="payment_no" sort={sort} onToggle={toggle} /></Th>
-            <Th><SortLabel label="Outlet" sortKey="outlet" sort={sort} onToggle={toggle} /></Th>
+            <Th><SortLabel label="Outlet / dealer" sortKey="outlet" sort={sort} onToggle={toggle} /></Th>
             <Th><SortLabel label="Collected by" sortKey="collected_by" sort={sort} onToggle={toggle} /></Th>
             <Th><SortLabel label="Mode" sortKey="mode" sort={sort} onToggle={toggle} /></Th>
             <Th><SortLabel label="Reference" sortKey="reference" sort={sort} onToggle={toggle} /></Th>
@@ -129,7 +132,9 @@ export default function PaymentsPage() {
               pagedPayments.map((p) => (
                 <tr key={p.id}>
                   <Td style={{ fontWeight: 700 }}>{p.payment_no}</Td>
-                  <Td><a href={`/dashboard/distribution/ledger?outlet_id=${p.outlet_id}`} title={p.outlet_id} style={{ color: 'var(--primary)' }}>{outletLabel(p)}</a></Td>
+                  <Td>{p.outlet_id
+                    ? <a href={`/dashboard/distribution/ledger?outlet_id=${p.outlet_id}`} title={p.outlet_id} style={{ color: 'var(--primary)' }}>{outletLabel(p)}</a>
+                    : <a href={`/dashboard/distribution/distributors/${p.distributor_id}`} title={p.distributor_id} style={{ color: 'var(--primary)' }}>{outletLabel(p)}</a>}</Td>
                   <Td><span title={p.salesman_id}>{collectorLabel(p)}</span></Td>
                   <Td><Pill color={p.mode === 'cheque' ? 'amber' : p.mode === 'upi' ? 'blue' : 'gray'}>{p.mode}</Pill></Td>
                   <Td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }}>{p.reference || (p.cheque_image_url ? 'cheque img' : '—')}</Td>
