@@ -343,31 +343,80 @@ export function timelinePlaces(items: TimelineItem[]): LatLng[] {
 // ── CSV ──────────────────────────────────────────────────────────────────────
 
 export const TIMELINE_CSV_COLUMNS = [
-  '#', 'Date', 'Employee', 'Employee ID', 'Event', 'Start', 'End', 'Minutes', 'Distance (km)', 'Customer', 'Details', 'Place', 'Latitude', 'Longitude',
+  '#', 'Date', 'Employee', 'Employee ID', 'Event', 'Start', 'End', 'Duration', 'Minutes', 'Distance (km)',
+  'Customer', 'Details',
+  'Place', 'Latitude', 'Longitude', 'Map link',
+  'To place', 'To latitude', 'To longitude', 'To map link',
+  'Day check-in', 'Day check-out', 'Day hours', 'Mode of transport',
+  'Day distance (km)', 'Day visits', 'Day visit minutes', 'Day halts', 'Day halt minutes',
 ] as const;
 
 const coord = (n: number) => Number(n.toFixed(6));
 
+/** A link anyone can open to see exactly where a row happened. */
+const mapLink = (p: LatLng | null): string => (p ? `https://www.google.com/maps?q=${coord(p.lat)},${coord(p.lng)}` : '');
+
+/** "1h 05m" / "45m" from a minute count; "" when the row is a point in time. */
+function fmtMinutes(mins: number | null | undefined): string {
+  if (mins == null || !Number.isFinite(Number(mins))) return '';
+  const m = Math.max(0, Math.round(Number(mins)));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
+}
+
+/** One remark flattened to "Question: answer; Question: answer". */
+function remarkText(r: DailyReportRemark): string {
+  const body = (r.answers || [])
+    .map((a: DailyReportRemarkAnswer) => `${(a.label || '').trim()}: ${(a.value || '').trim()}`.replace(/^: /, ''))
+    .filter((s) => s && s !== ':')
+    .join('; ');
+  const head = [r.form_title, r.ref_no].filter(Boolean).join(' ');
+  return [head, body].filter(Boolean).join(' — ');
+}
+
 /**
- * One CSV row per timeline row. `placeOf` turns a point into whatever name is known for it (or ""), so the export
- * carries the same place names as the screen. Latitude / Longitude are always there, even without a name; for a
- * travel leg they are where it started.
+ * One CSV row per timeline row, then one row per remark the rep filed.
+ *
+ * `placeOf` turns a point into whatever name is known for it (or ""), so the export carries the same place names
+ * as the screen. Every row carries BOTH ends of its location: `Latitude`/`Longitude` is where it happened (for a
+ * travel leg, where it started) and `To latitude`/`To longitude` where that leg ended — the destination used to be
+ * dropped, so an exported leg said how far someone went without saying where to. `Map link` columns make either
+ * end openable by someone who does not work in coordinates.
+ *
+ * The `Day …` columns repeat the shift's totals on every row. They are the same figures as the report header on
+ * screen (check-in, check-out, hours, transport, distance, visits and halts with their minutes), so the export
+ * stands on its own: a row can be read, filtered or pivoted without going back to the dashboard to find out whose
+ * day it belonged to or how long that day was.
  */
 export function timelineCsvRows(
   report: DailyReport, items: TimelineItem[], placeOf: (p: LatLng) => string,
 ): Array<Record<string, unknown>> {
-  return items.map((it) => {
+  // The shift context every row carries, built once.
+  const day = {
+    Date: report.date,
+    Employee: csvSafe(report.user.name),
+    'Employee ID': csvSafe(report.user.employee_id || ''),
+    'Day check-in': csvStamp(report.shift.checkin_at),
+    'Day check-out': report.shift.in_progress && !report.shift.checkout_at ? 'in progress' : csvStamp(report.shift.checkout_at),
+    'Day hours': report.shift.total_hours == null ? '' : Number(report.shift.total_hours.toFixed(2)),
+    'Mode of transport': report.transport.mode || report.transport.label ? modeText(report.transport.mode, report.transport.label) : '',
+    'Day distance (km)': Number((report.summary?.total_km ?? report.travel.total_km ?? 0).toFixed(2)),
+    'Day visits': report.summary?.visits ?? report.visits.length,
+    'Day visit minutes': report.summary?.visit_minutes ?? '',
+    'Day halts': report.summary?.halts ?? report.halts.length,
+    'Day halt minutes': report.summary?.halt_minutes ?? '',
+  };
+
+  const timeline = items.map((it) => {
     const from = it.at ? placeOf(it.at) : '';
     const to = it.to ? placeOf(it.to) : '';
     const place = it.kind === 'travel' ? (from || to ? `${from || '?'} → ${to || '?'}` : '') : from;
     return {
       '#': it.seq,
-      Date: report.date,
-      Employee: csvSafe(report.user.name),
-      'Employee ID': csvSafe(report.user.employee_id || ''),
+      ...day,
       Event: it.title,
       Start: csvStamp(it.start),
       End: it.openEnd ? 'now' : csvStamp(it.end),
+      Duration: fmtMinutes(it.minutes),
       Minutes: it.minutes ?? '',
       'Distance (km)': it.km == null ? '' : Number(it.km.toFixed(2)),
       Customer: csvSafe(it.customerName || ''),
@@ -375,8 +424,33 @@ export function timelineCsvRows(
       Place: csvSafe(place),
       Latitude: it.at ? coord(it.at.lat) : '',
       Longitude: it.at ? coord(it.at.lng) : '',
+      'Map link': mapLink(it.at),
+      // Travel legs only — the other kinds happen at one point.
+      'To place': csvSafe(it.kind === 'travel' ? to : ''),
+      'To latitude': it.to ? coord(it.to.lat) : '',
+      'To longitude': it.to ? coord(it.to.lng) : '',
+      'To map link': mapLink(it.to),
     };
   });
+
+  // The rep's own written account of the day. It is on screen beside the timeline, so it belongs in the export
+  // too; as its own rows rather than a column repeated on every line, since it can run long.
+  const remarks = (report.remarks || []).map((r, i) => ({
+    '#': timeline.length + i + 1,
+    ...day,
+    Event: 'Remark',
+    Start: csvStamp(r.submitted_at),
+    End: '',
+    Duration: '',
+    Minutes: '',
+    'Distance (km)': '',
+    Customer: '',
+    Details: csvSafe(remarkText(r)),
+    Place: '', Latitude: '', Longitude: '', 'Map link': '',
+    'To place': '', 'To latitude': '', 'To longitude': '', 'To map link': '',
+  }));
+
+  return [...timeline, ...remarks];
 }
 
 export const TEAM_CSV_COLUMNS = [

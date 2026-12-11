@@ -74,6 +74,20 @@ export function demoDailyReport(date: string, userId: string, people: DemoPerson
     halts: [{ index: 0, start_at: t('12:30'), end_at: t('12:52'), minutes: 22, lat: halt.lat, lng: halt.lng, points: 6 }],
     route: { points: route, thinned: false },
     summary: { visits: 2, visit_minutes: 64, halts: 1, halt_minutes: 22, total_km: 23.6 },
+    // The rep's own account of the day. Required by DailyReport, and the demo day is the
+    // only place the remark rows of the report (and of its CSV) can be seen without a server.
+    remarks: [{
+      submission_id: `demo-remark-${date}`,
+      form_id: 'demo-remark-form',
+      form_title: 'Daily travel remark',
+      ref_no: 'DTR-1042',
+      submitted_at: t('18:12'),
+      answers: [
+        { label: 'Where did you travel today?', value: 'Koramangala and Indiranagar dealers' },
+        { label: 'Why the halt near Madiwala?', value: 'Waiting for the dealer to return from the bank' },
+        { label: 'Anything to flag?', value: 'Bike service due, may slow tomorrow morning' },
+      ],
+    }],
   };
 }
 
