@@ -69,6 +69,52 @@ interface Warehouse {
 interface Zone { id: string; name: string; city?: string; }
 interface TrailPoint { lat: number; lng: number; battery_percentage?: number; captured_at: string; activity_type?: string; }
 
+/**
+ * `meta` from /location-trail: what the backend removed before drawing, and why. An empty trail used
+ * to be indistinguishable from "the rep never moved" — the map just drew nothing — which is how a rep
+ * whose iPhone was stuck on "approximate location" (every fix a 4-8 km radius, all correctly discarded)
+ * went unnoticed for days. Optional: an older backend simply omits it.
+ */
+interface TrailMeta {
+  total: number;
+  kept: number;
+  dropped: { mock: number; suspect: number; coarse: number; duplicate: number; no_fix: number };
+  coarse_accuracy_m: { min: number; max: number } | null;
+  empty_reason: 'no_pings' | 'coarse_location' | 'mock_location' | 'no_fix' | null;
+  accuracy_limit_m: number;
+}
+
+/** The message to show when the trail is empty — the cause, and what to do about it. */
+function trailIssue(meta: TrailMeta | null): { title: string; detail: string } | null {
+  if (!meta || !meta.empty_reason) return null;
+  switch (meta.empty_reason) {
+    case 'coarse_location': {
+      const max = meta.coarse_accuracy_m?.max;
+      const span = max ? (max >= 1000 ? `±${(max / 1000).toFixed(max >= 10000 ? 0 : 1)} km` : `±${max} m`) : null;
+      return {
+        title: 'No trail — phone is sending approximate location',
+        detail: `${meta.dropped.coarse} ping${meta.dropped.coarse === 1 ? '' : 's'} today${span ? ` were only ${span} accurate` : ' were too coarse'}, so they can't be plotted without inventing a route. Ask the rep to turn on Precise Location: iOS Settings → Privacy & Security → Location Services → Kinematic → Precise Location.`,
+      };
+    }
+    case 'mock_location':
+      return {
+        title: 'No trail — mock or impossible GPS',
+        detail: `${meta.dropped.mock + meta.dropped.suspect} ping${meta.dropped.mock + meta.dropped.suspect === 1 ? '' : 's'} were reported as simulated GPS or impossible jumps and were not drawn.`,
+      };
+    case 'no_fix':
+      return {
+        title: 'No trail — no GPS fix',
+        detail: 'The phone sent pings without a usable position. Check that location is enabled and the rep is not indoors with GPS off.',
+      };
+    case 'no_pings':
+    default:
+      return {
+        title: 'No trail recorded',
+        detail: 'No location pings arrived for this day — the rep may not have checked in, or the app was not running.',
+      };
+  }
+}
+
 /* Who lands on which layer.
  *
  * The map has two people layers: field reps, and the manager tier above them.
@@ -1032,6 +1078,8 @@ export default function LiveTrackingPage() {
   const [selectedId,   setSelectedId]   = useState<string|null>(null);
   const [selectedType, setSelectedType] = useState<string|null>(null);
   const [selectedTrail, setSelectedTrail] = useState<TrailPoint[]>([]);
+  // Why the trail is empty, when it is — rendered as a banner instead of a silently blank map.
+  const [trailMeta, setTrailMeta] = useState<TrailMeta | null>(null);
   // Trail time-window: which day's captured pings to draw for the selected FE.
   const [trailDate,    setTrailDate]    = useState<string>(() => istDay(0));
 
@@ -1214,6 +1262,7 @@ export default function LiveTrackingPage() {
   useEffect(() => {
     if (selectedType !== 'fe' || !selectedId) {
       setSelectedTrail([]);
+      setTrailMeta(null);
       return;
     }
     const date = trailDate;
@@ -1222,11 +1271,15 @@ export default function LiveTrackingPage() {
     // that, serves a copy up to 5 minutes old from localStorage (refreshing it only for the NEXT call),
     // so the drawn trail lagged the real one — and a long trail was re-serialised into localStorage
     // on every refresh. live-locations bypasses the same cache for the same reason.
-    api.get<{ success: boolean; data: TrailPoint[] }>(`/api/v1/users/${selectedId}/location-trail?date=${date}`, { noCache: true } as RequestInit & { noCache?: boolean })
+    api.get<{ success: boolean; data: TrailPoint[]; meta?: TrailMeta }>(`/api/v1/users/${selectedId}/location-trail?date=${date}`, { noCache: true } as RequestInit & { noCache?: boolean })
       // Keep the same array when the 60-second refetch returns the same trail, so the map doesn't
       // rebuild its overlays (and re-request road snapping) for nothing.
-      .then((r) => { if (!cancelled) setSelectedTrail((prev) => { const next = r.data ?? []; return sameTrail(prev, next) ? prev : next; }); })
-      .catch(() => { if (!cancelled) setSelectedTrail([]); });
+      .then((r) => {
+        if (cancelled) return;
+        setSelectedTrail((prev) => { const next = r.data ?? []; return sameTrail(prev, next) ? prev : next; });
+        setTrailMeta(r.meta ?? null);
+      })
+      .catch(() => { if (!cancelled) { setSelectedTrail([]); setTrailMeta(null); } });
     return () => { cancelled = true; };
   }, [selectedId, selectedType, lastSync, trailDate]);
 
@@ -1681,6 +1734,27 @@ export default function LiveTrackingPage() {
                       </span>
                     </button>
                   )}
+
+                  {/* An empty trail used to render as a blank map with no explanation, so "no trail"
+                      and "the phone is sending useless coordinates" looked identical. Say which. */}
+                  {selectedType === 'fe' && selectedId && selectedTrail.length === 0 && (() => {
+                    const issue = trailIssue(trailMeta);
+                    if (!issue) return null;
+                    return (
+                      <div role="status" style={{ ...overlay, padding:'8px 11px', maxWidth:360, display:'flex', gap:8,
+                        alignItems:'flex-start', borderColor:tint('#F5A623', 45), background:tint('#F5A623', 10) }}>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#B26A00" strokeWidth="2"
+                          strokeLinecap="round" style={{ flexShrink:0, marginTop:1 }} aria-hidden="true">
+                          <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/>
+                          <path d="M12 9v4"/><path d="M12 17h.01"/>
+                        </svg>
+                        <div style={{ textAlign:'left' }}>
+                          <div style={{ fontSize:11.5, fontWeight:700, color:'#8A5200', marginBottom:2 }}>{issue.title}</div>
+                          <div style={{ fontSize:10.5, lineHeight:1.45, color:C.gray, fontWeight:500 }}>{issue.detail}</div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div style={{ display:'flex', gap:8, flexWrap:'wrap', justifyContent:'flex-end', pointerEvents:'auto' }}>
