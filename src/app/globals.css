@@ -930,19 +930,23 @@ table.cards-view td[data-label=""] { display: none; }
   color: var(--text-dim);
   margin-top: 2px;
 }
-/* Forced cards-view mode (any screen) — uncap + wrap. */
+/* Forced cards-view mode (any screen) — uncap width, wrap, but cap height:
+   a long pasted update (an entire quoted email, say) wraps to many lines
+   with no limit otherwise, ballooning the card instead of just that field. */
 table.cards-view .latest-update-cell { max-width: none; text-align: right; }
 table.cards-view .latest-update-cell .latest-update-body {
-  overflow: visible; text-overflow: clip; white-space: normal; word-break: break-word;
+  overflow-y: auto; overflow-x: hidden; text-overflow: clip; white-space: normal; word-break: break-word;
+  max-height: 4.5em; text-align: left;
 }
-/* Auto cards mode on mobile (≤768px) — same uncap + wrap behaviour. The
-   media query mirrors the one that turns `.responsive-cards` into card
+/* Auto cards mode on mobile (≤768px) — same uncap + wrap + height-cap behaviour.
+   The media query mirrors the one that turns `.responsive-cards` into card
    layout above (line 225), so this only kicks in when the table is
    actually rendering as cards. */
 @media (max-width: 768px) {
   table.responsive-cards .latest-update-cell { max-width: none; text-align: right; }
   table.responsive-cards .latest-update-cell .latest-update-body {
-    overflow: visible; text-overflow: clip; white-space: normal; word-break: break-word;
+    overflow-y: auto; overflow-x: hidden; text-overflow: clip; white-space: normal; word-break: break-word;
+    max-height: 4.5em; text-align: left;
   }
 }
 
@@ -1000,7 +1004,10 @@ table.responsive-cards tbody tr.km-row td { transition: background-color .12s ea
    one line (no horizontal scroll). */
 table.lead-table:not(.cards-view) .latest-update-cell { max-width: none; }
 table.lead-table:not(.cards-view) .latest-update-cell .latest-update-body {
-  overflow: visible; text-overflow: clip; white-space: normal; word-break: break-word;
+  /* Height-capped + scrollable: a long pasted update (e.g. a whole quoted
+     email) used to wrap with no limit, ballooning the row's height. */
+  overflow-y: auto; overflow-x: hidden; text-overflow: clip; white-space: normal; word-break: break-word;
+  max-height: 4.5em;
 }
 
 .lead-row .row-actions {

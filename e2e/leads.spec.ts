@@ -96,4 +96,20 @@ test.describe('Leads list (demo mode)', () => {
     // into the next column again.
     expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(cellBox!.x + cellBox!.width + 2);
   });
+
+  // Regression: a long "latest update" note (e.g. a whole pasted email) used to wrap with
+  // no height limit, ballooning the row/card instead of just scrolling within the cell.
+  test('a long Latest update note scrolls inside its own cell instead of expanding the row', async ({ page }) => {
+    const cell = page.locator('tr.lead-row').filter({ hasText: 'Anjali Iyer' }).locator('.latest-update-body');
+    await expect(cell).toBeVisible();
+
+    const { scrollHeight, clientHeight, overflowY } = await cell.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      overflowY: getComputedStyle(el).overflowY,
+    }));
+    expect(overflowY).toBe('auto');
+    // The seeded note is long enough that its full content is taller than the capped box.
+    expect(scrollHeight).toBeGreaterThan(clientHeight);
+  });
 });
