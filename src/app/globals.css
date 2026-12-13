@@ -930,13 +930,28 @@ table.cards-view td[data-label=""] { display: none; }
   color: var(--text-dim);
   margin-top: 2px;
 }
+/* Shared scrollbar treatment for every scrollable variant below: thin and
+   inset with padding-right, so the thumb never sits on top of the text (a
+   plain scrollbar at this cell's narrow width used to overlap the first line). */
+.latest-update-cell .latest-update-body {
+  scrollbar-width: thin;
+}
+.latest-update-cell .latest-update-body::-webkit-scrollbar {
+  width: 4px;
+}
+.latest-update-cell .latest-update-body::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 2px;
+}
 /* Forced cards-view mode (any screen) — uncap width, wrap, but cap height:
    a long pasted update (an entire quoted email, say) wraps to many lines
-   with no limit otherwise, ballooning the card instead of just that field. */
+   with no limit otherwise, ballooning the card instead of just that field.
+   7 lines (not 3) so there's enough on screen to actually read before
+   scrolling, with padding-right clearing the scrollbar thumb. */
 table.cards-view .latest-update-cell { max-width: none; text-align: right; }
 table.cards-view .latest-update-cell .latest-update-body {
   overflow-y: auto; overflow-x: hidden; text-overflow: clip; white-space: normal; word-break: break-word;
-  max-height: 4.5em; text-align: left;
+  max-height: 10.5em; padding-right: 8px; box-sizing: border-box; text-align: left;
 }
 /* Auto cards mode on mobile (≤768px) — same uncap + wrap + height-cap behaviour.
    The media query mirrors the one that turns `.responsive-cards` into card
@@ -946,7 +961,7 @@ table.cards-view .latest-update-cell .latest-update-body {
   table.responsive-cards .latest-update-cell { max-width: none; text-align: right; }
   table.responsive-cards .latest-update-cell .latest-update-body {
     overflow-y: auto; overflow-x: hidden; text-overflow: clip; white-space: normal; word-break: break-word;
-    max-height: 4.5em; text-align: left;
+    max-height: 10.5em; padding-right: 8px; box-sizing: border-box; text-align: left;
   }
 }
 
@@ -1005,9 +1020,11 @@ table.responsive-cards tbody tr.km-row td { transition: background-color .12s ea
 table.lead-table:not(.cards-view) .latest-update-cell { max-width: none; }
 table.lead-table:not(.cards-view) .latest-update-cell .latest-update-body {
   /* Height-capped + scrollable: a long pasted update (e.g. a whole quoted
-     email) used to wrap with no limit, ballooning the row's height. */
+     email) used to wrap with no limit, ballooning the row's height. 7 lines
+     (not 3) so there's enough on screen to actually read before scrolling,
+     with padding-right clearing the scrollbar thumb. */
   overflow-y: auto; overflow-x: hidden; text-overflow: clip; white-space: normal; word-break: break-word;
-  max-height: 4.5em;
+  max-height: 10.5em; padding-right: 8px; box-sizing: border-box;
 }
 
 .lead-row .row-actions {

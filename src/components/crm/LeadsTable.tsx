@@ -368,7 +368,7 @@ const LeadRow = memo(function LeadRow({
 
       {/* Structured names (Account · Plant · Department — Requirement) need room to be read, so the cell is
           wider and drops the avatar (its initials would be cut from the computed name, e.g. "Nx"). */}
-      <td style={{ ...tdStyle, minWidth: structured ? 360 : 230, maxWidth: structured ? 460 : undefined }} data-label="Name">
+      <td style={{ ...tdStyle, minWidth: structured ? 360 : 230, maxWidth: structured ? 460 : undefined, overflow: 'hidden' }} data-label="Name">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
           {!structured && <LeadAvatar lead={l} />}
           <div style={{ minWidth: 0, flex: 1 }}>
@@ -376,11 +376,20 @@ const LeadRow = memo(function LeadRow({
               <Link
                 href={`/dashboard/crm/leads/${l.id}`}
                 className="km-entity-link"
-                title={structured ? fullName : 'Open lead detail'}
+                data-testid="lead-name-link"
+                title={fullName}
                 // Structured names are longer by design — wrap to two lines rather than cut the requirement off.
+                // The plain name sits next to siblings that don't shrink (the star, the industry badge), so it
+                // must truncate on one line instead: with minWidth:0 and no white-space, a squeezed flex item
+                // here used to get crushed toward zero width and wrap one character per line (e.g. a B2B lead's
+                // name next to a long industry badge on a narrower screen).
                 style={structured
                   ? { minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }
-                  : { minWidth: 0, overflowWrap: 'anywhere', lineHeight: 1.3 }}
+                  // A floor (not 0) so a squeezed row still shows a few truncated characters
+                  // instead of collapsing to nothing; the parent <td> now clips (overflow:
+                  // hidden) so hitting the floor crops this row rather than spilling into
+                  // the next column.
+                  : { minWidth: 40, flexShrink: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.3 }}
               >{fullName}</Link>
               {/* Mark-important star. Filled/gold when custom_fields.__important is
                   set; click toggles it. Sits right after the name (an
