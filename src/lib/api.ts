@@ -23,6 +23,17 @@ export function resolveApiUrl(): string {
 
 const API_URL = resolveApiUrl();
 
+/** The legacy fixed demo token, or a signed demo session from /auth/demo-session (issuer
+ *  'kinematic-demo'). Only decides which mocks to serve; the backend verifies the signature. */
+function isDemoToken(token: string | null | undefined): boolean {
+  if (!token) return false;
+  if (token === 'demo-token-jwt-placeholder') return true;
+  try {
+    const p = token.split('.')[1];
+    return JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))).iss === 'kinematic-demo';
+  } catch { return false; }
+}
+
 // Super-admin "Login as client": when set, every request is scoped to this
 // client's org + client_id (the backend honours X-Org-Id for super_admin).
 // Persisted in localStorage so it survives reloads; cleared on "Exit".
@@ -861,8 +872,7 @@ class ApiClient {
    * different bearer, so neither a real login nor an impersonation trips this.
    */
   private isDemoSession(): boolean {
-    return this.getUserEmail() === demo.DEMO_USER_EMAIL
-      && this.getToken() === 'demo-token-jwt-placeholder';
+    return this.getUserEmail() === demo.DEMO_USER_EMAIL && isDemoToken(this.getToken());
   }
 
   /** True when the signed-in user is flagged read-only (users.is_read_only).

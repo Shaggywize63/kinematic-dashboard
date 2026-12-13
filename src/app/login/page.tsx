@@ -91,17 +91,17 @@ export default function LoginPage() {
         id: 'demo-user-999', email: demo.DEMO_USER_EMAIL, name: 'Demo Admin',
         role: 'super_admin', org_id: 'demo-org-999', permissions: [],
       }) as Parameters<typeof saveSession>[0]['user'];
-      saveSession({
-        user,
-        // Must match the backend's accepted demo token EXACTLY
-        // (auth.ts DEMO token bypass = 'demo-token-jwt-placeholder'). Pages with
-        // no client-side mock (e.g. the whole Distribution/SCM section) fall
-        // through to the real network; with the wrong token the backend 401s and
-        // the page errors even when DEMO_MODE=on. With the canonical token the
-        // backend serves its demo fixtures instead.
-        access_token: 'demo-token-jwt-placeholder',
-        expires_at: Math.floor(Date.now() / 1000) + 86400,
-      });
+      // Pages with no client-side mock (e.g. the whole Distribution/SCM section)
+      // fall through to the real network, so the backend must accept the token.
+      // Ask it for a signed, expiring demo session; if it can't be reached in a
+      // few seconds, keep the legacy fixed token (accepted while DEMO_MODE=on).
+      let session = { access_token: 'demo-token-jwt-placeholder', expires_at: Math.floor(Date.now() / 1000) + 86400 };
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/v1/auth/demo-session`, { method: 'POST', signal: AbortSignal.timeout(4000) });
+        const body = res.ok ? await res.json() : null;
+        if (body?.data?.access_token && body.data.expires_at) session = { access_token: body.data.access_token, expires_at: body.data.expires_at };
+      } catch { /* keep the legacy token */ }
+      saveSession({ user, ...session });
       setLoading(false);
       router.push(landingRouteFor(user));
       return;
