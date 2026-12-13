@@ -16,6 +16,11 @@ export async function GET(
   const cors = corsHeaders(req.headers.get('Origin'), 'GET, OPTIONS');
   try {
     const { path: pathSegments } = await params;
+    // Keep the proxy inside /api/v1/analytics: refuse dot segments that would
+    // let the forwarded URL resolve to some other backend route.
+    if (pathSegments.some((seg) => seg === '.' || seg === '..' || seg.includes('/') || seg.includes('\\'))) {
+      return NextResponse.json({ success: false, error: 'Invalid path' }, { status: 400, headers: cors });
+    }
     const analyticsPath = pathSegments.join('/');
     const search  = req.nextUrl.search;
     const auth    = req.headers.get('Authorization') ?? '';
