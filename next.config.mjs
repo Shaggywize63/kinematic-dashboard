@@ -87,6 +87,10 @@ const nextConfig = {
   // Source maps off in the production browser bundle so attackers
   // can't trivially reverse-engineer the auth + rendering logic.
   productionBrowserSourceMaps: false,
+  // The app never uses next/image, so turn the built-in image optimizer
+  // (/_next/image) off. It is unauthenticated, and recent Next.js advisories
+  // (SVG/AVIF RCE, DoS, disk-cache growth) all live in it. No page changes.
+  images: { unoptimized: true },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
