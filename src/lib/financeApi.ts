@@ -151,6 +151,17 @@ export interface GrowthRole {
 export interface GrowthTimelineRow { month: string; label: string; mrr: number; customers: number; billings: number; payroll: number; one_time: number; existing: number; founder: number; opex: number; net: number; cum_net: number; hires: string[]; payroll_pct: number }
 export interface PnlMonth { month: string; label: string; revenue: number; expenses: number; payroll: number; founder: number; net: number; cum_net: number }
 export interface GrowthPnl { revenue: number; expenses: number; founder: number; other: number; payroll: number; net: number; months: PnlMonth[] }
+
+// ── Profit & Loss (actuals) ──────────────────────────────────────────────────
+export type PnlGrain = 'month' | 'quarter' | 'year';
+export interface PnlRow { key: string; label: string; revenue: number; expenses: number; net: number; margin: number }
+export interface PnlData {
+  grain: PnlGrain;
+  period: { from: string; to: string; label: string };
+  rows: PnlRow[];
+  by_category: Array<{ category: string; amount: number }>;
+  totals: { revenue: number; expenses: number; net: number; margin: number };
+}
 export interface GrowthPlan {
   roles: GrowthRole[]; timeline: GrowthTimelineRow[]; pnl: GrowthPnl;
   budget: { year1_total: number; payroll: number; one_time: number; peak_monthly: number; founder_year1: number; end_net: number };
@@ -314,6 +325,7 @@ export const financeApi = {
   },
   reports: {
     projection: (p?: Params) => get<ProjectionData>(`/reports/projection${qs(p)}`),
+    pnl: (p?: { grain?: PnlGrain; period?: 'this_fy' | 'last_fy' }) => get<PnlData>(`/reports/pnl${qs(p)}`),
     dashboard: (p?: { period?: 'this_fy' | 'last_fy'; month?: string }) => get<DashboardData>(`/reports/dashboard${qs(p)}`),
     run: (name: ReportName, p?: Params) => api.get<Wrapped<ReportData>>(`${BASE}/reports/${name}${qs(p)}`, noCache),
     /** Same filters as run(); returns the CSV file. */
