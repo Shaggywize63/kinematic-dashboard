@@ -6,7 +6,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineCh
 import { T } from '../ui';
 import { inr } from '../../lib/financeFormat';
 import { inrAxis } from './SalesReceiptsChart';
-import type { GrowthPlan, ProjectionData } from '../../lib/financeApi';
+import type { GrowthPlan, ProjectionData, PnlRow } from '../../lib/financeApi';
 
 const C = { actual: T.info, contracted: 'var(--mute)', conservative: T.red, base: T.warn, upside: T.ok, payroll: T.red, mrr: T.info };
 const AXIS = { fill: 'var(--mute)', fontSize: 11 };
@@ -169,6 +169,27 @@ export function ProfitChart({ plan, compact }: { plan: GrowthPlan; compact?: boo
           {rows.map((r, i) => <Cell key={i} fill={r.net >= 0 ? T.ok : T.red} fillOpacity={0.85} />)}
         </Bar>
         <Line dataKey="cum_net" name="Running profit / (loss)" stroke={C.mrr} strokeWidth={2.5} dot={false} isAnimationActive={false} />
+      </ComposedChart>
+    </Frame>
+  );
+}
+
+/** Actual P&L by period: revenue and expense bars with the net profit/(loss) line. */
+export function PnlActualsChart({ rows, compact }: { rows: PnlRow[]; compact?: boolean }) {
+  const net = rows.reduce((x, r) => x + r.net, 0);
+  const alt = `Revenue and expenses per period with the net profit or loss line. Net across the range: ${inr(net)}.`;
+  return (
+    <Frame height={compact ? 280 : 330} alt={alt}>
+      <ComposedChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="22%">
+        <CartesianGrid stroke="var(--border)" vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--border)' }} tick={AXIS} interval={compact ? 1 : 0} angle={rows.length > 6 ? -20 : 0} textAnchor={rows.length > 6 ? 'end' : 'middle'} height={rows.length > 6 ? 48 : 30} />
+        <YAxis tickFormatter={inrAxis} tickLine={false} axisLine={false} width={58} tick={AXIS} />
+        <Tooltip content={<Tip />} cursor={{ fill: 'var(--s3)', opacity: 0.6 }} />
+        <Legend wrapperStyle={{ fontSize: 12.5 }} />
+        <ReferenceLine y={0} stroke="var(--border)" />
+        <Bar dataKey="revenue" name="Revenue" fill={T.ok} radius={[4, 4, 0, 0]} maxBarSize={26} isAnimationActive={false} />
+        <Bar dataKey="expenses" name="Expenses" fill={T.red} fillOpacity={0.8} radius={[4, 4, 0, 0]} maxBarSize={26} isAnimationActive={false} />
+        <Line dataKey="net" name="Net profit / (loss)" stroke={C.mrr} strokeWidth={2.5} dot={{ r: 2.5 }} isAnimationActive={false} />
       </ComposedChart>
     </Frame>
   );
