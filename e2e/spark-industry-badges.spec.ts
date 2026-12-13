@@ -76,4 +76,24 @@ test.describe('Industry badges', () => {
     await expect(page.locator('tr.lead-row').filter({ hasText: 'Cure Labs' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('industry-badge')).toHaveCount(0);
   });
+
+  // Regression: the Lead cell's name link sits next to siblings that never shrink (the
+  // star button, the industry badge) inside a flex row with minWidth:0. On a narrower
+  // screen — where the fixed-layout Name column itself has less room, and a B2B/Spark
+  // lead adds the Parent-company column too, squeezing it further — the name used to
+  // get crushed toward zero width and wrap one character per line instead of truncating.
+  test('a long name next to a long industry badge stays on one line (narrower viewport)', async ({ page }) => {
+    await scopeToSpark(page);
+    await setup(page);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.goto('/dashboard/crm/leads');
+    const row = page.locator('tr.lead-row').filter({ hasText: 'Cure Labs' });
+    const nameLink = row.getByTestId('lead-name-link');
+    await expect(nameLink).toBeVisible({ timeout: 30_000 });
+    const box = await nameLink.boundingBox();
+    expect(box).not.toBeNull();
+    // A single line of 12-14px text is well under 30px tall; the character-wrap bug
+    // produced a tower many lines high (one letter per line).
+    expect(box!.height).toBeLessThan(30);
+  });
 });
