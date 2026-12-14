@@ -17,13 +17,26 @@ import { FFM_WIDGET_CATALOG } from './ffmAnalyticsConfig';
 // ── Types (mirror services/onboarding on the server) ─────────────────────────
 
 export type StepId =
-  | 'welcome' | 'team' | 'business' | 'leads' | 'activities' | 'forms' | 'field' | 'supply' | 'expenses' | 'insights' | 'build' | 'done';
+  | 'welcome' | 'team' | 'business' | 'leads' | 'activities' | 'forms' | 'field' | 'supply' | 'expenses'
+  // HRMS. All nine are in the type so a step id from the server always parses; only the five with a
+  // screen are ever SENT (see HR_STEPS_BUILT on the server), and STEP_VIEW maps exactly those.
+  | 'hr_org' | 'hr_time' | 'hr_payroll' | 'hr_lifecycle' | 'hr_privacy'
+  | 'hr_field' | 'hr_talent' | 'hr_workplace' | 'hr_control'
+  | 'insights' | 'build' | 'done';
 
 export interface OnboardingModules {
   field_force: boolean; lead_management: boolean; supply_chain: boolean; expenses: boolean; forms: boolean; activities: boolean; users: boolean;
   /** The `analytics` module (the Field Force analytics page). Absent from an API that predates it. */
   analytics?: boolean;
+  /** One flag per grouped HRMS step. Absent from an API that predates HR onboarding. */
+  hr_org?: boolean; hr_time?: boolean; hr_payroll?: boolean; hr_lifecycle?: boolean; hr_privacy?: boolean;
+  hr_field?: boolean; hr_talent?: boolean; hr_workplace?: boolean; hr_control?: boolean;
+  /** The HRMS areas this client holds, `hrms_` stripped — for gating a question inside a grouped step. */
+  hr_areas?: string[];
 }
+
+/** Whether the client holds one particular HRMS area. Treats an older API (no list) as holding none. */
+export const hasHrArea = (m: OnboardingModules, area: string): boolean => (m.hr_areas ?? []).includes(area);
 
 /**
  * Whether field-force dashboard tiles can be offered and pinned. They are saved through
@@ -42,6 +55,16 @@ export interface DraftField { label: string; field_key: string; field_type: stri
 export interface DraftStage { name: string; stage_type: 'open' | 'won' | 'lost'; probability: number }
 export interface DraftQuestion { label: string; qtype: string; options?: string[]; is_required: boolean; enabled?: boolean }
 export interface DraftForm { activity: string; title: string; description: string; questions: DraftQuestion[]; enabled?: boolean }
+
+/** What KINI drafts for the HR steps. Mirrors `HrDraft` in the server's services/onboarding/onboardingHrms.ts. */
+export interface HrDraft {
+  departments: Array<{ name: string }>;
+  designations: Array<{ name: string; grade: string | null }>;
+  leave_types: Array<{ code: string; name: string; paid: boolean; annual: number; accrual: string; carry_forward: boolean; audience: string }>;
+  shifts: Array<{ name: string; start: string; end: string; break_minutes: number }>;
+  salary_components: Array<{ name: string; kind: 'earning' | 'deduction'; of_ctc_pct: number }>;
+  source: 'ai' | 'template';
+}
 
 export interface Answers {
   team?: { imported?: number; failed?: number; skipped?: number };
@@ -64,6 +87,51 @@ export interface Answers {
     escalate_over?: number | null; submit_within_days?: number; enforcement?: 'flag' | 'block';
   };
   insights?: { crm?: string[]; ffm?: string[] };
+
+  // ── HRMS ───────────────────────────────────────────────────────────────────
+  // Every field below is written by a job in `planJobs` or by the `hr_defaults` policy. Nothing is
+  // collected that has nowhere to go — the four grouped steps are withheld on the server for exactly
+  // that reason, and their shapes are not here yet either.
+  hr_org?: {
+    entity_name?: string; pan?: string; gstin?: string;
+    sites?: Array<{ name: string; state: string; city: string; metro?: boolean }>;
+    departments?: Array<{ name: string; enabled?: boolean }>;
+    designations?: Array<{ name: string; grade?: string | null; enabled?: boolean }>;
+    code_prefix?: string;
+    /** Where the structure came from, so the operator summary can say. */
+    source?: 'ai' | 'template';
+    mode?: DraftMode;
+  };
+  hr_time?: {
+    shifts?: Array<{ name: string; start: string; end: string; break_minutes?: number; enabled?: boolean }>;
+    grace_minutes?: number;
+    leave_types?: Array<{ code: string; name: string; paid: boolean; annual: number; accrual: string; carry_forward: boolean; audience: string; enabled?: boolean }>;
+    week_off?: string;
+    holiday_state?: string;
+    holidays?: Array<{ date: string; name: string }>;
+    source?: 'ai' | 'template';
+  };
+  hr_payroll?: {
+    cycle?: 'monthly' | 'fortnightly' | 'weekly';
+    cutoff?: 'last_day' | '25th' | '20th' | '15th';
+    pay_day?: number;
+    statutory?: string[];
+    default_regime?: 'new' | 'old';
+    components?: Array<{ name: string; kind: 'earning' | 'deduction'; of_ctc_pct: number; enabled?: boolean }>;
+    overtime_multiplier?: number;
+    source?: 'ai' | 'template';
+  };
+  hr_lifecycle?: {
+    probation_months?: number; notice_days?: number;
+    joining_documents?: string[]; exit_steps?: string[];
+    letter_templates?: string[];
+  };
+  hr_privacy?: {
+    /** field -> who may see it. Keys are the server's PRIVATE_FIELDS. */
+    fields?: Record<string, string>;
+    log_access?: boolean;
+    retain_years?: number;
+  };
 }
 
 export interface AppliedEntry { ok: boolean; at?: string; detail?: string; ref?: string }
@@ -79,7 +147,31 @@ export interface OnboardingState {
   current_step: StepId | null;
   answers: Answers;
   applied: Record<string, AppliedEntry>;
-  catalogue: { activities: ActivityOption[]; industries: IndustryOption[] };
+  catalogue: {
+    activities: ActivityOption[];
+    industries: IndustryOption[];
+    /**
+     * The HR choice lists, served by the server so the options on screen are the ones its sanitisers
+     * and these jobs accept. Absent from an API that predates HR onboarding, hence optional.
+     */
+    hr?: {
+      week_offs?: Array<{ id: string; label: string; days: number[]; alternate?: boolean }>;
+      leave_types?: Array<{ code: string; name: string; paid: boolean; annual: number; accrual: string; carry_forward: boolean; audience: string; note: string }>;
+      statutory?: Array<{ id: string; label: string; hint: string }>;
+      joining_documents?: string[];
+      exit_steps?: string[];
+      asset_categories?: string[];
+      private_fields?: string[];
+      privacy_audiences?: string[];
+      rule_families?: Array<{ id: string; label: string }>;
+      pay_cycles?: string[];
+      cutoffs?: string[];
+      review_cadences?: string[];
+      rating_scales?: string[];
+      timesheet_grains?: string[];
+      survey_cadences?: string[];
+    };
+  };
 }
 
 export interface OperatorRow {
@@ -135,6 +227,9 @@ export function normaliseState(raw: unknown): OnboardingState {
     catalogue: {
       activities: Array.isArray(s.catalogue?.activities) ? s.catalogue!.activities : [],
       industries: Array.isArray(s.catalogue?.industries) ? s.catalogue!.industries : [],
+      // The HR choice lists, carried through as served. Absent for a client with no HRMS, and each
+      // list is read with a fallback at the point of use, so a thin or missing one is not a crash.
+      ...(s.catalogue?.hr ? { hr: s.catalogue.hr } : {}),
     },
   };
 }
@@ -147,6 +242,10 @@ export const onboardingApi = {
   },
   async draftForms(): Promise<{ forms: DraftForm[]; source: 'ai' | 'template' }> {
     return data(await api.post(`${BASE}/draft`, { kind: 'forms' }));
+  },
+  /** One draft covers all three HR steps that show one, so it is fetched once and split between them. */
+  async draftHrSetup(): Promise<HrDraft> {
+    return data(await api.post(`${BASE}/draft`, { kind: 'hr_setup' }));
   },
   async applied(job: string, ok: boolean, extra: { detail?: string; ref?: string } = {}): Promise<void> {
     await api.post(`${BASE}/applied`, { job, ok, ...extra });
@@ -428,6 +527,81 @@ const SOURCE_TYPE: Record<string, string> = {
 const EXPENSE_KEYS = ['travel', 'food', 'lodging', 'fuel', 'toll', 'misc'];
 
 /**
+ * The letters the onboarding offers, mapped to `LETTER_TYPES` in the server's lifecycle schemas. The
+ * enum is closed, so these are the whole list — a client who wants another writes it in Joining & exit.
+ */
+export const LETTER_CHOICES: ReadonlyArray<{ label: string; type: string }> = [
+  { label: 'Offer letter', type: 'offer' },
+  { label: 'Appointment letter', type: 'appointment' },
+  { label: 'Confirmation letter', type: 'confirmation' },
+  { label: 'Increment letter', type: 'increment' },
+  { label: 'Relieving letter', type: 'relieving' },
+  { label: 'Experience letter', type: 'experience' },
+  { label: 'Warning letter', type: 'warning' },
+];
+const LETTER_TYPE: Record<string, string> = Object.fromEntries(LETTER_CHOICES.map((l) => [l.label, l.type]));
+
+/** The week-off patterns, mirroring WEEK_OFF_PATTERNS on the server (days are what hr_defaults stores). */
+export const WEEK_OFF_CHOICES: ReadonlyArray<{ id: 'sunday' | 'sat_sun' | 'alt_sat' | 'none'; label: string; days: number[]; alternate: boolean }> = [
+  { id: 'sunday', label: 'Sunday only', days: [0], alternate: false },
+  { id: 'sat_sun', label: 'Saturday and Sunday', days: [6, 0], alternate: false },
+  { id: 'alt_sat', label: 'Sunday, and alternate Saturdays', days: [0, 6], alternate: true },
+  { id: 'none', label: 'No fixed weekly off (roster)', days: [], alternate: false },
+];
+
+type HrDefaults = {
+  payroll?: { cycle?: string; cutoff?: string; pay_day?: number };
+  statutory?: Record<string, boolean>;
+  tax_regime?: 'new' | 'old';
+  employment?: { probation_months?: number; notice_days?: number };
+  checklists?: { joining?: string[]; exit?: string[] };
+  week_off?: { pattern?: string; days?: number[]; alternate?: boolean };
+};
+
+/**
+ * The one `hr_defaults` policy row, assembled from whichever steps were asked. Everything here is a
+ * company-wide default that no single HRMS endpoint owns: the pay calendar, which statutory deductions
+ * this establishment is covered by (each becomes a new joiner's default), probation and notice, the
+ * joining and exit checklists, and the week-off pattern a roster is built from.
+ *
+ * Returns null when nothing was answered, so no empty policy is written over an existing one — the
+ * server REPLACES this key wholesale rather than merging.
+ */
+export function hrPolicy(a: Answers, asked: (step: StepId) => boolean): HrDefaults | null {
+  const out: HrDefaults = {};
+  if (asked('hr_payroll') && a.hr_payroll) {
+    const P = a.hr_payroll;
+    const payroll: NonNullable<HrDefaults['payroll']> = {};
+    if (P.cycle) payroll.cycle = P.cycle;
+    if (P.cutoff) payroll.cutoff = P.cutoff;
+    if (P.pay_day) payroll.pay_day = P.pay_day;
+    if (Object.keys(payroll).length) out.payroll = payroll;
+    if (Array.isArray(P.statutory)) {
+      // Every flag is written, not only the ticked ones: a false is as much an answer as a true, and
+      // employeeDefaultsFrom on the server only copies the keys that are present.
+      const picked = new Set(P.statutory);
+      out.statutory = Object.fromEntries(['pf', 'esi', 'pt', 'lwf', 'tds', 'gratuity'].map((f) => [f, picked.has(f)]));
+    }
+    if (P.default_regime) out.tax_regime = P.default_regime;
+  }
+  if (asked('hr_lifecycle') && a.hr_lifecycle) {
+    const L = a.hr_lifecycle;
+    const employment: NonNullable<HrDefaults['employment']> = {};
+    if (L.probation_months !== undefined) employment.probation_months = L.probation_months;
+    if (L.notice_days !== undefined) employment.notice_days = L.notice_days;
+    if (Object.keys(employment).length) out.employment = employment;
+    const joining = cleanOptions(L.joining_documents).slice(0, 30);
+    const exit = cleanOptions(L.exit_steps).slice(0, 30);
+    if (joining.length || exit.length) out.checklists = { joining, exit };
+  }
+  if (asked('hr_time') && a.hr_time?.week_off) {
+    const p = WEEK_OFF_CHOICES.find((w) => w.id === a.hr_time!.week_off);
+    if (p) out.week_off = { pattern: p.id, days: p.days, alternate: p.alternate };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
  * Every setup job the answers call for, in the order they must run.
  *
  * `steps` is the server's verdict on what this client is asked — it follows the exact module each
@@ -560,6 +734,154 @@ export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 's
           enforcement: E.enforcement ?? 'flag', categories,
         },
       }));
+    } });
+  }
+
+
+  // ── HRMS ───────────────────────────────────────────────────────────────────
+  // Each job is one ordinary HRMS call, the same endpoint the matching Settings page uses, so every
+  // write keeps its own validation, tenant scoping and RBAC. The order matters: the legal entity comes
+  // first because a site hangs off it, and the policy goes last so it is not half-written if an earlier
+  // job is refused.
+
+  if (asked('hr_org') && a.hr_org) {
+    const O = a.hr_org;
+    const entityName = (O.entity_name ?? '').trim() || company;
+    jobs.push({ id: 'hr.entity', group: 'Registering your company', run: async () => {
+      const r = await api.post('/api/v1/hrms/entities', {
+        name: entityName,
+        ...(O.pan?.trim() ? { pan: O.pan.trim().toUpperCase() } : {}),
+        ...(O.gstin?.trim() ? { gstin: O.gstin.trim().toUpperCase() } : {}),
+      });
+      return idOf(r);
+    } });
+
+    (O.sites ?? []).filter((x) => x.name?.trim()).forEach((site) => {
+      jobs.push({ id: `hr.site.${slug(site.name)}`, group: 'Adding your sites', run: async (refs) => {
+        // A site must belong to an entity. If the entity job was refused there is nothing to attach to,
+        // so this says why rather than posting a request the server would reject for a missing id.
+        const entity_id = refs['hr.entity'];
+        if (!entity_id) throw new Error('The company record was not created, so its sites could not be added');
+        const r = await api.post('/api/v1/hrms/locations', {
+          entity_id, name: site.name.trim(), state: (site.state ?? '').trim(), city: (site.city ?? '').trim(),
+          metro: site.metro === true,
+        });
+        return idOf(r);
+      } });
+    });
+
+    (O.departments ?? []).filter((d) => d.enabled !== false && d.name?.trim()).forEach((d) => {
+      jobs.push({ id: `hr.dept.${slug(d.name)}`, group: 'Setting up your departments', run: async () => {
+        await api.post('/api/v1/hrms/departments', { name: d.name.trim() });
+      } });
+    });
+
+    (O.designations ?? []).filter((d) => d.enabled !== false && d.name?.trim()).forEach((d) => {
+      jobs.push({ id: `hr.desig.${slug(d.name)}`, group: 'Setting up your job titles', run: async () => {
+        await api.post('/api/v1/hrms/designations', {
+          name: d.name.trim(), ...(d.grade?.trim() ? { grade: d.grade.trim() } : {}),
+        });
+      } });
+    });
+
+    if (O.code_prefix?.trim()) {
+      jobs.push({ id: 'hr.code_prefix', group: 'Numbering your employees', run: async () => {
+        await api.put('/api/v1/hrms/settings/employee_code_prefix', { value: O.code_prefix!.trim() });
+      } });
+    }
+  }
+
+  if (asked('hr_time') && a.hr_time) {
+    const Tm = a.hr_time;
+    (Tm.shifts ?? []).filter((x) => x.enabled !== false && x.name?.trim() && x.start && x.end).forEach((sh) => {
+      jobs.push({ id: `hr.shift.${slug(sh.name)}`, group: 'Setting up your shifts', run: async () => {
+        await api.post('/api/v1/hrms/time/shifts', {
+          name: sh.name.trim(), start: sh.start, end: sh.end,
+          break_minutes: sh.break_minutes ?? 30,
+          ...(Tm.grace_minutes !== undefined ? { grace_minutes: Tm.grace_minutes } : {}),
+        });
+      } });
+    });
+
+    (Tm.leave_types ?? []).filter((l) => l.enabled !== false && l.code?.trim() && l.name?.trim()).forEach((l) => {
+      jobs.push({ id: `hr.leave.${slug(l.code)}`, group: 'Setting up your leave policy', run: async () => {
+        await api.post('/api/v1/hrms/time/leave-types', {
+          name: l.name.trim(), code: l.code.trim().toUpperCase(), paid: l.paid !== false,
+          audience: l.audience ?? 'all',
+          // The server's accrual object; `annual` is how many days a year the mode hands out.
+          accrual: { mode: l.accrual ?? 'monthly', daysPerYear: l.paid === false ? 0 : (l.annual ?? 0) },
+          carry_forward: { allowed: l.carry_forward === true, maxDays: l.carry_forward === true ? (l.annual ?? 0) : 0, expiryMonths: 12 },
+          encashment: { allowed: false, maxDays: 0, onExit: false },
+        });
+      } });
+    });
+
+    const holidays = (Tm.holidays ?? []).filter((h) => h.date && h.name?.trim());
+    if (holidays.length) {
+      jobs.push({ id: 'hr.holidays', group: 'Adding your holiday list', run: async () => {
+        const year = Number((holidays[0].date ?? '').slice(0, 4)) || new Date().getFullYear();
+        await api.post('/api/v1/hrms/time/holiday-lists', {
+          name: `${year} holidays`, state: (Tm.holiday_state ?? '').trim() || 'All India', year,
+          holidays: holidays.map((h) => ({ date: h.date, name: h.name.trim(), optional: false })),
+        });
+      } });
+    }
+  }
+
+  if (asked('hr_payroll') && a.hr_payroll) {
+    const P = a.hr_payroll;
+    const components = (P.components ?? []).filter((c) => c.enabled !== false && c.name?.trim() && c.of_ctc_pct > 0);
+    if (components.length) {
+      jobs.push({ id: 'hr.structure', group: 'Building your salary structure', run: async () => {
+        await api.post('/api/v1/hrms/payroll/structures', {
+          name: 'Standard', description: 'Created during setup. Edit it in Payroll → Structures.',
+          effective_from: `${new Date().getFullYear()}-04-01`,
+          components: components.map((c, i) => ({
+            name: c.name.trim(), kind: c.kind, calc: 'percent_of_ctc', value: c.of_ctc_pct, order: i + 1,
+          })),
+        });
+      } });
+    }
+    if (P.overtime_multiplier !== undefined) {
+      jobs.push({ id: 'hr.overtime', group: 'Setting your overtime rate', run: async () => {
+        await api.put('/api/v1/hrms/payroll/settings/payroll', {
+          overtime_rule: { name: 'Standard overtime', rateMultiplier: P.overtime_multiplier, appliesTo: ['all'] },
+        });
+      } });
+    }
+  }
+
+  if (asked('hr_lifecycle') && a.hr_lifecycle) {
+    for (const t of (a.hr_lifecycle.letter_templates ?? []).filter(Boolean)) {
+      jobs.push({ id: `hr.letter.${slug(t)}`, group: 'Preparing your letter templates', run: async () => {
+        await api.post('/api/v1/hrms/lifecycle/letter-templates', {
+          type: LETTER_TYPE[t] ?? 'offer',
+          name: t,
+          body: `${t}\n\nThis template was created during setup. Edit it in Joining & exit → Letters before you issue one.`,
+        });
+      } });
+    }
+  }
+
+  if (asked('hr_privacy') && a.hr_privacy?.retain_years) {
+    jobs.push({ id: 'hr.retention', group: 'Setting how long records are kept', run: async () => {
+      await api.post('/api/v1/hrms/privacy/retention', {
+        dataset: 'Employee records',
+        keep_years: a.hr_privacy!.retain_years,
+        basis: 'Set during setup. Statutory registers must be kept for the period the applicable Act requires.',
+        // anonymise, not delete: the payroll and statutory history behind a closed year has to survive
+        // an inspection, so the person is de-identified rather than the rows removed.
+        action: 'anonymise',
+      });
+    } });
+  }
+
+  // The company policy, last: one row holding everything the steps above decided but no single
+  // endpoint owns (see hrDefaultsBody on the server). Written once, from whichever steps were asked.
+  const policy = hrPolicy(a, asked);
+  if (policy) {
+    jobs.push({ id: 'hr.defaults', group: 'Saving your HR policy', run: async () => {
+      await api.put('/api/v1/hrms/settings/hr_defaults', { value: policy });
     } });
   }
 
