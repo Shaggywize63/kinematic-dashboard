@@ -155,6 +155,11 @@ export default function CrmDashboardPage() {
   // due — the backend leads list supports ?followup_due=true).
   const [followupLeads, setFollowupLeads] = useState<Array<{ id: string; name: string }>>([]);
   const [followupCount, setFollowupCount] = useState<number>(0);
+  // Universal "Follow-ups due" list — every tenant, driven by the native
+  // next_follow_up_at column (?next_follow_up_due=true), not the BMW-only
+  // custom field above. BMW keeps its own card instead of this one.
+  const [universalFollowupLeads, setUniversalFollowupLeads] = useState<Array<{ id: string; name: string }>>([]);
+  const [universalFollowupCount, setUniversalFollowupCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const range = useCrmDateRange((s) => ({ from: s.from, to: s.to }));
   const { selectedCity } = useCityScope();
@@ -317,6 +322,25 @@ export default function CrmDashboardPage() {
     return () => { cancel = true; };
   }, [bmwActive, selectedCity]);
 
+  // Universal: load leads whose next_follow_up_at is due/overdue for the home
+  // card. Every tenant except BMW, which has its own card above.
+  useEffect(() => {
+    if (bmwActive) { setUniversalFollowupLeads([]); setUniversalFollowupCount(0); return; }
+    let cancel = false;
+    crmLeads.list({ next_follow_up_due: true, limit: 50 })
+      .then((r) => {
+        if (cancel) return;
+        const rows = (r.data || []).map((l) => ({
+          id: l.id,
+          name: l.full_name || `${l.first_name || ''} ${l.last_name || ''}`.trim() || l.email || l.phone || 'Lead',
+        }));
+        setUniversalFollowupLeads(rows);
+        setUniversalFollowupCount(r.pagination?.total ?? rows.length);
+      })
+      .catch(() => { if (!cancel) { setUniversalFollowupLeads([]); setUniversalFollowupCount(0); } });
+    return () => { cancel = true; };
+  }, [bmwActive, selectedCity]);
+
   const fmtPct = (n?: number) => `${(Number(n || 0) * 100).toFixed(1)}%`;
   // KPI cards render the compact form (₹2.4L / ₹2.4Cr) so big numbers
   // never overflow the box, with the full Indian-grouped form on the
@@ -417,6 +441,39 @@ export default function CrmDashboardPage() {
               {followupCount > Math.min(followupLeads.length, 8) && (
                 <Link href="/dashboard/crm/leads?followup_due=true" style={{ color: T.dim, fontSize: 12.5, textDecoration: 'none', padding: '6px 8px' }}>
                   +{followupCount - Math.min(followupLeads.length, 8)} more
+                </Link>
+              )}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Universal "Follow-ups due" — every tenant but BMW, driven by the
+          native next_follow_up_at column set from the lead's own form
+          (vs. BMW's custom-field-driven card above). */}
+      {!bmwActive && (
+        <Card padding={16}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+            <Eyebrow style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={CalendarClock} size={13} />Follow-ups due{universalFollowupCount ? ` · ${universalFollowupCount}` : ''}</Eyebrow>
+            <Link href="/dashboard/crm/leads?nextFollowUpDue=true" style={{ color: T.red, fontSize: 12.5, fontWeight: 600, textDecoration: 'none' }}>View all</Link>
+          </div>
+          {universalFollowupLeads.length === 0 ? (
+            <div style={{ fontSize: 13, color: T.dim }}>No follow-ups due right now.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {universalFollowupLeads.slice(0, 8).map((l) => (
+                <Link
+                  key={l.id}
+                  href={`/dashboard/crm/leads/${l.id}`}
+                  className="km-navrow"
+                  style={{ color: T.text, fontSize: 13.5, textDecoration: 'none', padding: '6px 8px', borderRadius: 6 }}
+                >
+                  {l.name}
+                </Link>
+              ))}
+              {universalFollowupCount > Math.min(universalFollowupLeads.length, 8) && (
+                <Link href="/dashboard/crm/leads?nextFollowUpDue=true" style={{ color: T.dim, fontSize: 12.5, textDecoration: 'none', padding: '6px 8px' }}>
+                  +{universalFollowupCount - Math.min(universalFollowupLeads.length, 8)} more
                 </Link>
               )}
             </div>

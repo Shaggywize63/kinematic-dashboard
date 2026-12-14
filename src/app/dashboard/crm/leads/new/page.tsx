@@ -95,6 +95,11 @@ type Form = {
   // Free-form jsonb for admin-defined custom fields. Keys match
   // crm_custom_field_defs.field_key for the current entity.
   custom_fields: Record<string, unknown>;
+  // Tags — CSV in the UI, string[] on the wire (same shape as LeadEditModal).
+  tags_input: string;
+  // Native "next follow-up" column, every tenant — not the BMW-only
+  // next_follow_up_date custom field.
+  next_follow_up_at: string;
   // Tata Tiscon affordance — backend pops this on POST and atomically
   // spawns a completed `site_visit` activity tied to the new lead.
   // Visible + on-by-default for Tata only; ignored elsewhere.
@@ -112,6 +117,8 @@ const empty: Form = {
   client_id: '',
   latitude: '', longitude: '',
   custom_fields: {},
+  tags_input: '',
+  next_follow_up_at: '',
   // Default ON for Tata: every Champion lead creation is a physical
   // site visit, and reps weren't reliably ticking the checkbox — the
   // activity section never populated. They can still uncheck it when
@@ -840,6 +847,10 @@ export default function NewLeadPage() {
         // entity or the rep didn't fill any. Backend keeps the column.
         custom_fields: Object.keys(form.custom_fields).length > 0 ? form.custom_fields : undefined,
         photo_url: photoUrl || undefined,
+        // Tags — CSV → string[]. Native "next follow-up" column, every tenant
+        // (not the BMW-only next_follow_up_date custom field).
+        tags: form.tags_input.trim() ? form.tags_input.split(',').map((t) => t.trim()).filter(Boolean) : undefined,
+        next_follow_up_at: form.next_follow_up_at || undefined,
       };
       // Business fields persist on B2B always, and on B2C when an admin has
       // explicitly un-hidden them (so the value the rep typed actually saves).
@@ -1469,7 +1480,7 @@ export default function NewLeadPage() {
           ), 'phone')}
         </Section>
 
-        {(!fields.isHidden('status') || !fields.isHidden('source_id') || (!fields.isHidden('owner_id') && !ownerLocked) || isBmw || showLeadType) && (
+        {(!fields.isHidden('status') || !fields.isHidden('source_id') || (!fields.isHidden('owner_id') && !ownerLocked) || isBmw || showLeadType || !fields.isHidden('next_follow_up_at') || !fields.isHidden('tags')) && (
           <Section title="Assignment" hint={ownerLocked ? 'Stage and source.' : 'Stage, source and owner. The owner sees this lead in their queue.'}>
             <Grid narrow={narrow}>
               {!fields.isHidden('status') && (
@@ -1539,6 +1550,29 @@ export default function NewLeadPage() {
                         return { ...f, custom_fields: cf };
                       });
                     }}
+                  />
+                </Field>
+              )}
+              {/* Universal "next follow-up" — every tenant, not the BMW-only
+                  custom field above. Writes next_follow_up_at (native column);
+                  the backend upserts a linked reminder activity from it. */}
+              {!isBmw && !fields.isHidden('next_follow_up_at') && (
+                <Field label={fields.labelFor('next_follow_up_at', 'Next follow-up')} htmlFor="lead-field-next_follow_up_at" style={fields.orderStyle('next_follow_up_at')}>
+                  <Input
+                    id="lead-field-next_follow_up_at"
+                    type="date"
+                    value={form.next_follow_up_at}
+                    onChange={(e) => setForm({ ...form, next_follow_up_at: e.target.value })}
+                  />
+                </Field>
+              )}
+              {!fields.isHidden('tags') && (
+                <Field label={fields.labelFor('tags', 'Tags')} htmlFor="lead-field-tags" style={fields.orderStyle('tags')}>
+                  <Input
+                    id="lead-field-tags"
+                    value={form.tags_input}
+                    onChange={(e) => setForm({ ...form, tags_input: e.target.value })}
+                    placeholder="comma, separated, tags"
                   />
                 </Field>
               )}
