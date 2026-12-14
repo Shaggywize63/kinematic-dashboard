@@ -234,10 +234,12 @@ test.describe('Distribution payments — who, where, and what it settled', () =>
     const r2 = row(page, 'PAY-002');
     await expect(r2).toContainText('Hari Mart');
     await expect(r2).toContainText('Asha Menon');
-    await expect(r2).toContainText('upi');
+    // The Mode cell shows the label, not the stored value — a rep reading
+    // "RTGS" should not have to know the database says `rtgs`.
+    await expect(r2).toContainText('UPI');
     await expect(r2).toContainText('cleared');
     await expect(r2).not.toContainText(O_HARI.slice(0, 8));
-    await expect(row(page, 'PAY-003')).toContainText('cheque');
+    await expect(row(page, 'PAY-003')).toContainText('Cheque');
     await expect(row(page, 'PAY-003')).toContainText('pending');
     await expect(row(page, 'PAY-001')).toContainText('Ravi Kumar');
     // the outlet still links through to its ledger
