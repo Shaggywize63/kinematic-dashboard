@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { getStoredUser } from '../../../lib/auth';
+import api from '../../../lib/api';
 import { canUseHrms } from '../../../lib/hrms/access';
 import { resetDb } from '../../../lib/hrms/db';
 import { resetAllAreaStores } from '../../../lib/hrms/areaStore';
@@ -34,9 +35,10 @@ function sectionOf(pathname: string | null): string {
   return (pathname ?? '').replace(/^\/dashboard\/hrms\/?/, '').split('/')[0] ?? '';
 }
 
-function SourceSwitch({ source, onSample, onLive }: { source: Source; onSample: () => void; onLive: () => void }) {
-  const btn = (on: boolean) => ({
-    height: 28, padding: '0 12px', border: 0, fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: 'inherit', cursor: on ? 'default' : 'pointer',
+function SourceSwitch({ source, canGoLive, onSample, onLive }: { source: Source; canGoLive: boolean; onSample: () => void; onLive: () => void }) {
+  const btn = (on: boolean, enabled = true) => ({
+    height: 28, padding: '0 12px', border: 0, fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: 'inherit',
+    cursor: on || !enabled ? 'default' : 'pointer', opacity: enabled ? 1 : 0.5,
     background: on ? T.card : 'transparent', color: on ? T.text : 'inherit',
   } as const);
   return (
@@ -44,7 +46,9 @@ function SourceSwitch({ source, onSample, onLive }: { source: Source; onSample: 
       <span id="hrms-source-label">Data source</span>
       <div role="group" aria-labelledby="hrms-source-label" style={{ display: 'inline-flex', borderRadius: 8, overflow: 'hidden', border: `1px solid ${T.borderStrong}` }}>
         <button type="button" data-testid="hrms-source-sample" aria-pressed={source === 'sample'} onClick={onSample} style={btn(source === 'sample')}>Sample</button>
-        <button type="button" data-testid="hrms-source-live" aria-pressed={source === 'live'} onClick={onLive} style={btn(source === 'live')}>Live</button>
+        <button type="button" data-testid="hrms-source-live" aria-pressed={source === 'live'} onClick={onLive} disabled={!canGoLive}
+          title={canGoLive ? undefined : 'The demo account has no server data of its own, so HRMS runs on sample data here.'}
+          style={btn(source === 'live', canGoLive)}>Live</button>
       </div>
     </div>
   );
@@ -192,11 +196,19 @@ export default function HrmsLayout({ children }: { children: React.ReactNode }) 
   const live = useLiveStatus();
   const [state, setState] = useState<'checking' | 'allowed' | 'denied'>('checking');
   const [askLive, setAskLive] = useState(false);
+  // The demo account has no server data of its own — its API calls are answered from browser fixtures, and
+  // the HRMS endpoints have none. Live would therefore load nothing and save nothing, so it is not offered
+  // and the remembered choice is forced back to sample. Set after mount, like `allowed`, so the first paint
+  // matches the server render.
+  const [demo, setDemo] = useState(false);
 
   useEffect(() => {
     const ok = allowed();
+    const isDemo = api.isDemoAccount();
+    setDemo(isDemo);
     // Apply the remembered data source before the pages mount, so they never flash the wrong one.
-    if (ok) initSource();
+    if (ok && !isDemo) initSource();
+    if (ok && isDemo) setSource('sample');
     setState(ok ? 'allowed' : 'denied');
     if (!ok) router.replace('/dashboard');
   }, [router]);
@@ -218,7 +230,7 @@ export default function HrmsLayout({ children }: { children: React.ReactNode }) 
           <span data-testid="hrms-banner-text" style={{ minWidth: 0, flex: '1 1 280px' }}><b>Preview.</b> This module runs on sample data kept in this browser. Nothing is saved to the server yet, and statutory rates are not confirmed for live payroll.</span>
         )}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <SourceSwitch source={live.source} onSample={() => { if (isLive) setSource('sample'); }} onLive={() => { if (!isLive) setAskLive(true); }} />
+          <SourceSwitch source={live.source} canGoLive={!demo} onSample={() => { if (isLive) setSource('sample'); }} onLive={() => { if (!isLive && !demo) setAskLive(true); }} />
           {isLive && (
             <Button size="sm" data-testid="hrms-refresh" onClick={() => void hydrate()} disabled={live.refreshing || live.phase === 'loading'}>{live.refreshing ? 'Refreshing…' : 'Refresh'}</Button>
           )}

@@ -297,10 +297,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // `startsWith` would keep Overview highlighted on all those sub-pages.
   // Match those two only when the path is exactly them; everything else
   // keeps the normal prefix match.
+  //
+  // That prefix match is per PATH SEGMENT, not per character. A bare `startsWith`
+  // made '/dashboard/hr' (People & Support → HR & Recruitment) match every one of
+  // the 38 '/dashboard/hrms/*' routes: HR & Recruitment lit up on every HRMS page,
+  // and because the sidebar picks the open workspace from the first group holding an
+  // active item, HRMS pages opened in the People & Support workspace instead of
+  // their own. Comparing segments fixes that class of collision for good — it is
+  // the only one in the nav today, but '/dashboard/hr' + '/dashboard/hrms' is
+  // exactly the shape that recurs.
   const isActive = (href: string) =>
     (href === '/dashboard' || href === '/dashboard/planograms' || href === '/dashboard/finance' || href === '/dashboard/hrms')
       ? pathname === href
-      : pathname.startsWith(href);
+      : pathname === href || pathname.startsWith(`${href}/`);
   // Per-user menu layout (workspace switcher / classic full list / icon rail).
   // The 'rail' layout renders at the narrow rail width even when not collapsed,
   // so the main column's left margin must follow it too.
@@ -575,6 +584,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   // then gated on its own module below, so a client sees exactly the areas they hold. `user` is set after
   // mount, so this cannot differ between the server render and the first client paint.
   const hrmsAllowed = canUseHrms(user);
+  // The demo account. It is a platform admin (super_admin, no client_id), which the item filter below otherwise
+  // refuses HRMS to — rightly, since a platform admin has no HR of their own. The demo is the exception worth
+  // making: it is granted every HRMS area (DEMO_HRMS_MODULES) and the module runs there on browser-local sample
+  // data, because the demo mock layer answers no HRMS endpoint. So showing it exposes nobody's personal data —
+  // there is no server behind it to expose. The HRMS layout pins the demo to that sample source.
+  const hrmsDemo = api.isDemoAccount();
 
   const filterNav = (items: any[]) => {
     const visibleAfterRole = items
@@ -592,7 +607,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       .filter((i) => !i.hrmsOnly || (
         (actingAs || impersonate) ? false
           : isMasterAdmin(user) ? true
-            : (hrmsAllowed && !isPlatformAdmin && !!i.module && enabledModules.includes(i.module))
+            : hrmsDemo ? true
+              : (hrmsAllowed && !isPlatformAdmin && !!i.module && enabledModules.includes(i.module))
       ))
       .filter((i) => !i.superAdminOnly || isSuperAdmin)
       // A platform-operator surface (Website Chats): not shown while a super admin is viewing AS a client / user.
