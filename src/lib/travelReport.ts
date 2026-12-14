@@ -491,6 +491,9 @@ export const TEAM_CSV_COLUMNS = [
   'Check-out', 'Check-out place', 'Check-out latitude', 'Check-out longitude', 'Check-out map link',
   'Hours', 'Mode of transport', 'Distance (km)',
   'Visits', 'Visit minutes', 'Halts', 'Halt minutes',
+  // The report lists EVERYONE in scope, so a row with no times is somebody who did not punch in rather
+  // than a gap in the data. Says which, in words, so an exported or printed day is not read as a 0 km trip.
+  'Status',
 ] as const;
 
 export function teamCsvRows(rows: DailyReportTeamRow[], date: string): Array<Record<string, unknown>> {
@@ -518,6 +521,7 @@ export function teamCsvRows(rows: DailyReportTeamRow[], date: string): Array<Rec
       'Visit minutes': r.visit_minutes,
       Halts: r.halts,
       'Halt minutes': r.halt_minutes,
+      Status: r.checkin_at ? 'Checked in' : 'No check-in',
     };
   });
 }
