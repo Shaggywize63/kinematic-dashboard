@@ -7,6 +7,7 @@ import { Building2, Hand } from 'lucide-react';
 import type { Lead, LeadStatus } from '../../types/crm';
 import { crmLeads } from '../../lib/crmApi';
 import OwnerAvatar from './shared/OwnerAvatar';
+import GhostRiskBadge from './GhostRiskBadge';
 import LogoSpinner from '../shared/LogoSpinner';
 import { T, cardStyle } from '../ui';
 
@@ -99,7 +100,10 @@ function DraggableLeadCard({ lead }: { lead: Lead }) {
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 8 }}>
           <span style={{ fontFamily: T.mono, fontSize: 12.5, color: T.dim }}>{lead.phone || '—'}</span>
-          <OwnerAvatar name={lead.owner_name} size={22} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <GhostRiskBadge score={lead.ghost_risk_score} reason={lead.ghost_risk_reason} size="sm" />
+            <OwnerAvatar name={lead.owner_name} size={22} />
+          </div>
         </div>
       </div>
     </div>

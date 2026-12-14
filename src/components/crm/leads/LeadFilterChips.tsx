@@ -36,6 +36,8 @@ export function buildAppliedChips(args: {
   if (f.unassigned && showOwner) chips.push({ key: 'unassigned', label: 'Owner', value: 'Unassigned', onRemove: () => set({ unassigned: undefined }) });
   if (f.leadType && leadTypeLabel) chips.push({ key: 'lead_type', label: leadTypeLabel, value: f.leadType === 'requirement' ? 'Requirement' : 'Discussion', onRemove: () => set({ leadType: undefined }) });
   if (f.followupDue) chips.push({ key: 'followup', label: 'Follow-up', value: 'due or overdue', onRemove: () => set({ followupDue: undefined }) });
+  if (f.nextFollowUpDue) chips.push({ key: 'next_follow_up', label: 'Next follow-up', value: 'due or overdue', onRemove: () => set({ nextFollowUpDue: undefined }) });
+  if (f.tags) chips.push({ key: 'tags', label: 'Tags', value: f.tags, onRemove: () => set({ tags: undefined }) });
   const loc = [f.block, f.district, f.city, f.state].filter(Boolean).join(' › ');
   if (loc) chips.push({ key: 'loc', label: 'Location', value: loc, onRemove: () => set({ state: undefined, city: undefined, district: undefined, block: undefined }) });
   if (f.quietDays) chips.push({ key: 'quiet', label: 'Quiet', value: `${f.quietDays}d+`, onRemove: () => set({ quietDays: undefined }) });

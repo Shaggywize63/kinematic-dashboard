@@ -24,6 +24,11 @@ export interface LeadFiltersValue {
   unassigned?: boolean;
   // Leads with an open follow-up that is due or overdue → `followup_due=true`.
   followupDue?: boolean;
+  // Leads whose native next_follow_up_at (every tenant, not the BMW-only
+  // custom field behind followupDue) has come due → `next_follow_up_due=true`.
+  nextFollowUpDue?: boolean;
+  // Comma-separated tags, ANY-match (overlap) → `tags=<comma-separated>`.
+  tags?: string;
   // Connected-B2B built-in field `lead_type` → `lead_type=requirement|discussion`.
   leadType?: 'requirement' | 'discussion';
 }

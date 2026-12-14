@@ -203,7 +203,13 @@ export default function LeadFilterDrawer({
           <Group title="Follow-ups">
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <Opt on={!!value.followupDue} onClick={() => set({ followupDue: value.followupDue ? undefined : true })} title="An open follow-up whose due time has arrived">Due or overdue</Opt>
+              {/* Native next_follow_up_at — every tenant, not the BMW-only custom field followupDue tests. */}
+              <Opt on={!!value.nextFollowUpDue} onClick={() => set({ nextFollowUpDue: value.nextFollowUpDue ? undefined : true })} title="A scheduled next-follow-up date that has come due">Next follow-up due</Opt>
             </div>
+          </Group>
+
+          <Group title="Tags">
+            <Input aria-label="Tags" value={value.tags || ''} onChange={(e) => set({ tags: e.target.value || undefined })} placeholder="comma, separated, tags" />
           </Group>
 
           {states.length > 0 && (

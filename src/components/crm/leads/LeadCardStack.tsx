@@ -12,6 +12,7 @@ import { WA_PATH } from '../shared/WhatsAppButton';
 import { formatRelativeTime } from '../LeadsTable';
 import LeadAvatar, { leadDisplayName } from './LeadAvatar';
 import { inferGrade } from './ScoreMeter';
+import GhostRiskBadge from '../GhostRiskBadge';
 import { LeadsSkeleton } from './LeadsStates';
 import { Badge, T, type Tone } from '../../ui';
 import { IndustryBadge } from '../spark/IndustrySelect';
@@ -131,14 +132,17 @@ export default function LeadCardStack({
               {latest && latestAt && <span style={{ fontFamily: T.mono, fontSize: 10.5, color: T.mute, whiteSpace: 'nowrap', paddingTop: 2 }}>{formatRelativeTime(latestAt)}</span>}
             </div>
 
-            {!hid('status') && l.status && (
+            {(!hid('status') && l.status) || l.ghost_risk_score != null ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Badge tone={statusTone(l.status)} dot style={{ textTransform: 'capitalize', ...metaStyle }}>{meta?.label ?? String(l.status).replace(/_/g, ' ')}</Badge>
+                {!hid('status') && l.status && (
+                  <Badge tone={statusTone(l.status)} dot style={{ textTransform: 'capitalize', ...metaStyle }}>{meta?.label ?? String(l.status).replace(/_/g, ' ')}</Badge>
+                )}
+                <GhostRiskBadge score={l.ghost_risk_score} reason={l.ghost_risk_reason} size="sm" />
                 {showLeadType && leadTypeLabel(l.lead_type) && (
                   <span data-testid={`lead-type-card-${l.id}`} title={fieldHelpers!.labelFor('lead_type', LEAD_TYPE_DEFAULT_LABEL)} style={{ fontSize: 12, color: T.dim }}>{leadTypeLabel(l.lead_type)}</span>
                 )}
               </div>
-            )}
+            ) : null}
 
             <div style={{ display: 'flex', gap: 8, paddingTop: 10, borderTop: `1px solid ${T.border}` }}>
               {dial && (

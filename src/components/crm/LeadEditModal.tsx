@@ -434,6 +434,9 @@ export default function LeadEditModal({ lead, open, onClose, onSaved }: Props) {
         notes: form.notes.trim() || null,
         // Tags — CSV → string[]. Empty array deletes all existing tags.
         tags: form.tags_input.split(',').map((t) => t.trim()).filter(Boolean),
+        // Next follow-up — native column, every tenant. Empty clears it (and
+        // cancels the linked reminder activity server-side).
+        next_follow_up_at: form.next_follow_up_at || null,
       };
       // Business fields persist on B2B always, and on B2C when an admin has
       // explicitly un-hidden them (so the value the rep typed actually saves).
@@ -971,13 +974,24 @@ export default function LeadEditModal({ lead, open, onClose, onSaved }: Props) {
               placeholder="Internal notes — visible to other reps."
             />
           </Field>
-          <Field label="Tags" hint="Comma-separated. Used by the lead list filter chips.">
-            <Input
-              value={form.tags_input}
-              onChange={(e) => setForm({ ...form, tags_input: e.target.value })}
-              placeholder="comma, separated, tags"
+          {show('tags', (
+            <Field label={lbl('tags', 'Tags')} hint="Comma-separated. Used by the lead list filter chips.">
+              <Input
+                value={form.tags_input}
+                onChange={(e) => setForm({ ...form, tags_input: e.target.value })}
+                placeholder="comma, separated, tags"
+              />
+            </Field>
+          ))}
+          {show('next_follow_up_at', (
+            <F
+              label={lbl('next_follow_up_at', 'Next follow-up')}
+              type="date"
+              style={os('next_follow_up_at')}
+              value={form.next_follow_up_at}
+              onChange={(v) => setForm({ ...form, next_follow_up_at: v })}
             />
-          </Field>
+          ))}
         </div>
 
         {!isKinematic && <>
@@ -1044,6 +1058,10 @@ function seed(l: Lead) {
     tags_input: Array.isArray((l as Lead & { tags?: string[] | null }).tags)
       ? ((l as Lead & { tags?: string[] | null }).tags as string[]).join(', ')
       : '',
+    // When the rep should next touch this lead — native column, every tenant
+    // (not the BMW-only next_follow_up_date custom field). ISO datetime from
+    // the API, truncated to the date the <input type="date"> wants.
+    next_follow_up_at: (anyL.next_follow_up_at ? String(anyL.next_follow_up_at).slice(0, 10) : ''),
     // Spark & Ray structured capture (Option A). department / requirement / site_id
     // seed from the row; group and plant NAMES are resolved after open (from the
     // account's parent group and its sites).
