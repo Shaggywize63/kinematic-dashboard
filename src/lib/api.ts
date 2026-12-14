@@ -1810,10 +1810,16 @@ class ApiClient {
   getAgeing(params?: Record<string, string>) { return this.get(`/api/v1/distribution/ledger/ageing${this.sanitizeParams(params)}`); }
 
   // ── Distribution: Schemes (M3) ───────────────────────────────────────
-  getSchemes() { return this.get('/api/v1/distribution/schemes'); }
+  // Every row carries a derived `status` (live | scheduled | expired | retired),
+  // `days_left`, `ending_soon` and a plain-language `summary`; the response also
+  // carries `counts` per status. `status` / `type` / `q` / `on` filter the list.
+  getSchemes(params?: Record<string, string>) { return this.get(`/api/v1/distribution/schemes${this.sanitizeParams(params)}`); }
+  /** What is running TODAY — optionally only what a given dealer qualifies for. */
+  getActiveSchemes(params?: Record<string, string>) { return this.get(`/api/v1/distribution/schemes/active${this.sanitizeParams(params)}`); }
   getScheme(id: string) { return this.get(`/api/v1/distribution/schemes/${id}`); }
   createScheme(data: object) { return this.post('/api/v1/distribution/schemes', data); }
-  updateScheme(id: string, data: object) { return this.patch(`/api/v1/distribution/schemes/${id}`, data); }
+  /** Push the end date out in place. A RULE change is still a new version (create). */
+  extendScheme(id: string, valid_to: string | null) { return this.post(`/api/v1/distribution/schemes/${id}/extend`, { valid_to }); }
   previewScheme(data: object) { return this.post('/api/v1/distribution/schemes/preview', data); }
 
   // ── Distribution: Trade Promotion Management (TPM) ───────────────────
