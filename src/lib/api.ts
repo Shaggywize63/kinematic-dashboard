@@ -1693,6 +1693,10 @@ class ApiClient {
   saveIncentiveRule(data: object) { return this.put('/api/v1/distribution/incentives/rule', data); }
   createDistributor(data: object) { return this.post('/api/v1/distribution/distributors', data); }
   importDistributors(rows: Record<string, unknown>[]) { return this.post('/api/v1/distribution/distributors/import', { rows }); }
+  /** Carry-forward balances for dealers that ALREADY exist (the dealer import skips those). */
+  uploadDistributorOpeningBalances(rows: Record<string, unknown>[], as_on?: string) {
+    return this.post('/api/v1/distribution/distributors/opening-balances', as_on ? { rows, as_on } : { rows });
+  }
   updateDistributor(id: string, data: object) { return this.patch(`/api/v1/distribution/distributors/${id}`, data); }
   getDistributorBilling(id: string) { return this.get(`/api/v1/distribution/distributors/${id}/billing-summary`); }
   getDistributorAgeing() { return this.get('/api/v1/distribution/distributors/ageing'); }

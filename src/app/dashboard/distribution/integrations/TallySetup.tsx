@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import api, { API_BASE_URL } from '../../../../lib/api';
 import { Modal, input, primaryBtn, ghostBtn, miniBtn, codeStyle, th, td } from './ui';
 import {
-  AlertTriangle, Building2, Check, CheckCircle2, Copy, EyeOff, Inbox, KeyRound, ListChecks, Package, Plug, Plus, RefreshCw,
+  AlertTriangle, ArrowDownToLine, Building2, Check, CheckCircle2, Copy, EyeOff, Inbox, KeyRound, ListChecks, Package, Plug, Plus, RefreshCw,
   Send, Settings2, ShoppingCart, Upload, XCircle, Download,
 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
@@ -542,6 +542,31 @@ function MastersModal({ integrationId, onClose }: { integrationId: string; onClo
   const toggle = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const canAct = status === 'new' || status === 'ignored';
 
+  // Carry the balances the connector pulled onto the dealers that are already linked.
+  // Separate from import because these dealers exist already — importing skips them.
+  const applyBalances = async () => {
+    const ok = await confirm({
+      title: 'Carry Tally balances over to dealers?',
+      message: 'Sets each linked dealer\u2019s opening balance to what Tally shows, dated today. A figure an admin typed by hand is left alone. Needs connector 0.5.3 or newer on the Tally PC.',
+      confirmLabel: 'Carry over',
+      confirmingLabel: 'Carrying over\u2026',
+      tone: 'default',
+      irreversible: false,
+    });
+    if (!ok) return;
+    setWorking(true);
+    try {
+      const r = await api.post<{ data: { applied: number; skipped_no_balance: number; failed: number } }>(
+        `${BASE}/${integrationId}/apply-balances`, {});
+      const d = r.data;
+      if (d.applied) toast.success(`${d.applied} dealer balances carried over from Tally`);
+      else toast.error('No balances to carry over yet \u2014 update the connector to 0.5.3 and pull dealers again');
+      if (d.failed) toast.error(`${d.failed} could not be updated`);
+      await load();
+    } catch (e: any) { toast.error(e.message || 'Failed'); }
+    finally { setWorking(false); }
+  };
+
   return (
     <Modal onClose={onClose} title="Review Tally data" subtitle="Import creates the product / dealer in Kinematic and links it to its Tally record, so vouchers use the exact Tally name." icon={ListChecks}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -563,7 +588,7 @@ function MastersModal({ integrationId, onClose }: { integrationId: string; onClo
                 <th style={th}>{canAct && <input type="checkbox" checked={sel.size === items.length} onChange={e => setSel(e.target.checked ? new Set(items.map(i => i.id)) : new Set())} />}</th>
                 <th style={th}>Name</th>
                 <th style={th}>{kind === 'party' ? 'GSTIN' : 'HSN / GST'}</th>
-                <th style={th}>{kind === 'party' ? 'Credit limit' : 'Unit'}</th>
+                <th style={th}>{kind === 'party' ? 'Balance in Tally' : 'Unit'}</th>
                 <th style={th}>{status === 'matched' ? 'Matched by' : ''}</th>
               </tr></thead>
               <tbody>
@@ -572,7 +597,7 @@ function MastersModal({ integrationId, onClose }: { integrationId: string; onClo
                     <td style={td}>{canAct && <input type="checkbox" checked={sel.has(i.id)} onChange={() => toggle(i.id)} />}</td>
                     <td style={td}>{i.name}</td>
                     <td style={td}>{kind === 'party' ? String(i.data.gstin || '—') : `${i.data.hsn_code || '—'} / ${i.data.gst_rate ?? 0}%`}</td>
-                    <td style={td}>{kind === 'party' ? String(i.data.credit_limit || '—') : String(i.data.unit || '—')}</td>
+                    <td style={td}>{kind === 'party' ? tallyBalance(i.data) : String(i.data.unit || '—')}</td>
                     <td style={td}><code style={codeStyle}>{i.match_method ?? ''}</code></td>
                   </tr>
                 ))}
@@ -598,10 +623,22 @@ function MastersModal({ integrationId, onClose }: { integrationId: string; onClo
               if (ok) run('import', { all_new: true });
             }}><InlineIcon icon={Upload} size={14} />Import all new ({total})</button>}
         </>}
+        {kind === 'party' && <button style={{ ...ghostBtn, ...iconBtn }} disabled={working} onClick={applyBalances}><InlineIcon icon={ArrowDownToLine} size={14} />Carry balances over</button>}
         <button style={ghostBtn} onClick={onClose}>Done</button>
       </div>
     </Modal>
   );
+}
+
+/** What Tally says the dealer owes: its closing balance, else its opening one. Cr reads negative. */
+function tallyBalance(data: Record<string, unknown>): string {
+  for (const k of ['closing_balance', 'opening_balance'] as const) {
+    const v = data[k];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      return `${v < 0 ? '-' : ''}\u20b9${Math.abs(v).toLocaleString('en-IN')}${v < 0 ? ' Cr' : ''}`;
+    }
+  }
+  return '—';
 }
 
 const sectionTitle: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 };

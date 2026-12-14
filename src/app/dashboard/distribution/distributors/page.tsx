@@ -6,7 +6,7 @@ import { INDIA_STATES, parseGstinClient, stateName } from '../../../../lib/india
 import PrefetchLink from '../../../../components/PrefetchLink';
 import { useTableSort, SortLabel } from '../../../../lib/tableSort';
 import { usePagination } from '../../../../components/shared/Pagination';
-import { AlertTriangle, CheckCircle2, RotateCcw, Trash2, Upload, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, CheckCircle2, RotateCcw, Trash2, Upload, XCircle } from 'lucide-react';
 import { IconButton } from '../../../../components/ui';
 import { InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -23,13 +23,21 @@ interface DistForm {
   credit_limit: string;
   payment_terms_days: string;
   salesman_id: string;
+  opening_balance: string;
 }
 
-const INIT: DistForm = { name: '', code: '', legal_name: '', gstin: '', state_code: '', pan: '', region: '', customer_class: 'distributor', credit_limit: '0', payment_terms_days: '0', salesman_id: '' };
+const INIT: DistForm = { name: '', code: '', legal_name: '', gstin: '', state_code: '', pan: '', region: '', customer_class: 'distributor', credit_limit: '0', payment_terms_days: '0', salesman_id: '', opening_balance: '' };
 
 // ── Dealer bulk-upload (import) ───────────────────────────────────────────────
 const IMPORT_HEADERS = ['code', 'name', 'sales_rep_email', 'legal_name', 'gstin', 'pan', 'state_code', 'customer_class', 'credit_limit', 'payment_terms_days', 'region', 'contact_name', 'contact_mobile', 'email', 'address_line1', 'address_line2', 'city', 'pincode'];
 const IMPORT_EXAMPLE = ['SS-DLR-01', 'Example Traders', 'rep@example.com', 'Example Traders Pvt Ltd', '27AABCM1234M1ZQ', 'AABCM1234M', '27', 'distributor', '500000', '30', 'Maharashtra', 'Ramesh', '9800000000', 'ramesh@example.com', '12 MG Road', '', 'Pune', '411001'];
+
+// ── Carry-forward balance upload ─────────────────────────────────────────────
+// Separate from the dealer import above: these dealers already exist (Solar Seeds has
+// 3,000+ that came over from Tally), so the import skips every row. This sheet matches
+// on code or name and UPDATES the balance.
+const BALANCE_HEADERS = ['code', 'name', 'opening_balance', 'as_on'];
+const BALANCE_EXAMPLE = ['SS-DLR-01', 'Example Traders', '125000.50', '2026-03-31'];
 
 // Minimal RFC-4180 CSV parser: handles quoted fields, embedded commas/newlines and "" escapes.
 function parseCsv(text: string): string[][] {
@@ -52,6 +60,12 @@ function parseCsv(text: string): string[][] {
 const csvCell = (v: string) => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 
 interface ImportResult { created: number; skipped: number; total: number; errors: Array<{ row?: number; code?: string; reason: string }> }
+interface BalanceResult {
+  updated: number; failed: number; total: number; as_on: string;
+  unmatched: Array<{ row: number; code?: string; name?: string }>; unmatched_count: number;
+  ambiguous: Array<{ row: number; name: string }>; ambiguous_count: number;
+  errors: Array<{ row: number; reason: string }>; error_count: number;
+}
 
 export default function DistributorsPage() {
   const confirm = useConfirm();
@@ -72,6 +86,13 @@ export default function DistributorsPage() {
   const [importBusy, setImportBusy] = useState(false);
   const [importErr, setImportErr] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  // Carry-forward balances (dealers that already exist)
+  const [showBalances, setShowBalances] = useState(false);
+  const [balRows, setBalRows] = useState<Record<string, string>[]>([]);
+  const [balFile, setBalFile] = useState('');
+  const [balBusy, setBalBusy] = useState(false);
+  const [balErr, setBalErr] = useState<string | null>(null);
+  const [balResult, setBalResult] = useState<BalanceResult | null>(null);
 
   const downloadTemplate = () => {
     const csv = [IMPORT_HEADERS.map(csvCell).join(','), IMPORT_EXAMPLE.map(csvCell).join(',')].join('\n');
@@ -109,6 +130,45 @@ export default function DistributorsPage() {
       if (res.created > 0) await load();
     } catch (e: any) { setImportErr(e?.message || 'Import failed'); }
     setImportBusy(false);
+  };
+
+  const downloadBalanceTemplate = () => {
+    const csv = [BALANCE_HEADERS.map(csvCell).join(','), BALANCE_EXAMPLE.map(csvCell).join(',')].join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'dealer-balances-template.csv'; a.click(); URL.revokeObjectURL(url);
+  };
+
+  const onPickBalanceFile = (file: File | undefined) => {
+    setBalErr(null); setBalResult(null); setBalRows([]); setBalFile('');
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const grid = parseCsv(String(reader.result || ''));
+        if (grid.length < 2) { setBalErr('File has no data rows.'); return; }
+        const header = grid[0].map(h => h.trim().toLowerCase());
+        if (!header.includes('opening_balance')) { setBalErr('CSV must have an \u201copening_balance\u201d column, plus \u201ccode\u201d or \u201cname\u201d. Use the template.'); return; }
+        if (!header.includes('code') && !header.includes('name')) { setBalErr('CSV must have a \u201ccode\u201d or \u201cname\u201d column so each row can be matched to a dealer.'); return; }
+        const rows = grid.slice(1).map(cells => {
+          const o: Record<string, string> = {};
+          header.forEach((h, idx) => { o[h] = (cells[idx] ?? '').trim(); });
+          return o;
+        }).filter(o => (o.code || o.name) && o.opening_balance !== '');
+        if (!rows.length) { setBalErr('No row had both a dealer and a balance.'); return; }
+        setBalRows(rows); setBalFile(file.name);
+      } catch { setBalErr('Could not read that file \u2014 make sure it is a CSV.'); }
+    };
+    reader.readAsText(file);
+  };
+
+  const runBalanceUpload = async () => {
+    setBalBusy(true); setBalErr(null); setBalResult(null);
+    try {
+      const r: any = await api.uploadDistributorOpeningBalances(balRows);
+      setBalResult((r?.data || r) as BalanceResult);
+      await load();
+    } catch (e: any) { setBalErr(e?.message || 'Upload failed'); }
+    setBalBusy(false);
   };
 
   const load = async () => {
@@ -169,6 +229,11 @@ export default function DistributorsPage() {
       }
       if (form.region) body.region = form.region;
       if (form.salesman_id) body.salesman_id = form.salesman_id;
+      // What this dealer already owed before Kinematic. Blank means nothing carried over.
+      if (form.opening_balance.trim() !== '' && Number.isFinite(Number(form.opening_balance))) {
+        body.opening_balance = Number(form.opening_balance);
+        body.opening_balance_as_on = new Date().toISOString().slice(0, 10);
+      }
       await api.createDistributor(body);
       setShowForm(false); setForm(INIT); setVerifyMsg(null);
       await load();
@@ -238,10 +303,79 @@ export default function DistributorsPage() {
     <div>
       <PageHeader title="Distributors" subtitle="Stockists, distributors, wholesalers" right={
         <div style={{ display: 'flex', gap: 8 }}>
-          <Btn variant="ghost" onClick={() => { setShowImport((s) => !s); setShowForm(false); }}>{showImport ? 'Close Import' : 'Import dealers'}</Btn>
-          <Btn onClick={() => { setShowForm((s) => !s); setShowImport(false); }}>{showForm ? 'Cancel' : 'Add Distributor'}</Btn>
+          <Btn variant="ghost" onClick={() => { setShowImport((s) => !s); setShowForm(false); setShowBalances(false); }}>{showImport ? 'Close Import' : 'Import dealers'}</Btn>
+          <Btn variant="ghost" onClick={() => { setShowBalances((s) => !s); setShowForm(false); setShowImport(false); }}>{showBalances ? 'Close Balances' : 'Upload balances'}</Btn>
+          <Btn onClick={() => { setShowForm((s) => !s); setShowImport(false); setShowBalances(false); }}>{showForm ? 'Cancel' : 'Add Distributor'}</Btn>
         </div>
       } />
+
+      {showBalances && (
+        <Card style={{ marginBottom: 22 }}>
+          <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}><InlineIcon icon={ArrowDownToLine} size={16} style={{ color: 'var(--dim)' }} />Carry-forward balances</div>
+          <ol style={{ margin: '0 0 12px', paddingLeft: 18, lineHeight: 1.8, fontSize: 12, color: 'var(--text-dim)' }}>
+            <li>For dealers that are <strong>already here</strong> — what each owed before Kinematic went live. (Importing dealers skips a code that exists, so it cannot set this.)</li>
+            <li><a onClick={downloadBalanceTemplate} style={{ color: 'var(--primary)', fontWeight: 700, cursor: 'pointer' }}>Download the template</a>: <strong>opening_balance</strong> plus <strong>code</strong> or <strong>name</strong>. A credit balance (an advance the dealer holds) is negative. <strong>as_on</strong> is the date the figure was true, and the balance ages from it.</li>
+            <li>Re-uploading overwrites, so a corrected sheet can be sent again. A figure loaded here is kept even if Tally balances are carried over later.</li>
+          </ol>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input type="file" accept=".csv,text/csv" onChange={(e) => onPickBalanceFile(e.target.files?.[0])} style={{ fontSize: 12, color: 'var(--text)' }} />
+            {balFile && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{balFile} · {balRows.length} row{balRows.length === 1 ? '' : 's'}</span>}
+          </div>
+
+          {balErr && <div style={{ marginTop: 10, color: 'var(--primary)', fontSize: 12 }}>{balErr}</div>}
+
+          {balRows.length > 0 && !balResult && (
+            <div style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>Preview (first 5)</div>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead><tr><Th>Code</Th><Th>Name</Th><Th style={{ textAlign: 'right' }}>Balance</Th><Th>As at</Th></tr></thead>
+                <tbody>
+                  {balRows.slice(0, 5).map((r, i) => (
+                    <tr key={i}>
+                      <Td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12 }}>{r.code || '—'}</Td>
+                      <Td>{r.name || '—'}</Td>
+                      <Td style={{ textAlign: 'right' }}>{r.opening_balance}</Td>
+                      <Td style={{ fontSize: 12, color: 'var(--text-dim)' }}>{r.as_on || 'today'}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ marginTop: 14, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <Btn variant="ghost" onClick={() => { setBalRows([]); setBalFile(''); }}>Clear</Btn>
+                <Btn disabled={balBusy} onClick={runBalanceUpload}>{balBusy ? 'Uploading…' : `Set ${balRows.length} balance${balRows.length === 1 ? '' : 's'}`}</Btn>
+              </div>
+            </div>
+          )}
+
+          {balResult && (
+            <div style={{ marginTop: 14, fontSize: 13 }}>
+              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                <span style={{ color: 'var(--green)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={CheckCircle2} size={14} />{balResult.updated} updated</span>
+                {!!balResult.unmatched_count && <span style={{ color: 'var(--primary)' }}>{balResult.unmatched_count} matched no dealer</span>}
+                {!!balResult.ambiguous_count && <span style={{ color: 'var(--accent)' }}>{balResult.ambiguous_count} name{balResult.ambiguous_count === 1 ? '' : 's'} shared by more than one dealer</span>}
+                {!!balResult.error_count && <span style={{ color: 'var(--primary)' }}>{balResult.error_count} bad row{balResult.error_count === 1 ? '' : 's'}</span>}
+                <span style={{ color: 'var(--text-dim)' }}>of {balResult.total} rows · as at {balResult.as_on}</span>
+              </div>
+              {(balResult.unmatched?.length || balResult.ambiguous?.length || balResult.errors?.length) ? (
+                <div style={{ marginTop: 8, maxHeight: 160, overflow: 'auto', background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                  {(balResult.unmatched || []).slice(0, 50).map((u, i) => (
+                    <div key={`u${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {u.row}: no dealer matches {u.code ? `code ${u.code}` : `name “${u.name}”`}</div>
+                  ))}
+                  {(balResult.ambiguous || []).slice(0, 50).map((a, i) => (
+                    <div key={`a${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {a.row}: “{a.name}” is the name of more than one dealer — give the code instead</div>
+                  ))}
+                  {(balResult.errors || []).slice(0, 50).map((e, i) => (
+                    <div key={`e${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {e.row}: {e.reason}</div>
+                  ))}
+                </div>
+              ) : null}
+              <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+                <Btn variant="ghost" onClick={() => { setBalResult(null); setBalRows([]); setBalFile(''); }}>Upload another</Btn>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       {showImport && (
         <Card style={{ marginBottom: 22 }}>
@@ -366,6 +500,7 @@ export default function DistributorsPage() {
             <Field label="Region"          value={form.region}             onChange={(v) => setForm({ ...form, region: v })} />
             <Field label="Credit Limit (₹)"     value={form.credit_limit}        onChange={(v) => setForm({ ...form, credit_limit: v })} />
             <Field label="Payment Terms (days)" value={form.payment_terms_days}  onChange={(v) => setForm({ ...form, payment_terms_days: v })} />
+            <Field label="Opening Balance (₹)"   value={form.opening_balance}     onChange={(v) => setForm({ ...form, opening_balance: v })} placeholder="Owed before Kinematic · negative = advance held" />
             <div style={{ gridColumn: 'span 2' }}>
               <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>Sales Rep</div>
               <select value={form.salesman_id} onChange={(e) => setForm({ ...form, salesman_id: e.target.value })}
@@ -436,12 +571,13 @@ export default function DistributorsPage() {
   );
 }
 
-function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function Field({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
     <div>
       <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
       <input
         value={value}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         style={{ width: '100%', background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', color: 'var(--text)', fontSize: 13, outline: 'none' }}
       />
