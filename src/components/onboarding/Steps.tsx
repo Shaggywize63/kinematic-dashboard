@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type R
 import { T } from '../ui';
 import { KiniWorking, type KiniMood } from './Kini';
 import {
-  MANUAL_ROLES, canPinFieldTiles, credentialsCsv, crmTiles, ffmTiles, fieldKey, importUsers, manualUsers, needsOptions, onboardingApi, onboardingError, readTable, rowsToUsers,
-  type Answers, type DraftField, type DraftForm, type DraftMode, type DraftQuestion, type DraftStage, type ImportResult, type ImportedUser, type ManualRow, type OnboardingState, type StepId,
+  LETTER_CHOICES, MANUAL_ROLES, WEEK_OFF_CHOICES, canPinFieldTiles, credentialsCsv, crmTiles, ffmTiles, fieldKey, importUsers, manualUsers, needsOptions, onboardingApi, onboardingError, readTable, rowsToUsers,
+  type Answers, type DraftField, type DraftForm, type DraftMode, type DraftQuestion, type DraftStage, type HrDraft, type ImportResult, type ImportedUser, type ManualRow, type OnboardingState, type StepId,
 } from '../../lib/onboarding';
 
 /**
@@ -162,6 +162,11 @@ const STEP_BLURB: Partial<Record<StepId, [string, string]>> = {
   field: ['Attendance', 'Shifts, weekly off, check-in rules'],
   supply: ['Supply chain', 'How your goods reach customers'],
   expenses: ['Expenses', 'What you reimburse, and the limits'],
+  hr_org: ['Your company', 'Entities, sites, departments, job titles'],
+  hr_time: ['Time & leave', 'Shifts, weekly off, leave, holidays'],
+  hr_payroll: ['Payroll', 'Pay calendar, deductions, salary heads'],
+  hr_lifecycle: ['Joining & exit', 'Checklists, probation, letters'],
+  hr_privacy: ['Personal data', 'How long records are kept'],
   insights: ['Your dashboard', 'Only the numbers you care about'],
 };
 
@@ -915,5 +920,418 @@ function PreviewTile({ title, delay }: { title: string; delay: number }) {
         <path d={d} fill="none" stroke="var(--red)" strokeWidth={1.6} strokeLinecap="round" />
       </svg>
     </div>
+  );
+}
+
+// ── HRMS ─────────────────────────────────────────────────────────────────────
+//
+// Five steps, in the order someone actually sets HR up: the company and its structure, then time and
+// leave, then pay, then joining and exit, then how long records are kept. Each maps to exactly one
+// HRMS area on the server (HR_STEP_AREAS), so the step appearing at all IS the entitlement check —
+// there is no second gate to apply inside one.
+//
+// KINI drafts the structure, the shifts and leave, and the salary components in ONE call, because they
+// come from one read of the business. `hr_org` fetches it and seeds all three steps, so a client who
+// reaches the pay step has their components already waiting rather than a second wait for the model.
+
+/** Seeds hr_org, hr_time and hr_payroll from one draft. Returns what to say once it lands. */
+function seedFromHrDraft(d: HrDraft, patch: StepProps['patch'], answers: Answers): string {
+  patch('hr_org', {
+    departments: d.departments.map((x) => ({ name: x.name, enabled: true })),
+    designations: d.designations.map((x) => ({ name: x.name, grade: x.grade, enabled: true })),
+    source: d.source,
+  });
+  // Only seed the later steps where the admin has not already been there and changed something.
+  if (!answers.hr_time?.shifts?.length) {
+    patch('hr_time', {
+      shifts: d.shifts.map((s) => ({ ...s, enabled: true })),
+      leave_types: d.leave_types.map((l) => ({ ...l, enabled: true })),
+      source: d.source,
+    });
+  }
+  if (!answers.hr_payroll?.components?.length) {
+    patch('hr_payroll', { components: d.salary_components.map((c) => ({ ...c, enabled: true })), source: d.source });
+  }
+  return `Here is my draft: <b>${d.departments.length} departments</b> and ${d.designations.length} job titles, plus the shifts, leave types and salary heads I would use for your business. Use it as it is, or edit any of it.`;
+}
+
+export function HrOrg({ state, answers, patch, say, setMood, setBusy }: StepProps) {
+  const O = answers.hr_org ?? {};
+  const [drafting, setDrafting] = useState(false);
+  const [newDept, setNewDept] = useState('');
+  const [newDesig, setNewDesig] = useState('');
+
+  useEffect(() => {
+    if (!O.entity_name) patch('hr_org', { entity_name: state.client?.name ?? '', code_prefix: 'EMP-', sites: [{ name: 'Head office', city: '', state: '', metro: false }] });
+    if (O.departments?.length) { say('Your company structure. Change anything that is not right — this is what every employee record hangs off.'); return; }
+    let alive = true;
+    setDrafting(true); setBusy(true); setMood('think'); say('A moment — working out the departments and job titles your business would have.');
+    onboardingApi.draftHrSetup()
+      .then((d) => { if (alive) { setMood('cheer', 1800); say(seedFromHrDraft(d, patch, answers)); } })
+      .catch((e) => { if (alive) say(onboardingError(e, 'I could not draft the structure just now. Add your departments below, or carry on and do it in HR → Settings later.')); })
+      .finally(() => { if (alive) { setDrafting(false); setBusy(false); } });
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (drafting) return <KiniWorking lines={['Reading about your business', 'Working out how your teams are split', 'Drafting departments and job titles', 'Lining up shifts, leave and salary heads']} />;
+
+  const mode: DraftMode = O.mode ?? 'as_is';
+  const sites = O.sites ?? [];
+  const depts = O.departments ?? [];
+  const desigs = O.designations ?? [];
+  const setSite = (i: number, next: Partial<NonNullable<NonNullable<Answers['hr_org']>['sites']>[number]>) =>
+    patch('hr_org', { sites: sites.map((s, k) => (k === i ? { ...s, ...next } : s)) });
+  const prefixOk = /^[A-Za-z0-9-]{2,8}$/.test((O.code_prefix ?? '').trim());
+
+  return (
+    <>
+      <Heading title="Your company, as HR sees it.">An employee record belongs to a legal entity, sits at a site, and carries a department and a job title. This sets those up.</Heading>
+
+      <Q hint="The name on your payroll filings and letters — not necessarily your brand name.">Registered name</Q>
+      <input aria-label="Registered name" value={O.entity_name ?? ''} onChange={(e) => patch('hr_org', { entity_name: e.target.value })}
+        placeholder="e.g. Kinematic Technologies Private Limited" style={{ ...inputStyle, width: '100%', maxWidth: 460 }} />
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 9 }}>
+        <input aria-label="PAN" value={O.pan ?? ''} onChange={(e) => patch('hr_org', { pan: e.target.value.toUpperCase() })}
+          placeholder="PAN (optional)" maxLength={10} style={{ ...inputStyle, width: 165, fontFamily: T.mono, letterSpacing: '.04em' }} />
+        <input aria-label="GSTIN" value={O.gstin ?? ''} onChange={(e) => patch('hr_org', { gstin: e.target.value.toUpperCase() })}
+          placeholder="GSTIN (optional)" maxLength={15} style={{ ...inputStyle, width: 215, fontFamily: T.mono, letterSpacing: '.04em' }} />
+      </div>
+
+      <Q hint="Where people work. Professional tax and the Labour Welfare Fund follow the state a site is in, so the state matters.">Your sites</Q>
+      {sites.map((s, i) => (
+        <div key={i} data-testid="hr-site-row" style={editRow}>
+          <input aria-label={`Site ${i + 1} name`} value={s.name} onChange={(e) => setSite(i, { name: e.target.value })} placeholder="Site name" style={{ ...inputStyle, flex: '2 1 150px', fontSize: 13.5, padding: '7px 9px' }} />
+          <input aria-label={`Site ${i + 1} city`} value={s.city} onChange={(e) => setSite(i, { city: e.target.value })} placeholder="City" style={{ ...inputStyle, flex: '1 1 110px', fontSize: 13.5, padding: '7px 9px' }} />
+          <input aria-label={`Site ${i + 1} state`} value={s.state} onChange={(e) => setSite(i, { state: e.target.value })} placeholder="State" style={{ ...inputStyle, flex: '1 1 110px', fontSize: 13.5, padding: '7px 9px' }} />
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: T.dim, whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={s.metro === true} onChange={(e) => setSite(i, { metro: e.target.checked })} style={tick} />
+            Metro
+          </label>
+          {sites.length > 1 && <RemoveButton label={`Remove ${s.name || `site ${i + 1}`}`} onClick={() => patch('hr_org', { sites: sites.filter((_, k) => k !== i) })} />}
+        </div>
+      ))}
+      <button type="button" onClick={() => patch('hr_org', { sites: [...sites, { name: '', city: '', state: '', metro: false }] })} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 12px', marginTop: 9 }}>Add a site</button>
+      <p style={{ fontSize: 12, color: T.dim, marginTop: 6 }}>Metro changes the house-rent exemption in a payslip — tick it for Mumbai, Delhi, Kolkata and Chennai.</p>
+
+      <Q>Departments and job titles</Q>
+      <DraftChoice mode={mode} onChange={(m) => { patch('hr_org', { mode: m }); say(m === 'edit' ? 'Go ahead — rename, untick what you do not have, add your own.' : 'Good. I will create these exactly as shown.'); }} noun="structure" />
+      {mode === 'as_is' ? (
+        <div data-testid="hr-structure-preview">
+          <Chips>{depts.filter((d) => d.enabled !== false && d.name.trim()).map((d, i) => (
+            <span key={d.name} className="kini-enter" style={{ ...rowBox, animationDelay: `${i * 40}ms` }}>{d.name}</span>
+          ))}</Chips>
+          <div style={{ height: 9 }} />
+          <Chips>{desigs.filter((d) => d.enabled !== false && d.name.trim()).map((d, i) => (
+            <span key={d.name} className="kini-enter" style={{ ...rowBox, animationDelay: `${i * 40}ms`, color: T.dim }}>
+              {d.name}{d.grade ? <span style={tag}>{d.grade}</span> : null}
+            </span>
+          ))}</Chips>
+        </div>
+      ) : (
+        <div data-testid="hr-structure-editor" className="kini-enter">
+          <p style={{ fontSize: 12.5, color: T.dim, margin: '0 0 6px' }}>Departments</p>
+          {depts.map((d, i) => (
+            <div key={i} style={{ ...editRow, opacity: d.enabled !== false ? 1 : 0.55 }}>
+              <input type="checkbox" aria-label={`Include ${d.name || `department ${i + 1}`}`} checked={d.enabled !== false}
+                onChange={(e) => patch('hr_org', { departments: depts.map((x, k) => (k === i ? { ...x, enabled: e.target.checked } : x)) })} style={tick} />
+              <input aria-label={`Department ${i + 1} name`} value={d.name} onChange={(e) => patch('hr_org', { departments: depts.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)) })}
+                style={{ ...inputStyle, flex: '1 1 180px', fontSize: 13.5, padding: '7px 9px' }} />
+              <RemoveButton label={`Remove ${d.name || `department ${i + 1}`}`} onClick={() => patch('hr_org', { departments: depts.filter((_, k) => k !== i) })} />
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, margin: '9px 0 16px', flexWrap: 'wrap' }}>
+            <input aria-label="Add a department" value={newDept} onChange={(e) => setNewDept(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && newDept.trim()) { e.preventDefault(); patch('hr_org', { departments: [...depts, { name: newDept.trim(), enabled: true }] }); setNewDept(''); } }}
+              placeholder="Another department" style={{ ...inputStyle, flex: 1, minWidth: 180 }} />
+            <button type="button" onClick={() => { if (newDept.trim()) { patch('hr_org', { departments: [...depts, { name: newDept.trim(), enabled: true }] }); setNewDept(''); } }} style={btnGhost}>Add</button>
+          </div>
+
+          <p style={{ fontSize: 12.5, color: T.dim, margin: '0 0 6px' }}>Job titles</p>
+          {desigs.map((d, i) => (
+            <div key={i} style={{ ...editRow, opacity: d.enabled !== false ? 1 : 0.55 }}>
+              <input type="checkbox" aria-label={`Include ${d.name || `job title ${i + 1}`}`} checked={d.enabled !== false}
+                onChange={(e) => patch('hr_org', { designations: desigs.map((x, k) => (k === i ? { ...x, enabled: e.target.checked } : x)) })} style={tick} />
+              <input aria-label={`Job title ${i + 1} name`} value={d.name} onChange={(e) => patch('hr_org', { designations: desigs.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)) })}
+                style={{ ...inputStyle, flex: '2 1 160px', fontSize: 13.5, padding: '7px 9px' }} />
+              <input aria-label={`Job title ${i + 1} grade`} value={d.grade ?? ''} onChange={(e) => patch('hr_org', { designations: desigs.map((x, k) => (k === i ? { ...x, grade: e.target.value } : x)) })}
+                placeholder="Grade" style={{ ...inputStyle, flex: '1 1 90px', fontSize: 13.5, padding: '7px 9px' }} />
+              <RemoveButton label={`Remove ${d.name || `job title ${i + 1}`}`} onClick={() => patch('hr_org', { designations: desigs.filter((_, k) => k !== i) })} />
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8, marginTop: 9, flexWrap: 'wrap' }}>
+            <input aria-label="Add a job title" value={newDesig} onChange={(e) => setNewDesig(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && newDesig.trim()) { e.preventDefault(); patch('hr_org', { designations: [...desigs, { name: newDesig.trim(), grade: null, enabled: true }] }); setNewDesig(''); } }}
+              placeholder="Another job title" style={{ ...inputStyle, flex: 1, minWidth: 180 }} />
+            <button type="button" onClick={() => { if (newDesig.trim()) { patch('hr_org', { designations: [...desigs, { name: newDesig.trim(), grade: null, enabled: true }] }); setNewDesig(''); } }} style={btnGhost}>Add</button>
+          </div>
+        </div>
+      )}
+
+      <Q hint="Employee numbers run from this, in order — EMP-0001, EMP-0002. Letters, digits and hyphens, two to eight characters.">Employee numbers start with</Q>
+      <input aria-label="Employee code prefix" value={O.code_prefix ?? ''} onChange={(e) => patch('hr_org', { code_prefix: e.target.value })}
+        placeholder="EMP-" maxLength={8} style={{ ...inputStyle, width: 150, fontFamily: T.mono, borderColor: (O.code_prefix ?? '').trim() && !prefixOk ? T.warn : T.border }} />
+      {(O.code_prefix ?? '').trim() && !prefixOk && <small style={{ display: 'block', fontSize: 12, color: T.warn, marginTop: 5 }}>Two to eight characters, letters, digits and hyphens only. Until this is valid I will leave the prefix alone.</small>}
+    </>
+  );
+}
+
+export function HrTime({ state, answers, patch, say, setMood }: StepProps) {
+  const Tm = answers.hr_time ?? {};
+  const cat = state.catalogue.hr ?? {};
+  const weekOffs = cat.week_offs?.length ? cat.week_offs : WEEK_OFF_CHOICES;
+  const shifts = Tm.shifts ?? [];
+  const leaves = Tm.leave_types ?? [];
+  const holidays = Tm.holidays ?? [];
+
+  useEffect(() => {
+    if (Tm.week_off === undefined) patch('hr_time', { week_off: 'sunday', grace_minutes: 15, holiday_state: 'All India' });
+    // The shifts and leave types normally arrive with the structure draft on the first HR step. A client
+    // whose grants start at Time has not seen that step, so fall back to the catalogue's templates.
+    if (!shifts.length) patch('hr_time', { shifts: [{ name: 'General shift', start: '09:30', end: '18:30', break_minutes: 30, enabled: true }] });
+    if (!leaves.length && cat.leave_types?.length) {
+      patch('hr_time', { leave_types: cat.leave_types.slice(0, 5).map((l) => ({ ...l, enabled: true })) });
+    }
+    say('Shifts decide who counts as late; leave types decide what people can apply for. Both can be tuned later, but the leave accruals are painful to change after a year of balances — so get these roughly right now.');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setShift = (i: number, next: Partial<NonNullable<NonNullable<Answers['hr_time']>['shifts']>[number]>) =>
+    patch('hr_time', { shifts: shifts.map((s, k) => (k === i ? { ...s, ...next } : s)) });
+  const setLeave = (i: number, next: Partial<NonNullable<NonNullable<Answers['hr_time']>['leave_types']>[number]>) =>
+    patch('hr_time', { leave_types: leaves.map((l, k) => (k === i ? { ...l, ...next } : l)) });
+  const paidDays = leaves.filter((l) => l.enabled !== false && l.paid).reduce((n, l) => n + (Number(l.annual) || 0), 0);
+
+  return (
+    <>
+      <Heading title="The working day, and time off.">Attendance is counted against a shift, and leave against a balance. This sets up both.</Heading>
+
+      <Q hint="Most companies need one. Add a second if you run a night or a factory shift.">Shifts</Q>
+      {shifts.map((s, i) => (
+        <div key={i} data-testid="hr-shift-row" style={{ ...editRow, opacity: s.enabled !== false ? 1 : 0.55 }}>
+          <input type="checkbox" aria-label={`Include ${s.name || `shift ${i + 1}`}`} checked={s.enabled !== false} onChange={(e) => setShift(i, { enabled: e.target.checked })} style={tick} />
+          <input aria-label={`Shift ${i + 1} name`} value={s.name} onChange={(e) => setShift(i, { name: e.target.value })} placeholder="Shift name" style={{ ...inputStyle, flex: '2 1 140px', fontSize: 13.5, padding: '7px 9px' }} />
+          <input type="time" aria-label={`Shift ${i + 1} starts`} value={s.start} onChange={(e) => setShift(i, { start: e.target.value })} style={{ ...inputStyle, fontSize: 13.5, padding: '7px 9px' }} />
+          <span style={{ color: T.dim, fontSize: 13 }}>to</span>
+          <input type="time" aria-label={`Shift ${i + 1} ends`} value={s.end} onChange={(e) => setShift(i, { end: e.target.value })} style={{ ...inputStyle, fontSize: 13.5, padding: '7px 9px' }} />
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: T.dim }}>
+            break
+            <input type="number" min={0} max={180} aria-label={`Shift ${i + 1} break minutes`} value={s.break_minutes ?? 30} onChange={(e) => setShift(i, { break_minutes: Math.max(0, Number(e.target.value) || 0) })}
+              style={{ ...inputStyle, width: 70, fontSize: 13.5, padding: '7px 9px', fontVariantNumeric: 'tabular-nums' }} />
+            min
+          </span>
+          {shifts.length > 1 && <RemoveButton label={`Remove ${s.name || `shift ${i + 1}`}`} onClick={() => patch('hr_time', { shifts: shifts.filter((_, k) => k !== i) })} />}
+        </div>
+      ))}
+      {shifts.length < 4 && (
+        <button type="button" onClick={() => patch('hr_time', { shifts: [...shifts, { name: '', start: '09:00', end: '18:00', break_minutes: 30, enabled: true }] })} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 12px', marginTop: 9 }}>Add a shift</button>
+      )}
+
+      <Q hint="Checking in within this window still counts as on time.">How much leeway in the morning?</Q>
+      <Chips>{[0, 10, 15, 30].map((g) => <Chip key={g} on={(Tm.grace_minutes ?? 15) === g} onClick={() => patch('hr_time', { grace_minutes: g })}>{g === 0 ? 'None' : `${g} minutes`}</Chip>)}</Chips>
+
+      <Q hint="The pattern a roster is built from. Individual rosters can still differ.">Weekly off</Q>
+      <Grid min={200}>
+        {weekOffs.map((w) => (
+          <OptionCard key={w.id} on={Tm.week_off === w.id} title={w.label} onClick={() => { patch('hr_time', { week_off: w.id }); setMood('nod', 500); }} />
+        ))}
+      </Grid>
+
+      <Q hint="Tick what you give, and set the days a year. Unpaid types carry no balance.">Leave types</Q>
+      {leaves.map((l, i) => (
+        <div key={i} data-testid="hr-leave-row" style={{ ...editRow, opacity: l.enabled !== false ? 1 : 0.55 }}>
+          <input type="checkbox" aria-label={`Offer ${l.name || l.code}`} checked={l.enabled !== false} onChange={(e) => setLeave(i, { enabled: e.target.checked })} style={tick} />
+          <input aria-label={`Leave type ${i + 1} name`} value={l.name} onChange={(e) => setLeave(i, { name: e.target.value })} style={{ ...inputStyle, flex: '2 1 150px', fontSize: 13.5, padding: '7px 9px' }} />
+          <input aria-label={`Leave type ${i + 1} code`} value={l.code} onChange={(e) => setLeave(i, { code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16) })}
+            style={{ ...inputStyle, width: 86, fontSize: 13, padding: '7px 9px', fontFamily: T.mono }} />
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: T.dim }}>
+            <input type="number" min={0} max={365} aria-label={`${l.name || l.code} days a year`} value={l.annual} onChange={(e) => setLeave(i, { annual: Math.max(0, Number(e.target.value) || 0) })}
+              style={{ ...inputStyle, width: 70, fontSize: 13.5, padding: '7px 9px', fontVariantNumeric: 'tabular-nums' }} />
+            days / year
+          </span>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: T.dim, whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={l.paid} onChange={(e) => setLeave(i, { paid: e.target.checked })} style={tick} />Paid
+          </label>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: T.dim, whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={l.carry_forward} onChange={(e) => setLeave(i, { carry_forward: e.target.checked })} style={tick} />Carries over
+          </label>
+          <RemoveButton label={`Remove ${l.name || l.code}`} onClick={() => patch('hr_time', { leave_types: leaves.filter((_, k) => k !== i) })} />
+          {l.audience !== 'all' && <small style={{ ...hintLine, color: T.dim }}>Offered to {l.audience === 'female' ? 'women' : 'men'} only.</small>}
+        </div>
+      ))}
+      {!leaves.length && <p style={{ fontSize: 13, color: T.mute }}>No leave types yet. You can add them in HR → Time & leave.</p>}
+      {paidDays > 0 && <p style={{ fontSize: 12.5, color: T.dim, marginTop: 8 }}>That is <b style={{ color: T.text, fontVariantNumeric: 'tabular-nums' }}>{paidDays}</b> paid days a year, before public holidays.</p>}
+
+      <Q hint="The ones everyone gets. Optional and restricted holidays are added later, in HR → Time & leave.">Public holidays</Q>
+      <input aria-label="Which state this holiday list is for" value={Tm.holiday_state ?? ''} onChange={(e) => patch('hr_time', { holiday_state: e.target.value })}
+        placeholder="Which state — or All India" style={{ ...inputStyle, width: 240, marginBottom: 4 }} />
+      {holidays.map((h, i) => (
+        <div key={i} data-testid="hr-holiday-row" style={editRow}>
+          <input type="date" aria-label={`Holiday ${i + 1} date`} value={h.date} onChange={(e) => patch('hr_time', { holidays: holidays.map((x, k) => (k === i ? { ...x, date: e.target.value } : x)) })}
+            style={{ ...inputStyle, fontSize: 13.5, padding: '7px 9px' }} />
+          <input aria-label={`Holiday ${i + 1} name`} value={h.name} onChange={(e) => patch('hr_time', { holidays: holidays.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)) })}
+            placeholder="e.g. Independence Day" style={{ ...inputStyle, flex: '1 1 180px', fontSize: 13.5, padding: '7px 9px' }} />
+          <RemoveButton label={`Remove ${h.name || `holiday ${i + 1}`}`} onClick={() => patch('hr_time', { holidays: holidays.filter((_, k) => k !== i) })} />
+        </div>
+      ))}
+      <button type="button" onClick={() => patch('hr_time', { holidays: [...holidays, { date: '', name: '' }] })} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 12px', marginTop: 9 }}>Add a holiday</button>
+      {!holidays.length && <p style={{ fontSize: 12.5, color: T.dim, marginTop: 6 }}>Skip this if you would rather add the whole year at once later — nothing else waits on it.</p>}
+    </>
+  );
+}
+
+export function HrPayroll({ state, answers, patch, say, setMood }: StepProps) {
+  const P = answers.hr_payroll ?? {};
+  const cat = state.catalogue.hr ?? {};
+  const cycles = cat.pay_cycles?.length ? cat.pay_cycles : ['monthly', 'fortnightly', 'weekly'];
+  const cutoffs = cat.cutoffs?.length ? cat.cutoffs : ['last_day', '25th', '20th', '15th'];
+  const statutory = cat.statutory?.length ? cat.statutory : [];
+  const components = P.components ?? [];
+
+  useEffect(() => {
+    if (!P.cycle) patch('hr_payroll', { cycle: 'monthly', cutoff: 'last_day', pay_day: 7, statutory: ['pf', 'pt', 'tds'], default_regime: 'new', overtime_multiplier: 2 });
+    say('What you tick here becomes every new joiner’s default — so a person added next month already has the right deductions on their record.');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setComponent = (i: number, next: Partial<NonNullable<NonNullable<Answers['hr_payroll']>['components']>[number]>) =>
+    patch('hr_payroll', { components: components.map((c, k) => (k === i ? { ...c, ...next } : c)) });
+  const live = components.filter((c) => c.enabled !== false);
+  const earnings = live.filter((c) => c.kind === 'earning').reduce((n, c) => n + (Number(c.of_ctc_pct) || 0), 0);
+
+  return (
+    <>
+      <Heading title="How you pay people.">The pay calendar, the deductions this establishment is covered by, and the heads a salary is split into.</Heading>
+
+      <Q>How often is pay run?</Q>
+      <Chips>{cycles.map((c) => <Chip key={c} on={P.cycle === c} onClick={() => patch('hr_payroll', { cycle: c as NonNullable<Answers['hr_payroll']>['cycle'] })}>{CYCLE_LABEL[c] ?? c}</Chip>)}</Chips>
+
+      <Q hint="The day attendance is counted up to. Anything after it falls into the next run.">Attendance is counted to</Q>
+      <Chips>{cutoffs.map((c) => <Chip key={c} on={P.cutoff === c} onClick={() => patch('hr_payroll', { cutoff: c as NonNullable<Answers['hr_payroll']>['cutoff'] })}>{CUTOFF_LABEL[c] ?? c}</Chip>)}</Chips>
+
+      <Q hint="The day money reaches an account.">Pay day</Q>
+      <Num id="ob-hr-payday" value={P.pay_day} onChange={(n) => patch('hr_payroll', { pay_day: Math.min(31, Math.max(1, n)) })} prefix="The" suffix="of the month" min={1} />
+
+      <Q hint="Tick what applies to you. If you are unsure about one, leave it off — turning it on later is easy, and a wrong deduction is not.">Which of these apply?</Q>
+      {statutory.map((f) => (
+        <Toggle key={f.id} on={(P.statutory ?? []).includes(f.id)} onChange={() => patch('hr_payroll', { statutory: toggleIn(P.statutory, f.id) })} label={f.label} hint={f.hint} />
+      ))}
+      {!statutory.length && <p style={{ fontSize: 13, color: T.mute }}>Set these up in HR → Payroll → Settings.</p>}
+
+      <Q hint="Each person can still choose for themselves when they file their declaration.">Default income-tax regime</Q>
+      <Chips>
+        <Chip on={P.default_regime === 'new'} onClick={() => patch('hr_payroll', { default_regime: 'new' })}>New regime</Chip>
+        <Chip on={P.default_regime === 'old'} onClick={() => patch('hr_payroll', { default_regime: 'old' })}>Old regime</Chip>
+      </Chips>
+
+      <Q hint="A salary is split into these heads, each a share of the whole cost to company. Basic is usually 40–50%.">Salary structure</Q>
+      {components.map((c, i) => (
+        <div key={i} data-testid="hr-component-row" style={{ ...editRow, opacity: c.enabled !== false ? 1 : 0.55 }}>
+          <input type="checkbox" aria-label={`Include ${c.name || `component ${i + 1}`}`} checked={c.enabled !== false} onChange={(e) => setComponent(i, { enabled: e.target.checked })} style={tick} />
+          <input aria-label={`Component ${i + 1} name`} value={c.name} onChange={(e) => setComponent(i, { name: e.target.value })} style={{ ...inputStyle, flex: '2 1 150px', fontSize: 13.5, padding: '7px 9px' }} />
+          <select aria-label={`Component ${i + 1} kind`} value={c.kind} onChange={(e) => setComponent(i, { kind: e.target.value as 'earning' | 'deduction' })} style={{ ...inputStyle, width: 120, fontSize: 13.5, padding: '7px 9px' }}>
+            <option value="earning">Earning</option>
+            <option value="deduction">Deduction</option>
+          </select>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: T.dim }}>
+            <input type="number" min={0} max={100} aria-label={`${c.name || `component ${i + 1}`} share of CTC`} value={c.of_ctc_pct}
+              onChange={(e) => setComponent(i, { of_ctc_pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+              style={{ ...inputStyle, width: 74, fontSize: 13.5, padding: '7px 9px', fontVariantNumeric: 'tabular-nums' }} />
+            % of CTC
+          </span>
+          <RemoveButton label={`Remove ${c.name || `component ${i + 1}`}`} onClick={() => patch('hr_payroll', { components: components.filter((_, k) => k !== i) })} />
+        </div>
+      ))}
+      <button type="button" onClick={() => patch('hr_payroll', { components: [...components, { name: '', kind: 'earning', of_ctc_pct: 0, enabled: true }] })} style={{ ...btnGhost, fontSize: 12.5, padding: '6px 12px', marginTop: 9 }}>Add a head</button>
+      {live.length > 0 && (
+        <p style={{ fontSize: 12.5, color: earnings > 100 ? T.warn : T.dim, marginTop: 8 }}>
+          Earnings come to <b style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(earnings * 10) / 10}%</b> of cost to company.
+          {earnings > 100 ? ' That is over 100% — trim one before you finish.' : earnings < 95 ? ' The remainder is taken up by the employer’s own contributions.' : ''}
+        </p>
+      )}
+
+      <Q hint="Overtime is paid at this multiple of the ordinary hourly rate. Twice the rate is the statutory norm.">Overtime</Q>
+      <Chips>{[1, 1.5, 2].map((x) => <Chip key={x} on={(P.overtime_multiplier ?? 2) === x} onClick={() => { patch('hr_payroll', { overtime_multiplier: x }); setMood('nod', 400); }}>{x === 1 ? 'Ordinary rate' : `${x}× the rate`}</Chip>)}</Chips>
+    </>
+  );
+}
+
+const CYCLE_LABEL: Record<string, string> = { monthly: 'Monthly', fortnightly: 'Every fortnight', weekly: 'Weekly' };
+const CUTOFF_LABEL: Record<string, string> = { last_day: 'The last day of the month', '25th': 'The 25th', '20th': 'The 20th', '15th': 'The 15th' };
+
+export function HrLifecycle({ state, answers, patch, say }: StepProps) {
+  const L = answers.hr_lifecycle ?? {};
+  const cat = state.catalogue.hr ?? {};
+  const joining = cat.joining_documents?.length ? cat.joining_documents : [];
+  const exits = cat.exit_steps?.length ? cat.exit_steps : [];
+
+  useEffect(() => {
+    if (L.probation_months === undefined) {
+      patch('hr_lifecycle', {
+        probation_months: 6, notice_days: 30,
+        joining_documents: joining.slice(0, 5), exit_steps: exits.slice(0, 5),
+        letter_templates: ['Offer letter', 'Appointment letter', 'Relieving letter'],
+      });
+    }
+    say('Joining and leaving are the two moments HR is judged on. A checklist and a letter ready to go is most of it.');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <>
+      <Heading title="Joining, and leaving.">What a new person is asked for, how long probation runs, and the letters you issue.</Heading>
+
+      <Q>Probation</Q>
+      <Num id="ob-hr-probation" value={L.probation_months} onChange={(n) => patch('hr_lifecycle', { probation_months: Math.min(60, n) })} prefix="For" suffix="months" />
+      <Q hint="On both sides, unless a contract says otherwise.">Notice period</Q>
+      <Num id="ob-hr-notice" value={L.notice_days} onChange={(n) => patch('hr_lifecycle', { notice_days: Math.min(365, n) })} suffix="days" />
+
+      <Q hint="The checklist HR works through on day one.">What a new joiner brings</Q>
+      <Chips>{joining.map((d) => (
+        <Chip key={d} on={(L.joining_documents ?? []).includes(d)} onClick={() => patch('hr_lifecycle', { joining_documents: toggleIn(L.joining_documents, d) })}>{d}</Chip>
+      ))}</Chips>
+      {!joining.length && <p style={{ fontSize: 13, color: T.mute }}>Build this checklist in HR → Joining &amp; exit.</p>}
+
+      <Q hint="Nothing is blocked automatically — this is the list a manager signs off.">What an exit goes through</Q>
+      <Chips>{exits.map((s) => (
+        <Chip key={s} on={(L.exit_steps ?? []).includes(s)} onClick={() => patch('hr_lifecycle', { exit_steps: toggleIn(L.exit_steps, s) })}>{s}</Chip>
+      ))}</Chips>
+
+      <Q hint="I will create each one as an editable draft — your wording, your letterhead, before anything is issued.">Letters you issue</Q>
+      <Chips>{LETTER_CHOICES.map((l) => (
+        <Chip key={l.type} on={(L.letter_templates ?? []).includes(l.label)} onClick={() => patch('hr_lifecycle', { letter_templates: toggleIn(L.letter_templates, l.label) })}>{l.label}</Chip>
+      ))}</Chips>
+    </>
+  );
+}
+
+/**
+ * Privacy. Only ONE question, deliberately.
+ *
+ * The product already encrypts PAN and bank details, stores only the last four digits of an Aadhaar,
+ * shows all three masked, and writes an access-log row with a reason every time somebody reveals one —
+ * none of that is configurable, so asking about it would be theatre. Per-field audiences have no
+ * endpoint to write to either. What IS a real decision, and a legal one, is how long a leaver's record
+ * is kept: that becomes a retention rule. Do not add questions here without an endpoint behind them.
+ */
+export function HrPrivacy({ answers, patch, say }: StepProps) {
+  const V = answers.hr_privacy ?? {};
+  useEffect(() => {
+    if (V.retain_years === undefined) patch('hr_privacy', { retain_years: 8 });
+    say('One decision here: how long you keep a leaver’s record. The rest is already handled.');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <>
+      <Heading title="Personal data, and how long you keep it.">Employee records hold identity and bank details. Here is what the product does with them, and the one choice that is yours.</Heading>
+      <Explain title="Already in place">
+        PAN and bank details are stored encrypted and shown masked. Only the last four digits of an Aadhaar
+        are ever kept. Anyone who reveals one of those has to give a reason, and that is written to an access
+        log with their name and the time — which is the record an audit asks for.
+      </Explain>
+
+      <Q hint="After this, a leaver&rsquo;s record is de-identified: the payroll and statutory history stays for an inspection, the person behind it does not. Eight years covers the usual registers; check what your auditor expects.">How long do you keep a leaver&rsquo;s record?</Q>
+      <Num id="ob-hr-retain" value={V.retain_years} onChange={(n) => patch('hr_privacy', { retain_years: Math.min(50, Math.max(1, n)) })} suffix="years after they leave" min={1} />
+      <p style={{ fontSize: 12.5, color: T.dim, marginTop: 10, maxWidth: '62ch' }}>
+        Nothing is removed on its own — this sets the rule, and HR → Privacy shows what has fallen due so a
+        person decides. You can add a different period for a particular kind of record there too.
+      </p>
+    </>
   );
 }
