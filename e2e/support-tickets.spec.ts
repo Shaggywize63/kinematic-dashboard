@@ -174,6 +174,16 @@ test.describe('Help & Support (customer)', () => {
     // another workspace, the client never renders the Support items and so never sees their own New badge —
     // the group dot is what carries the news across. Checked from /dashboard, because landing on
     // /dashboard/support would mark the section seen and correctly clear everything.
+    //
+    // THE CLOCK IS FROZEN, and it has to be. A badge auto-expires NEW_WINDOW_DAYS (15) after its `since`
+    // date, by design — so this assertion was true only for the fifteen days after Support shipped and went
+    // red on its own on 13 Dec 2026, with nothing changed. Freezing is the fix rather than widening the
+    // window or bumping the date: both of those would re-announce Support to every real user to make a test
+    // pass. The time is derived from the entry, not written out, so bumping `since` moves the frozen day
+    // with it and this cannot rot again.
+    const since = WHATS_NEW['/dashboard/support']!.since;
+    await page.clock.setFixedTime(new Date(`${since}T10:00:00Z`).getTime() + 86_400_000);
+
     await seedSession(page, CUSTOMER);
     await mockApi(page, { me: { success: true, data: CUSTOMER } });
     await page.goto('/dashboard');
