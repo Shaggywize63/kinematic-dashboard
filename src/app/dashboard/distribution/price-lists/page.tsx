@@ -5,6 +5,7 @@ import { Card, PageHeader, Pill, Th, Td, Btn, fmtDate } from '../../../../compon
 import { useTableSort, SortLabel } from '../../../../lib/tableSort';
 import { usePagination } from '../../../../components/shared/Pagination';
 import { CheckCircle2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
 
@@ -39,7 +40,11 @@ export default function PriceListsPage() {
 
   const submit = async () => {
     setBusy(true);
-    try { await api.createPriceList(form); setShowForm(false); setForm({ name: '', customer_class: 'GT', region: 'ALL' }); await load(); } catch {}
+    try {
+      await api.createPriceList(form);
+      setShowForm(false); setForm({ name: '', customer_class: 'GT', region: 'ALL' });
+      await load();
+    } catch (e: any) { toast.error(e?.message || 'Could not create the price list'); }
     setBusy(false);
   };
 
@@ -64,7 +69,12 @@ export default function PriceListsPage() {
         <Card style={{ marginBottom: 22 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 12, alignItems: 'end' }}>
             <Field label="Name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-            <SelectField label="Customer Class" value={form.customer_class} onChange={(v) => setForm({ ...form, customer_class: v })} options={['MT', 'GT', 'HoReCa', 'Pharma', 'Wholesale']} />
+            {/* A dealer is priced by its OWN customer_class, and that vocabulary is per tenant
+                ('distributor', 'GOMANT', 'GT', …) — so offer the classes this org already uses
+                and still allow a new one to be typed. */}
+            <ClassField label="Customer Class" value={form.customer_class} onChange={(v) => setForm({ ...form, customer_class: v })}
+              options={[...new Set([...items.map((p: any) => String(p.customer_class || '')).filter(Boolean),
+                'distributor', 'super_stockist', 'wholesaler', 'GT', 'MT', 'HoReCa', 'Pharma', 'Wholesale'])]} />
             <Field label="Region" value={form.region} onChange={(v) => setForm({ ...form, region: v })} />
             <Btn disabled={busy || !form.name} onClick={submit}>{busy ? 'Saving…' : 'Create'}</Btn>
           </div>
@@ -111,6 +121,18 @@ function Field({ label, value, onChange }: { label: string; value: string; onCha
     <div>
       <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
       <input value={value} onChange={(e) => onChange(e.target.value)} style={{ width: '100%', background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', color: 'var(--text)', fontSize: 13, outline: 'none' }} />
+    </div>
+  );
+}
+
+/** A class this org already prices by, or a new one typed in — the column is free text. */
+function ClassField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: string[] }) {
+  return (
+    <div>
+      <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 }}>{label}</div>
+      <input list="price-list-classes" value={value} onChange={(e) => onChange(e.target.value)}
+        style={{ width: '100%', background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', color: 'var(--text)', fontSize: 13, outline: 'none' }} />
+      <datalist id="price-list-classes">{options.map((o) => <option key={o} value={o} />)}</datalist>
     </div>
   );
 }

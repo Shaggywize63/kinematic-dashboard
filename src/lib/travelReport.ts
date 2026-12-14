@@ -6,7 +6,8 @@
  */
 import type {
   AttendanceTravelLeg, AttendanceTravelMethod, DailyReport, DailyReportHalt, DailyReportRemark,
-  DailyReportRemarkAnswer, DailyReportRoutePoint, DailyReportTeam, DailyReportTeamRow, DailyReportVisit,
+  DailyReportOdometer, DailyReportRemarkAnswer, DailyReportRoutePoint, DailyReportTeam, DailyReportTeamRow,
+  DailyReportVisit,
 } from './api';
 import { csvStamp, fmtClock, stampMs } from './visitTime';
 import { tidyAddress } from './placeName';
@@ -131,6 +132,44 @@ export function readDailyReport(res: unknown): DailyReport | null {
       total_km: num(s.total_km, totalKm),
     },
     remarks: readRemarks(d.remarks),
+    odometer: readOdometer(d.odometer),
+  };
+}
+
+/**
+ * The day's odometer trip, read leniently. A backend that predates it sends nothing, and a day with no
+ * reading sends null — both come out as null and the card is simply left off the report.
+ *
+ * A row with neither reading is treated as no reading at all: an empty card saying "— to —" tells a
+ * manager less than no card does.
+ */
+export function readOdometer(raw: unknown): DailyReportOdometer | null {
+  const d = raw as any;
+  if (!d || typeof d !== 'object') return null;
+  const opening = numOrNull(d.opening_km);
+  const closing = numOrNull(d.closing_km);
+  if (opening == null && closing == null) return null;
+  const startAt = point(d.start_lat, d.start_lng);
+  const endAt = point(d.end_lat, d.end_lng);
+  const distance = numOrNull(d.distance_km);
+  return {
+    claim_id: String(d.claim_id ?? ''),
+    claim_status: String(d.claim_status ?? ''),
+    vehicle_type: str(d.vehicle_type),
+    opening_km: opening,
+    closing_km: closing,
+    // The server computes it; a backend that does not falls back to the subtraction a reader would do.
+    distance_km: distance ?? (opening != null && closing != null && closing >= opening
+      ? Math.round((closing - opening) * 100) / 100
+      : null),
+    start_photo_url: str(d.start_photo_url),
+    end_photo_url: str(d.end_photo_url),
+    start_lat: startAt ? startAt.lat : null,
+    start_lng: startAt ? startAt.lng : null,
+    start_at: str(d.start_at),
+    end_lat: endAt ? endAt.lat : null,
+    end_lng: endAt ? endAt.lng : null,
+    end_at: str(d.end_at),
   };
 }
 
@@ -175,6 +214,9 @@ export function readTeamReport(res: unknown): DailyReportTeam | null {
     checkin_place: str(x?.checkin_place),
     checkout_lat: numOrNull(x?.checkout_lat), checkout_lng: numOrNull(x?.checkout_lng),
     checkout_place: str(x?.checkout_place),
+    // What the vehicle says, beside what the GPS measured. Empty on a backend that predates it.
+    opening_km: numOrNull(x?.opening_km), closing_km: numOrNull(x?.closing_km),
+    odometer_km: numOrNull(x?.odometer_km),
   }));
   return { date: String(d.date ?? ''), rows };
 }
@@ -490,6 +532,8 @@ export const TEAM_CSV_COLUMNS = [
   'Check-in', 'Check-in place', 'Check-in latitude', 'Check-in longitude', 'Check-in map link',
   'Check-out', 'Check-out place', 'Check-out latitude', 'Check-out longitude', 'Check-out map link',
   'Hours', 'Mode of transport', 'Distance (km)',
+  // What the vehicle itself says, beside the GPS figure above: the pair a travel claim is checked on.
+  'Opening km', 'Closing km', 'Odometer km',
   'Visits', 'Visit minutes', 'Halts', 'Halt minutes',
   // The report lists EVERYONE in scope, so a row with no times is somebody who did not punch in rather
   // than a gap in the data. Says which, in words, so an exported or printed day is not read as a 0 km trip.
@@ -517,6 +561,9 @@ export function teamCsvRows(rows: DailyReportTeamRow[], date: string): Array<Rec
       Hours: r.total_hours == null ? '' : Number(r.total_hours.toFixed(2)),
       'Mode of transport': r.mode || r.label ? modeText(r.mode, r.label) : '',
       'Distance (km)': Number(r.total_km.toFixed(2)),
+      'Opening km': r.opening_km == null ? '' : Number(r.opening_km.toFixed(2)),
+      'Closing km': r.closing_km == null ? '' : Number(r.closing_km.toFixed(2)),
+      'Odometer km': r.odometer_km == null ? '' : Number(r.odometer_km.toFixed(2)),
       Visits: r.visits,
       'Visit minutes': r.visit_minutes,
       Halts: r.halts,

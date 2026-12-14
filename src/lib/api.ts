@@ -495,6 +495,31 @@ export interface DailyReport {
   summary: { visits: number; visit_minutes: number; halts: number; halt_minutes: number; total_km: number };
   /** The rep's own written account of the day (their "daily travel remark" form). Empty when none was filed. */
   remarks: DailyReportRemark[];
+  /**
+   * What the vehicle itself says, when the rep recorded a daily odometer trip: opening / closing km, the
+   * photo of each reading and the device's fix beside it. `total_km` above is measured from the GPS trail;
+   * this is the figure the travel claim is paid on, so the two are shown side by side.
+   *
+   * null on a day with no reading, and absent altogether on an older backend.
+   */
+  odometer?: DailyReportOdometer | null;
+}
+/** The day's odometer trip as the report carries it. Photo URLs are short-lived signed links. */
+export interface DailyReportOdometer {
+  claim_id: string;
+  claim_status: string;
+  vehicle_type: string | null;
+  opening_km: number | null;
+  closing_km: number | null;
+  distance_km: number | null;
+  start_photo_url: string | null;
+  end_photo_url: string | null;
+  start_lat: number | null;
+  start_lng: number | null;
+  start_at: string | null;
+  end_lat: number | null;
+  end_lng: number | null;
+  end_at: string | null;
 }
 /** One answer of a remark form, already printable. */
 export interface DailyReportRemarkAnswer { label: string; value: string }
@@ -532,6 +557,10 @@ export interface DailyReportTeamRow {
   checkout_lat?: number | null;
   checkout_lng?: number | null;
   checkout_place?: string | null;
+  /** The day's odometer reading, when the rep recorded one. Absent on an older backend. */
+  opening_km?: number | null;
+  closing_km?: number | null;
+  odometer_km?: number | null;
 }
 export interface DailyReportTeam { date: string; rows: DailyReportTeamRow[] }
 
@@ -1693,15 +1722,46 @@ class ApiClient {
   saveIncentiveRule(data: object) { return this.put('/api/v1/distribution/incentives/rule', data); }
   createDistributor(data: object) { return this.post('/api/v1/distribution/distributors', data); }
   importDistributors(rows: Record<string, unknown>[]) { return this.post('/api/v1/distribution/distributors/import', { rows }); }
+  /** Carry-forward balances for dealers that ALREADY exist (the dealer import skips those). */
+  uploadDistributorOpeningBalances(rows: Record<string, unknown>[], as_on?: string) {
+    return this.post('/api/v1/distribution/distributors/opening-balances', as_on ? { rows, as_on } : { rows });
+  }
   updateDistributor(id: string, data: object) { return this.patch(`/api/v1/distribution/distributors/${id}`, data); }
   getDistributorBilling(id: string) { return this.get(`/api/v1/distribution/distributors/${id}/billing-summary`); }
   getDistributorAgeing() { return this.get('/api/v1/distribution/distributors/ageing'); }
+
+  /**
+   * Dealer account statement — the running-balance ledger (opening carry-forward, invoices,
+   * receipts, credit notes) the dealer actually asks for. The JSON drives the on-screen
+   * preview; the two downloads are the same statement rendered as a file, so what a dealer
+   * is sent always matches what the rep is looking at.
+   */
+  getDistributorStatement(id: string, params?: { from?: string; to?: string }) {
+    return this.get<any>(`/api/v1/distribution/distributors/${id}/statement${this.sanitizeParams(statementParams(params))}`);
+  }
+  downloadDistributorStatement(id: string, format: 'xlsx' | 'pdf', params?: { from?: string; to?: string }) {
+    const qs = this.sanitizeParams({ ...statementParams(params), format });
+    // A long-history dealer renders slower than a list call: give it the export timeout.
+    return this.download(`/api/v1/distribution/distributors/${id}/statement${qs}`, { timeoutMs: 60000 });
+  }
 
   // ── Distribution: Price Lists ────────────────────────────────────────
   getPriceLists() { return this.get('/api/v1/distribution/price-lists'); }
   getPriceList(id: string) { return this.get(`/api/v1/distribution/price-lists/${id}`); }
   createPriceList(data: object) { return this.post('/api/v1/distribution/price-lists', data); }
-  bulkAddPriceItems(id: string, items: Array<object>) { return this.post(`/api/v1/distribution/price-lists/${id}/items:bulk`, { items }); }
+  /** Rows may name the product by sku_code (what a sheet contains) or sku_id.
+   *  `allowActive` is required to change a list that is pricing live orders. */
+  bulkAddPriceItems(id: string, items: Array<object>, allowActive?: boolean) {
+    return this.post(`/api/v1/distribution/price-lists/${id}/items:bulk`, allowActive ? { items, allow_active: true } : { items });
+  }
+  updatePriceItem(id: string, itemId: string, data: object, allowActive?: boolean) {
+    return this.patch(`/api/v1/distribution/price-lists/${id}/items/${itemId}`, allowActive ? { ...data, allow_active: true } : data);
+  }
+  removePriceItem(id: string, itemId: string, allowActive?: boolean) {
+    return this.delete(`/api/v1/distribution/price-lists/${id}/items/${itemId}${allowActive ? '?allow_active=true' : ''}`);
+  }
+  /** Copy a list, items and all, as the next draft version — how a revision is prepared. */
+  clonePriceList(id: string, data: object = {}) { return this.post(`/api/v1/distribution/price-lists/${id}/clone`, data); }
   activatePriceList(id: string) { return this.post(`/api/v1/distribution/price-lists/${id}/activate`, {}); }
 
   // ── Distribution: Orders (admin) ─────────────────────────────────────
@@ -1765,10 +1825,16 @@ class ApiClient {
   getAgeing(params?: Record<string, string>) { return this.get(`/api/v1/distribution/ledger/ageing${this.sanitizeParams(params)}`); }
 
   // ── Distribution: Schemes (M3) ───────────────────────────────────────
-  getSchemes() { return this.get('/api/v1/distribution/schemes'); }
+  // Every row carries a derived `status` (live | scheduled | expired | retired),
+  // `days_left`, `ending_soon` and a plain-language `summary`; the response also
+  // carries `counts` per status. `status` / `type` / `q` / `on` filter the list.
+  getSchemes(params?: Record<string, string>) { return this.get(`/api/v1/distribution/schemes${this.sanitizeParams(params)}`); }
+  /** What is running TODAY — optionally only what a given dealer qualifies for. */
+  getActiveSchemes(params?: Record<string, string>) { return this.get(`/api/v1/distribution/schemes/active${this.sanitizeParams(params)}`); }
   getScheme(id: string) { return this.get(`/api/v1/distribution/schemes/${id}`); }
   createScheme(data: object) { return this.post('/api/v1/distribution/schemes', data); }
-  updateScheme(id: string, data: object) { return this.patch(`/api/v1/distribution/schemes/${id}`, data); }
+  /** Push the end date out in place. A RULE change is still a new version (create). */
+  extendScheme(id: string, valid_to: string | null) { return this.post(`/api/v1/distribution/schemes/${id}/extend`, { valid_to }); }
   previewScheme(data: object) { return this.post('/api/v1/distribution/schemes/preview', data); }
 
   // ── Distribution: Trade Promotion Management (TPM) ───────────────────
@@ -1888,6 +1954,14 @@ class ApiClient {
 
 export const api = new ApiClient(API_URL);
 export default api;
+
+/** An empty date box must not travel as `from=` or `from=undefined`: the API rejects both. */
+function statementParams(p?: { from?: string; to?: string }): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (p?.from) out.from = p.from;
+  if (p?.to) out.to = p.to;
+  return out;
+}
 
 /** Re-exported so non-class consumers (e.g. the CSV download hook on
  *  the leads page) can build absolute URLs without duplicating the

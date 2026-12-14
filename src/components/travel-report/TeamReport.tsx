@@ -57,6 +57,7 @@ const sortValue = (r: DailyReportTeamRow, key: string): unknown => {
     case 'total_km': return r.total_km;
     case 'visits': return r.visits;
     case 'halts': return r.halts;
+    case 'odometer_km': return r.odometer_km ?? null;
     default: return null;
   }
 };
@@ -109,9 +110,14 @@ export default function TeamReport({ date, onDateChange, onOpen, clientId }: {
     downloadCsv(`daily-travel-team-${date}`, teamCsvRows(sorted, date), [...TEAM_CSV_COLUMNS]);
   };
 
+  // The odometer column appears only on a day somebody actually recorded a reading, so a client that does
+  // not use the daily-trip flow never grows an empty column.
+  const hasOdometer = rows.some((r) => r.opening_km != null || r.closing_km != null);
+
   const columns: Array<{ key: string; label: string; right?: boolean }> = [
     { key: 'name', label: 'Employee' }, { key: 'checkin_at', label: 'Check-in' }, { key: 'checkout_at', label: 'Check-out' },
     { key: 'mode', label: 'Mode' }, { key: 'total_km', label: 'Distance', right: true },
+    ...(hasOdometer ? [{ key: 'odometer_km', label: 'Odometer', right: true }] : []),
     { key: 'visits', label: 'Visits', right: true }, { key: 'halts', label: 'Halts', right: true },
   ];
 
@@ -176,8 +182,6 @@ export default function TeamReport({ date, onDateChange, onOpen, clientId }: {
                       {r.employee_id && <span style={{ fontFamily: T.mono, fontSize: 11.5, color: T.mute }}>{r.employee_id}</span>}
                     </button>
                   </td>
-                  {/* The place sits under its own punch time — the table said how far someone
-                      travelled but never where their day started or ended. */}
                   {/* No attendance at all: every figure on the row would be a zero the person never
                       generated, so the row says "No check-in" once and dashes the rest. */}
                   {noCheckIn(r) ? (
@@ -186,6 +190,7 @@ export default function TeamReport({ date, onDateChange, onOpen, clientId }: {
                       <td style={tdTime}><Dash /></td>
                       <td style={td}><Dash /></td>
                       <td style={tdNum}><Dash /></td>
+                      {hasOdometer && <td style={tdNum}><Dash /></td>}
                       <td style={tdNum}><Dash /></td>
                       <td style={tdNum}><Dash /></td>
                     </>
@@ -201,6 +206,19 @@ export default function TeamReport({ date, onDateChange, onOpen, clientId }: {
                       </td>
                       <td style={td}>{r.mode || r.label ? modeText(r.mode, r.label) : <Dash />}</td>
                       <td style={tdNum}>{fmtKm(r.total_km)}</td>
+                      {/* What the vehicle says, beside what the GPS measured — the pair a travel claim is checked on. */}
+                      {hasOdometer && (
+                        <td style={tdNum}>
+                          {r.odometer_km == null ? <Dash /> : fmtKm(r.odometer_km)}
+                          {(r.opening_km != null || r.closing_km != null) && (
+                            <div style={{ fontSize: 11, color: T.mute }}>
+                              {r.opening_km == null ? '—' : Math.round(r.opening_km).toLocaleString('en-IN')}
+                              {' → '}
+                              {r.closing_km == null ? 'open' : Math.round(r.closing_km).toLocaleString('en-IN')}
+                            </div>
+                          )}
+                        </td>
+                      )}
                       <td style={tdNum}>
                         {r.visits}
                         {r.visits > 0 && <div style={{ fontSize: 11, color: T.mute }}>{fmtMinutes(r.visit_minutes)}</div>}

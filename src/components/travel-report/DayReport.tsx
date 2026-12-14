@@ -10,9 +10,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Car, Clock, Download, ListOrdered, Map as MapIcon, MapPin, NotebookPen, PauseCircle, Printer, RefreshCw, Route, UserX, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Car, Clock, Download, Gauge, ListOrdered, Map as MapIcon, MapPin, NotebookPen, PauseCircle, Printer, RefreshCw, Route, UserX, type LucideIcon } from 'lucide-react';
 import { InlineIcon } from '../ui/PageIcon';
-import api, { type DailyReport, type DailyReportRemark } from '../../lib/api';
+import api, { type DailyReport, type DailyReportOdometer, type DailyReportRemark } from '../../lib/api';
 import { downloadCsv } from '../../lib/exportCsv';
 import {
   buildTimeline, fmtDay, fmtHours, fmtKm, isYmd, istToday, modeText, readDailyReport, routeEndpoints, routePath, slug, timeRange,
@@ -102,6 +102,72 @@ function RemarkCard({ remarks }: { remarks: DailyReportRemark[] }) {
   );
 }
 
+/**
+ * The day's odometer trip — opening km, closing km, and the photo of each reading with where and when it was
+ * taken. The GPS total above is measured from the phone's trail; this is what the vehicle says, and it is the
+ * figure the travel claim is actually paid on. Seeing the two together IS the verification: a 120 km reading
+ * against a 12 km trail is the question a manager wants asked.
+ *
+ * Rendered only on a day the rep recorded a reading, which is most clients' "never" — so nothing changes for
+ * anyone who does not use the daily-trip flow.
+ */
+function OdometerCard({ odometer, eager }: { odometer: DailyReportOdometer; eager: boolean }) {
+  const o = odometer;
+  const startAt = o.start_lat != null && o.start_lng != null ? { lat: o.start_lat, lng: o.start_lng } : null;
+  const endAt = o.end_lat != null && o.end_lng != null ? { lat: o.end_lat, lng: o.end_lng } : null;
+  const reading = (km: number | null) => (km == null ? '—' : `${km.toLocaleString('en-IN', { maximumFractionDigits: 1 })} km`);
+
+  const Side = ({ which, km, at, photo, when }: {
+    which: 'Opening' | 'Closing'; km: number | null; at: { lat: number; lng: number } | null; photo: string | null; when: string | null;
+  }) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+      <Eyebrow>{which} reading</Eyebrow>
+      <div style={{ fontFamily: T.mono, fontSize: 17, fontWeight: 600, color: T.text, fontVariantNumeric: 'tabular-nums' }}>{reading(km)}</div>
+      <div style={{ fontSize: 12.5 }}><PlaceText at={at} eager={eager} /></div>
+      <div style={{ fontSize: 12, color: T.mute }}>
+        {when ? `Photographed ${fmtClock(when)}` : at ? 'Location recorded' : 'No location recorded'}
+      </div>
+      {photo ? (
+        // The signed link is short-lived, so this opens the photo rather than embedding it in a printout
+        // that may be read tomorrow.
+        <a className="tr-noprint" href={photo} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12.5, color: T.info }}>
+          View odometer photo
+        </a>
+      ) : (
+        <div style={{ fontSize: 12.5, color: T.mute }}>No photo</div>
+      )}
+    </div>
+  );
+
+  return (
+    <Card padding={0} style={{ overflow: 'hidden', breakInside: 'avoid' }}>
+      <div style={{ padding: '14px 16px', borderBottom: `1px solid ${T.border}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <Eyebrow style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <InlineIcon icon={Gauge} size={13} />Odometer
+        </Eyebrow>
+        <div style={{ fontSize: 12.5, color: T.dim }}>
+          Recorded by the rep on the app, with a photo and the phone&apos;s location at each reading. The distance
+          above is measured from the GPS trail; this is what the vehicle says.
+        </div>
+      </div>
+      <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 16 }}>
+        <Side which="Opening" km={o.opening_km} at={startAt} photo={o.start_photo_url} when={o.start_at} />
+        <Side which="Closing" km={o.closing_km} at={endAt} photo={o.end_photo_url} when={o.end_at} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
+          <Eyebrow>Distance by odometer</Eyebrow>
+          <div style={{ fontFamily: T.mono, fontSize: 17, fontWeight: 600, color: T.text, fontVariantNumeric: 'tabular-nums' }}>
+            {o.distance_km == null ? '—' : fmtKm(o.distance_km)}
+          </div>
+          <div style={{ fontSize: 12, color: T.mute }}>
+            {o.closing_km == null ? 'The day has not been closed yet.' : 'Closing minus opening.'}
+          </div>
+          {o.claim_status && <div><Badge tone={o.claim_status === 'draft' ? 'warn' : 'info'}>Claim {o.claim_status}</Badge></div>}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export default function DayReport({ date, userId, onDateChange, onBack, clientId }: {
   date: string; userId: string; onDateChange: (d: string) => void; onBack: () => void; clientId: string;
 }) {
@@ -164,6 +230,16 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
   // The check-in / check-out map markers. Resolved robustly (leg tag → GPS-trail ends → leg
   // endpoints) so "S" and "E" show even when the legs aren't kind-tagged check-in/check-out.
   const { start, end } = useMemo(() => (report ? routeEndpoints(report) : { start: null, end: null }), [report]);
+  // Every point the page names, so the print view and the CSV wait for all of them — the timeline's, plus the
+  // two the odometer card shows (they are nowhere in the timeline, so without this the printout showed bare
+  // coordinates where the reading was taken).
+  const placePoints = useMemo(() => {
+    const pts = report ? timelinePlaces(items) : [];
+    const o = report?.odometer;
+    if (o?.start_lat != null && o.start_lng != null) pts.push({ lat: o.start_lat, lng: o.start_lng });
+    if (o?.end_lat != null && o.end_lng != null) pts.push({ lat: o.end_lat, lng: o.end_lng });
+    return pts;
+  }, [report, items]);
 
   const hasShift = !!report?.shift.attendance_id;
   const dayLabel = fmtDay(report?.date || date);
@@ -172,7 +248,7 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
     if (!report || items.length === 0 || busy) return;
     setBusy('csv');
     try {
-      await resolvePlaces(timelinePlaces(items));
+      await resolvePlaces(placePoints);
       downloadCsv(`daily-travel-${slug(report.user.name)}-${report.date || date}`, timelineCsvRows(report, items, knownPlaceName), [...TIMELINE_CSV_COLUMNS]);
     } finally {
       setBusy(null);
@@ -183,7 +259,7 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
     if (!report || busy) return;
     setBusy('print');
     try {
-      await resolvePlaces(timelinePlaces(items));
+      await resolvePlaces(placePoints);
       flushSync(() => {
         setEager(true); // every row shows its name in the printout, scrolled into view or not
         setPrintedAt(new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }));
@@ -256,6 +332,8 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
           />
         </Card>
       )}
+
+      {report?.odometer && <OdometerCard odometer={report.odometer} eager={eager} />}
 
       {report && <RemarkCard remarks={report.remarks} />}
 

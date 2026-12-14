@@ -5,7 +5,7 @@ import api from '../../../../lib/api';
 import { Card, PageHeader, Pill, Th, Td, StatCard, inr } from '../../../../components/distribution/Atoms';
 import { useTableSort, SortLabel } from '../../../../lib/tableSort';
 import { usePagination } from '../../../../components/shared/Pagination';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine } from 'lucide-react';
 
 const val = (r: any, k: string): unknown => {
   switch (k) {
@@ -14,6 +14,7 @@ const val = (r: any, k: string): unknown => {
     case 'util': return r.credit_utilization_pct == null ? -1 : Number(r.credit_utilization_pct);
     case 'oldest': return Number(r.oldest_due_days);
     case 'b90': return Number(r.ageing?.['90_plus'] || 0);
+    case 'opening': return Number(r.opening_balance || 0);
     default: return r[k];
   }
 };
@@ -52,6 +53,10 @@ export default function ReceivablesPage() {
         <StatCard label="61–90 days" value={inr(Number(ag['61_90'] || 0))} accent="var(--accent)" />
         <StatCard label="90+ days" value={inr(Number(ag['90_plus'] || 0))} accent="var(--primary)" />
         <StatCard label="Over credit limit" icon={AlertTriangle} value={summary.over_limit || 0} accent={summary.over_limit ? 'var(--primary)' : undefined} />
+        {Number(summary.opening_balance || 0) > 0 && (
+          <StatCard label="Carried over from Tally" icon={ArrowDownToLine} value={inr(Number(summary.opening_balance || 0))}
+            hint="Owed before Kinematic went live" />
+        )}
       </TileGrid>
 
       <Card>
@@ -59,6 +64,7 @@ export default function ReceivablesPage() {
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
             <thead><tr>
               <Th><SortLabel label="Distributor" sortKey="distributor" sort={sort} onToggle={toggle} /></Th>
+              <Th style={{ textAlign: 'right' }}><SortLabel label="Carried over" sortKey="opening" sort={sort} onToggle={toggle} align="right" /></Th>
               <Th style={{ textAlign: 'right' }}><SortLabel label="Outstanding" sortKey="outstanding" sort={sort} onToggle={toggle} align="right" /></Th>
               <Th style={{ textAlign: 'right' }}>0–30</Th>
               <Th style={{ textAlign: 'right' }}>31–60</Th>
@@ -69,10 +75,11 @@ export default function ReceivablesPage() {
               <Th>Status</Th>
             </tr></thead>
             <tbody>
-              {loading ? <tr><Td>Loading…</Td><Td /><Td /><Td /><Td /><Td /><Td /><Td /><Td /></tr> :
+              {loading ? <tr><Td>Loading…</Td><Td /><Td /><Td /><Td /><Td /><Td /><Td /><Td /><Td /></tr> :
                 pageItems.map((r) => (
                   <tr key={r.distributor_id} style={r.over_limit ? { background: 'rgba(224,30,44,0.06)' } : undefined}>
                     <Td style={{ fontWeight: 700 }}>{r.distributor_name}{r.region ? <span style={{ color: 'var(--text-dim)', fontWeight: 400, fontSize: 12 }}> · {r.region}</span> : null}</Td>
+                    <Td style={{ textAlign: 'right', fontSize: 12, color: 'var(--text-dim)' }}>{Number(r.opening_balance || 0) ? inr(Number(r.opening_balance)) : '—'}</Td>
                     <Td style={{ textAlign: 'right', fontWeight: 700 }}>{inr(Number(r.outstanding))}</Td>
                     <Td style={{ textAlign: 'right', fontSize: 12 }}>{inr(Number(r.ageing?.['0_30'] || 0))}</Td>
                     <Td style={{ textAlign: 'right', fontSize: 12 }}>{inr(Number(r.ageing?.['31_60'] || 0))}</Td>
@@ -83,7 +90,7 @@ export default function ReceivablesPage() {
                     <Td>{r.over_limit ? <Pill color="red">Over limit</Pill> : r.credit_utilization_pct != null && r.credit_utilization_pct > 80 ? <Pill color="amber">Near limit</Pill> : <Pill color="green">OK</Pill>}</Td>
                   </tr>
                 ))}
-              {!loading && !rows.length && <tr><Td colSpan={9 as any} style={{ textAlign: 'center', color: 'var(--text-dim)' }}>No outstanding receivables.</Td></tr>}
+              {!loading && !rows.length && <tr><Td colSpan={10 as any} style={{ textAlign: 'center', color: 'var(--text-dim)' }}>No outstanding receivables.</Td></tr>}
             </tbody>
           </table>
         </div>
@@ -91,7 +98,7 @@ export default function ReceivablesPage() {
       {rows.length > 0 && bar}
 
       <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 8 }}>
-        Ageing applies each distributor&apos;s cleared payments to its oldest invoices first; the unpaid remainder of every invoice is bucketed by its own age. Credit use = outstanding ÷ credit limit.
+        Ageing applies each distributor&apos;s cleared payments to its oldest invoices first; the unpaid remainder of every invoice is bucketed by its own age. Credit use = outstanding ÷ credit limit. <b>Carried over</b> is what the dealer already owed in Tally when Kinematic went live: it is the oldest open item, so it settles first and ages from the date it was true as at.
       </div>
     </div>
   );

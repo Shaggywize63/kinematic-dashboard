@@ -5,8 +5,9 @@ import { useParams } from 'next/navigation';
 import api from '../../../../../lib/api';
 import { Card, PageHeader, Pill, Th, Td, Btn, StatCard, inr, fmtDate, statusColor } from '../../../../../components/distribution/Atoms';
 import { stateName } from '../../../../../lib/india';
-import { CalendarClock, CalendarDays, CircleDot, CreditCard, FileText, Hash, IndianRupee, MapPin, ShoppingCart } from 'lucide-react';
+import { ArrowDownToLine, CalendarClock, CalendarDays, CircleDot, CreditCard, FileText, Hash, IndianRupee, MapPin, ShoppingCart } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
+import StatementPanel from '../../../../../components/distribution/StatementPanel';
 
 export default function DistributorDetail() {
   const params = useParams();
@@ -72,9 +73,15 @@ export default function DistributorDetail() {
             <StatCard label="31–60d"        icon={CalendarDays} value={inr(billing.ageing?.['31_60'] || 0)} />
             <StatCard label="61–90d"        icon={CalendarDays} value={inr(billing.ageing?.['61_90'] || 0)} />
             <StatCard label="90+ days"      value={inr(billing.ageing?.['90_plus'] || 0)} accent={(billing.ageing?.['90_plus'] || 0) > 0 ? 'var(--primary)' : undefined} />
+            {Number(billing.opening_balance || 0) !== 0 && (
+              <StatCard label="Carried over" icon={ArrowDownToLine} value={inr(billing.opening_balance || 0)}
+                hint={`${Number(billing.opening_balance) < 0 ? 'Advance held' : 'Owed'} before Kinematic${billing.opening_balance_as_on ? `, as at ${billing.opening_balance_as_on}` : ''}${billing.opening_balance_source === 'tally' ? ' · from Tally' : billing.opening_balance_source === 'manual' ? ' · entered by hand' : ''}`} />
+            )}
           </TileGrid>
         </Card>
       )}
+
+      <StatementPanel distributorId={id} />
 
       <TileGrid id="distribution-distributor-panels" perRow={2} h={9} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 22 }}>
         <Card key="recent-orders">
