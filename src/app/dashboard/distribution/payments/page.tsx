@@ -7,7 +7,26 @@ import { usePagination } from '../../../../components/shared/Pagination';
 import { useClient } from '../../../../context/ClientContext';
 import { useDistributionNames, shortId } from '../../../../lib/useDistributionNames';
 
-const MODES = ['', 'cash', 'upi', 'cheque', 'credit_adjustment'];
+const MODES = ['', 'cash', 'upi', 'cheque', 'rtgs', 'credit_adjustment'];
+const MODE_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', cheque: 'Cheque', rtgs: 'RTGS', credit_adjustment: 'Credit adj.' };
+const modeLabel = (m: string) => MODE_LABEL[String(m || '').toLowerCase()] ?? m;
+const modeColor = (m: string) => {
+  switch (String(m || '').toLowerCase()) {
+    case 'cheque': return 'amber';
+    case 'upi': return 'blue';
+    case 'rtgs': return 'green';
+    default: return 'gray';
+  }
+};
+/** RTGS carries a UTR; a cheque carries its number. Both live in `reference`. */
+const referenceLabel = (m: string) => {
+  switch (String(m || '').toLowerCase()) {
+    case 'rtgs': return 'UTR';
+    case 'cheque': return 'Cheque no';
+    case 'upi': return 'Txn ID';
+    default: return 'Ref';
+  }
+};
 
 /** One `applied_to_invoices` entry: which invoice a slice of the payment was set against. */
 interface Allocation { invoice_id?: string; invoice_no?: string | null; amount?: number | string }
@@ -98,12 +117,12 @@ export default function PaymentsPage() {
 
   return (
     <div>
-      <PageHeader title="Payments" subtitle="Cash, UPI, cheque (image-required), credit adjustment" />
+      <PageHeader title="Payments" subtitle="Cash, UPI, cheque (image required), RTGS (UTR required), credit adjustment" />
 
       <Card style={{ marginBottom: 22 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Filter by mode" style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', color: 'var(--text)', fontSize: 13 }}>
-            {MODES.map((m) => <option key={m} value={m}>{m || 'All modes'}</option>)}
+            {MODES.map((m) => <option key={m} value={m}>{m ? modeLabel(m) : 'All modes'}</option>)}
           </select>
           <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status" style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', color: 'var(--text)', fontSize: 13 }}>
             <option value="">All status</option><option value="pending">pending</option><option value="cleared">cleared</option><option value="bounced">bounced</option><option value="cancelled">cancelled</option>
@@ -136,8 +155,12 @@ export default function PaymentsPage() {
                     ? <a href={`/dashboard/distribution/ledger?outlet_id=${p.outlet_id}`} title={p.outlet_id} style={{ color: 'var(--primary)' }}>{outletLabel(p)}</a>
                     : <a href={`/dashboard/distribution/distributors/${p.distributor_id}`} title={p.distributor_id} style={{ color: 'var(--primary)' }}>{outletLabel(p)}</a>}</Td>
                   <Td><span title={p.salesman_id}>{collectorLabel(p)}</span></Td>
-                  <Td><Pill color={p.mode === 'cheque' ? 'amber' : p.mode === 'upi' ? 'blue' : 'gray'}>{p.mode}</Pill></Td>
-                  <Td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }}>{p.reference || (p.cheque_image_url ? 'cheque img' : '—')}</Td>
+                  <Td><Pill color={modeColor(p.mode) as any}>{modeLabel(p.mode)}</Pill></Td>
+                  <Td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }}>
+                    {p.reference
+                      ? <span title={`${referenceLabel(p.mode)} ${p.reference}`}>{p.reference}</span>
+                      : (p.cheque_image_url ? 'cheque img' : '—')}
+                  </Td>
                   <Td>{fmtDate(p.received_at)}</Td>
                   <Td><Pill color={statusColor(p.status)}>{p.status}</Pill></Td>
                   <Td><Allocations payment={p} /></Td>
