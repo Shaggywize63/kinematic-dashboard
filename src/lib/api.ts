@@ -495,6 +495,31 @@ export interface DailyReport {
   summary: { visits: number; visit_minutes: number; halts: number; halt_minutes: number; total_km: number };
   /** The rep's own written account of the day (their "daily travel remark" form). Empty when none was filed. */
   remarks: DailyReportRemark[];
+  /**
+   * What the vehicle itself says, when the rep recorded a daily odometer trip: opening / closing km, the
+   * photo of each reading and the device's fix beside it. `total_km` above is measured from the GPS trail;
+   * this is the figure the travel claim is paid on, so the two are shown side by side.
+   *
+   * null on a day with no reading, and absent altogether on an older backend.
+   */
+  odometer?: DailyReportOdometer | null;
+}
+/** The day's odometer trip as the report carries it. Photo URLs are short-lived signed links. */
+export interface DailyReportOdometer {
+  claim_id: string;
+  claim_status: string;
+  vehicle_type: string | null;
+  opening_km: number | null;
+  closing_km: number | null;
+  distance_km: number | null;
+  start_photo_url: string | null;
+  end_photo_url: string | null;
+  start_lat: number | null;
+  start_lng: number | null;
+  start_at: string | null;
+  end_lat: number | null;
+  end_lng: number | null;
+  end_at: string | null;
 }
 /** One answer of a remark form, already printable. */
 export interface DailyReportRemarkAnswer { label: string; value: string }
@@ -532,6 +557,10 @@ export interface DailyReportTeamRow {
   checkout_lat?: number | null;
   checkout_lng?: number | null;
   checkout_place?: string | null;
+  /** The day's odometer reading, when the rep recorded one. Absent on an older backend. */
+  opening_km?: number | null;
+  closing_km?: number | null;
+  odometer_km?: number | null;
 }
 export interface DailyReportTeam { date: string; rows: DailyReportTeamRow[] }
 

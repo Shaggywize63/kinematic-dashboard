@@ -62,6 +62,17 @@ export interface PolicyRules {
    * readings or photos. The server re-checks the distance against the claimant's trail and prices it. Default false.
    */
   gps_distance?: boolean;
+  /**
+   * true (with vehicle rates) = the apps capture the odometer as a two-step DAILY trip: the opening reading in
+   * the morning, the closing reading in the evening, on their own Expenses-tab surface. Default false.
+   */
+  odometer_daily_trip?: boolean;
+  /**
+   * true (with `odometer_daily_trip`) = the phone's own location must come with each odometer photo, so a day's
+   * travel can be verified rather than taken on trust. The coordinates are stored whenever the app sends them;
+   * this only makes them mandatory. Default false.
+   */
+  odometer_gps_required?: boolean;
   receipt_required_over: number;
   max_claim_amount: number | null;
   submit_within_days: number | null;

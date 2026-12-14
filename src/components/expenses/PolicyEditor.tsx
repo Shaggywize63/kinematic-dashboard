@@ -32,6 +32,7 @@ interface Form {
   categories: Record<ItemCategory, CatForm>;
   // Travel allowance by vehicle — empty list = the flat mileage rate applies as before.
   vehicles: VehicleForm[]; odometer_photos_required: boolean;
+  odometer_daily_trip: boolean; odometer_gps_required: boolean;
   // With vehicles: claim the day's GPS distance instead of odometer readings.
   gps_distance: boolean;
   // Claim form: own names for the categories (blank = the built-in name), and three on/off choices.
@@ -68,6 +69,8 @@ const withRules = (f: Form, r: PolicyRules): Form => ({
   enforcement: r.enforcement, categories: catForms(r.categories),
   vehicles: (r.vehicle_rates ?? []).map((v) => ({ id: v.id, label: v.label, rate: String(v.rate_per_km) })),
   odometer_photos_required: r.odometer_photos_required !== false,
+  odometer_daily_trip: r.odometer_daily_trip === true,
+  odometer_gps_required: r.odometer_gps_required === true,
   gps_distance: r.gps_distance === true,
   category_labels: labelForms(r.category_labels),
   route_fields: r.route_fields !== false,
@@ -80,7 +83,8 @@ const EMPTY: Form = {
   everyone: true, roles: [], org_role_ids: [], user_ids: [], effective_from: '', effective_to: '',
   mileage_rate: '12', receipt_required_over: '500', max_claim_amount: '', submit_within_days: '', auto_approve_under: '0', escalate_over: '',
   enforcement: 'flag', categories: catForms(),
-  vehicles: [], odometer_photos_required: true, gps_distance: false,
+  vehicles: [], odometer_photos_required: true, odometer_daily_trip: false, odometer_gps_required: false,
+  gps_distance: false,
   category_labels: labelForms(), route_fields: true, single_line: false, odometer_camera_only: false, loadedRules: {},
 };
 
@@ -116,6 +120,10 @@ function toInput(f: Form): PolicyInput {
         .filter((v) => v.label.trim() && num(v.rate) != null)
         .map((v) => ({ ...(v.id ? { id: v.id } : {}), label: v.label.trim(), rate_per_km: num(v.rate)! })),
       odometer_photos_required: f.odometer_photos_required,
+      // Always sent, like every other switch, so turning one back off sticks.
+      odometer_daily_trip: f.odometer_daily_trip,
+      // Only meaningful with the daily trip; stored as off when that is off, so the two never disagree.
+      odometer_gps_required: f.odometer_daily_trip && f.odometer_gps_required,
       // Always sent, like the other switches, so turning it back off sticks.
       gps_distance: f.gps_distance,
       // Claim form. Always sent (an empty names object / a plain true or false clears a setting) so turning one
@@ -382,6 +390,28 @@ export default function PolicyEditor({ policyId }: { policyId?: string }) {
               Require a photo of the odometer before and after the trip
             </label>
           )}
+          {/* The two-step daily trip, and the location stamp that makes it verifiable. Both need a vehicle rate:
+              the trip is priced from one, so without a rate there is nothing to record against. */}
+          <div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: hasVehicles ? T.text : T.mute }}>
+              <Switch checked={form.odometer_daily_trip} disabled={!hasVehicles} onChange={(v) => set({ odometer_daily_trip: v })} label="Daily odometer trip (start in the morning, end in the evening)" />
+              Daily odometer trip (start in the morning, end in the evening)
+            </label>
+            {hasVehicles
+              ? <div style={{ fontSize: 12.5, color: T.mute, marginTop: 4, marginLeft: 48, lineHeight: 1.45 }}>Reps record the opening reading when they set off and the closing reading when they finish, on their Expenses tab. The day’s travel claim is built and priced automatically.</div>
+              : <div style={{ fontSize: 12.5, color: T.mute, marginTop: 4, marginLeft: 48 }}>Add a vehicle type first.</div>}
+          </div>
+          <div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: form.odometer_daily_trip ? T.text : T.mute }}>
+              <Switch checked={form.odometer_gps_required} disabled={!form.odometer_daily_trip} onChange={(v) => set({ odometer_gps_required: v })} label="Require the phone’s location with each odometer photo" />
+              Require the phone’s location with each odometer photo
+            </label>
+            <div style={{ fontSize: 12.5, color: T.mute, marginTop: 4, marginLeft: 48, lineHeight: 1.45 }}>
+              {form.odometer_daily_trip
+                ? 'The reading cannot be saved unless the phone has a location fix, so where and when each photo was taken is on the Daily Travel Report beside the GPS distance. The location is recorded either way — this makes it mandatory.'
+                : 'Turn on the daily odometer trip first.'}
+            </div>
+          </div>
           <div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: hasVehicles ? T.text : T.mute }}>
               <Switch checked={form.gps_distance} disabled={!hasVehicles} onChange={(v) => set({ gps_distance: v })} label="Claim distance from GPS (no odometer)" />
