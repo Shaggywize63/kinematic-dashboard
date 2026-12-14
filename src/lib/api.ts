@@ -1705,7 +1705,19 @@ class ApiClient {
   getPriceLists() { return this.get('/api/v1/distribution/price-lists'); }
   getPriceList(id: string) { return this.get(`/api/v1/distribution/price-lists/${id}`); }
   createPriceList(data: object) { return this.post('/api/v1/distribution/price-lists', data); }
-  bulkAddPriceItems(id: string, items: Array<object>) { return this.post(`/api/v1/distribution/price-lists/${id}/items:bulk`, { items }); }
+  /** Rows may name the product by sku_code (what a sheet contains) or sku_id.
+   *  `allowActive` is required to change a list that is pricing live orders. */
+  bulkAddPriceItems(id: string, items: Array<object>, allowActive?: boolean) {
+    return this.post(`/api/v1/distribution/price-lists/${id}/items:bulk`, allowActive ? { items, allow_active: true } : { items });
+  }
+  updatePriceItem(id: string, itemId: string, data: object, allowActive?: boolean) {
+    return this.patch(`/api/v1/distribution/price-lists/${id}/items/${itemId}`, allowActive ? { ...data, allow_active: true } : data);
+  }
+  removePriceItem(id: string, itemId: string, allowActive?: boolean) {
+    return this.delete(`/api/v1/distribution/price-lists/${id}/items/${itemId}${allowActive ? '?allow_active=true' : ''}`);
+  }
+  /** Copy a list, items and all, as the next draft version — how a revision is prepared. */
+  clonePriceList(id: string, data: object = {}) { return this.post(`/api/v1/distribution/price-lists/${id}/clone`, data); }
   activatePriceList(id: string) { return this.post(`/api/v1/distribution/price-lists/${id}/activate`, {}); }
 
   // ── Distribution: Orders (admin) ─────────────────────────────────────
