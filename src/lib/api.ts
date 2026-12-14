@@ -1730,6 +1730,21 @@ class ApiClient {
   getDistributorBilling(id: string) { return this.get(`/api/v1/distribution/distributors/${id}/billing-summary`); }
   getDistributorAgeing() { return this.get('/api/v1/distribution/distributors/ageing'); }
 
+  /**
+   * Dealer account statement — the running-balance ledger (opening carry-forward, invoices,
+   * receipts, credit notes) the dealer actually asks for. The JSON drives the on-screen
+   * preview; the two downloads are the same statement rendered as a file, so what a dealer
+   * is sent always matches what the rep is looking at.
+   */
+  getDistributorStatement(id: string, params?: { from?: string; to?: string }) {
+    return this.get<any>(`/api/v1/distribution/distributors/${id}/statement${this.sanitizeParams(statementParams(params))}`);
+  }
+  downloadDistributorStatement(id: string, format: 'xlsx' | 'pdf', params?: { from?: string; to?: string }) {
+    const qs = this.sanitizeParams({ ...statementParams(params), format });
+    // A long-history dealer renders slower than a list call: give it the export timeout.
+    return this.download(`/api/v1/distribution/distributors/${id}/statement${qs}`, { timeoutMs: 60000 });
+  }
+
   // ── Distribution: Price Lists ────────────────────────────────────────
   getPriceLists() { return this.get('/api/v1/distribution/price-lists'); }
   getPriceList(id: string) { return this.get(`/api/v1/distribution/price-lists/${id}`); }
@@ -1939,6 +1954,14 @@ class ApiClient {
 
 export const api = new ApiClient(API_URL);
 export default api;
+
+/** An empty date box must not travel as `from=` or `from=undefined`: the API rejects both. */
+function statementParams(p?: { from?: string; to?: string }): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (p?.from) out.from = p.from;
+  if (p?.to) out.to = p.to;
+  return out;
+}
 
 /** Re-exported so non-class consumers (e.g. the CSV download hook on
  *  the leads page) can build absolute URLs without duplicating the

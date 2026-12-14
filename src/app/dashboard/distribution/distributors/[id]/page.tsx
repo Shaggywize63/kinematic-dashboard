@@ -7,6 +7,7 @@ import { Card, PageHeader, Pill, Th, Td, Btn, StatCard, inr, fmtDate, statusColo
 import { stateName } from '../../../../../lib/india';
 import { ArrowDownToLine, CalendarClock, CalendarDays, CircleDot, CreditCard, FileText, Hash, IndianRupee, MapPin, ShoppingCart } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
+import StatementPanel from '../../../../../components/distribution/StatementPanel';
 
 export default function DistributorDetail() {
   const params = useParams();
@@ -79,6 +80,8 @@ export default function DistributorDetail() {
           </TileGrid>
         </Card>
       )}
+
+      <StatementPanel distributorId={id} />
 
       <TileGrid id="distribution-distributor-panels" perRow={2} h={9} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 22 }}>
         <Card key="recent-orders">
