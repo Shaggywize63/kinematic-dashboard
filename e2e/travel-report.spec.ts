@@ -183,6 +183,29 @@ test.describe('Daily Travel Report — Team table', () => {
     await expect(page.getByTestId('team-row').filter({ hasText: 'HYPERLINK' }).getByRole('cell').nth(3)).toHaveText('—');
   });
 
+  // The report covers everyone in scope, not only the people who punched in: the office tier that never
+  // checks in used to be absent from the page with nothing to say so.
+  test('somebody with no attendance is listed as "No check-in", not left out', async ({ page }) => {
+    const ABSENT = { user_id: 'u-devi', name: 'Devi Rao', employee_id: 'E-9', checkin_at: null, checkout_at: null,
+      total_hours: null, mode: null, label: null, total_km: 0, visits: 0, visit_minutes: 0, halts: 0, halt_minutes: 0,
+      checkin_lat: null, checkin_lng: null, checkin_place: null, checkout_lat: null, checkout_lng: null, checkout_place: null };
+    await setup(page, { team: () => ({ body: { success: true, data: { date: DATE, rows: [...TEAM, ABSENT] } } }) });
+    await page.goto(`/dashboard/travel-report?date=${DATE}`);
+    await expect(page.getByTestId('team-row')).toHaveCount(4, { timeout: 60_000 });
+
+    const devi = page.getByTestId('team-row').filter({ hasText: 'Devi Rao' });
+    await expect(devi).toContainText('No check-in');
+    await expect(devi.getByRole('cell').nth(2)).toHaveText('—');   // check-out
+    await expect(devi.getByRole('cell').nth(4)).toHaveText('—');   // distance, not "0.0 km"
+    // How many did and did not punch in, said once above the table.
+    await expect(page.getByText('3 of 4 checked in · 1 did not')).toBeVisible();
+
+    const { csv } = await downloadOf(page, () => page.getByRole('button', { name: 'Export CSV' }).click());
+    const body = csv.slice(1).filter((r) => r.length > 1);
+    expect(body.find((r) => r[0] === 'Devi Rao')!.at(-1)).toBe('No check-in');
+    expect(body.find((r) => r[0] === 'Asha Menon')!.at(-1)).toBe('Checked in');
+  });
+
   test('sorts by name first and by a column when its header is clicked', async ({ page }) => {
     await setup(page);
     await page.goto(`/dashboard/travel-report?date=${DATE}`);
@@ -226,7 +249,7 @@ test.describe('Daily Travel Report — Team table', () => {
       'Check-in', 'Check-in place', 'Check-in latitude', 'Check-in longitude', 'Check-in map link',
       'Check-out', 'Check-out place', 'Check-out latitude', 'Check-out longitude', 'Check-out map link',
       'Hours', 'Mode of transport', 'Distance (km)',
-      'Visits', 'Visit minutes', 'Halts', 'Halt minutes',
+      'Visits', 'Visit minutes', 'Halts', 'Halt minutes', 'Status',
     ]);
     const body = csv.slice(1).filter((r) => r.length > 1);
     expect(body).toHaveLength(3);
@@ -234,7 +257,7 @@ test.describe('Daily Travel Report — Team table', () => {
     expect(asha).toEqual(['Asha Menon', 'E-1', DATE,
       `${DATE} 09:12`, 'Depot Gate 2, Guindy', '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
       `${DATE} 18:05`, 'Sholinganallur Junction', '13.09', '80.25', 'https://www.google.com/maps?q=13.09,80.25',
-      '8.88', 'Own Bike', '23.4', '3', '54', '2', '41']);
+      '8.88', 'Own Bike', '23.4', '3', '54', '2', '41', 'Checked in']);
 
     // Still on shift: the check-in is located, the check-out columns are all empty — not a 0,0 point.
     const ravi = body.find((r) => r[0] === 'Ravi Kumar')!;
