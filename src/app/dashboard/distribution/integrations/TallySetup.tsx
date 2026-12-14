@@ -6,7 +6,7 @@ import api, { API_BASE_URL } from '../../../../lib/api';
 import { Modal, input, primaryBtn, ghostBtn, miniBtn, codeStyle, th, td } from './ui';
 import {
   AlertTriangle, ArrowDownToLine, Building2, Check, CheckCircle2, Copy, EyeOff, Inbox, KeyRound, ListChecks, Package, Plug, Plus, RefreshCw,
-  Send, Settings2, ShoppingCart, Upload, XCircle, Download,
+  FileText, Send, Settings2, ShoppingCart, Upload, XCircle, Download,
 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -33,6 +33,20 @@ interface Health {
   // unreachable), so the client's exact error shows here without touching their PC.
   agent_last_error: string | null;
   agent_last_error_at: string | null;
+  /** What the last "pull the invoices raised in Tally" run brought back (item 8). */
+  last_invoice_pull: InvoicePull | null;
+  /** False when the connector on the Tally PC is older than the version that can do it. */
+  invoice_pull_supported?: boolean;
+}
+interface InvoicePull {
+  received: number; stored: number; matched: number; unmatched: number; created: number;
+  unmatched_parties?: string[];
+  from?: string | null; to?: string | null; company?: string | null; at?: string;
+}
+interface PulledInvoice {
+  id: string; distributor_id: string | null; salesman_id: string | null;
+  voucher_no: string | null; party_name: string; voucher_date: string | null;
+  amount: number; is_cancelled: boolean;
 }
 // Which Tally ledger / voucher type each kind of entry posts to. Blank GST ledgers = not used (exempt goods).
 const MAPPING_FIELDS: Array<{ key: string; label: string; placeholder: string; group: 'ledger' | 'voucher' }> = [
@@ -237,7 +251,9 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
 
   const refresh = useCallback(async () => {
     try {
-      const r = await api.get<{ data: Health }>(`${BASE}/${integration.id}/health`);
+      // noCache: the client caches GETs for 60s, which would answer this 5s poll from
+      // cache and show a finished pull up to a minute after it landed.
+      const r = await api.get<{ data: Health }>(`${BASE}/${integration.id}/health`, { noCache: true } as RequestInit);
       setHealth(r.data);
     } catch { /* keep the last good state; the next tick retries */ }
   }, [integration.id]);
@@ -465,6 +481,15 @@ export function SetupModal({ integration, onClose, onChanged }: { integration: T
           </section>
 
           <section>
+            <div style={sectionTitle}><InlineIcon icon={FileText} size={13} />Invoices raised in Tally</div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
+              Bring back the sales bills raised in Tally itself — the ones Kinematic never sent. Each dealer&apos;s
+              rep is told about their bill, and it shows on that dealer&apos;s account statement and outstanding.
+            </div>
+            <InvoicePullPanel integrationId={integration.id} health={health} onPulled={refresh} />
+          </section>
+
+          <section>
             <div style={sectionTitle}><InlineIcon icon={Send} size={13} />Automatic sending (all off by default)</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {AUTO_OPTIONS.map(o => (
@@ -639,6 +664,112 @@ function tallyBalance(data: Record<string, unknown>): string {
     }
   }
   return '—';
+}
+
+/**
+ * "Pull the invoices raised in Tally" (client feedback item 8).
+ *
+ * The window travels with the command, so an admin can re-pull a month without the Tally PC
+ * being touched. The summary that comes back is kept on the connection, which is what is
+ * shown here — a re-pull of the same window replaces it rather than adding to it.
+ */
+function InvoicePullPanel({ integrationId, health, onPulled }: { integrationId: string; health: Health; onPulled: () => void }) {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const [to, setTo] = useState(() => day(new Date()));
+  const [from, setFrom] = useState(() => day(new Date(Date.now() - 30 * 86_400_000)));
+  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState<PulledInvoice[] | null>(null);
+  const [onlyUnmatched, setOnlyUnmatched] = useState(false);
+  const pull = health.last_invoice_pull;
+  const supported = health.invoice_pull_supported !== false;
+
+  const load = useCallback(async (unmatched: boolean) => {
+    try {
+      const q = unmatched ? '?unmatched=1&limit=100' : '?limit=100';
+      const r = await api.get<{ data: PulledInvoice[] }>(`${BASE}/${integrationId}/invoices${q}`, { noCache: true } as RequestInit);
+      setRows(r.data ?? []);
+    } catch (e: any) { toast.error(e.message || 'Could not load the pulled invoices'); }
+  }, [integrationId]);
+
+  const run = async () => {
+    if (from > to) { toast.error('The start date is after the end date'); return; }
+    setBusy(true);
+    try {
+      await api.post(`${BASE}/${integrationId}/pull-invoices`, { from, to });
+      toast.success('Invoice pull requested — bills arrive within a minute');
+      onPulled();
+    } catch (e: any) { toast.error(e.message || 'Failed'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>From
+          <input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} aria-label="Pull invoices from date" style={{ ...input, marginLeft: 6, width: 150 }} />
+        </label>
+        <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>To
+          <input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} aria-label="Pull invoices to date" style={{ ...input, marginLeft: 6, width: 150 }} />
+        </label>
+        <button style={{ ...primaryBtn, ...iconBtn }} disabled={!health.last_seen_at || !supported || busy} onClick={run}>
+          <InlineIcon icon={ArrowDownToLine} size={14} />{busy ? 'Requesting…' : 'Pull invoices from Tally'}
+        </button>
+      </div>
+      {!health.last_seen_at && <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>Connect a Tally PC first</span>}
+      {health.last_seen_at && !supported && (
+        <div style={errBox}>
+          The connector on the Tally PC is v{health.agent_version ?? 'unknown'}. Pulling invoices needs v
+          {health.latest_agent_version ?? '0.5.4'} or later — download it below and run it on that PC.
+        </div>
+      )}
+
+      {pull && (
+        <div style={{ fontSize: 12, color: 'var(--text)' }}>
+          <strong>{pull.stored}</strong> bill{pull.stored === 1 ? '' : 's'} pulled
+          {pull.from && pull.to ? ` for ${pull.from} to ${pull.to}` : ''} · <strong>{pull.matched}</strong> matched to a dealer
+          {pull.unmatched > 0 && <> · <strong>{pull.unmatched}</strong> matched none</>}
+          {pull.at && <span style={{ color: 'var(--text-dim)' }}> · {new Date(pull.at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}</span>}
+          {(pull.unmatched_parties?.length ?? 0) > 0 && (
+            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
+              No dealer for: {pull.unmatched_parties!.slice(0, 8).join(', ')}
+              {pull.unmatched_parties!.length > 8 && ` and ${pull.unmatched_parties!.length - 8} more`}.
+              Link the party in Review &amp; import and the next pull reaches its rep.
+            </div>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button style={{ ...miniBtn, ...iconBtn, gap: 4 }} onClick={() => { setOnlyUnmatched(false); load(false); }}>
+          <InlineIcon icon={Inbox} size={12} />Show pulled invoices
+        </button>
+        <button style={{ ...miniBtn, ...iconBtn, gap: 4 }} onClick={() => { setOnlyUnmatched(true); load(true); }}>
+          <InlineIcon icon={AlertTriangle} size={12} />Only the unmatched
+        </button>
+      </div>
+
+      {rows && (rows.length === 0
+        ? <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{onlyUnmatched ? 'Every pulled bill is matched to a dealer.' : 'No invoices pulled yet.'}</div>
+        : (
+          <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 6 }}>
+            <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+              <thead><tr><th style={th}>Date</th><th style={th}>Invoice</th><th style={th}>Party</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Dealer</th></tr></thead>
+              <tbody>
+                {rows.map(r => (
+                  <tr key={r.id} style={{ borderTop: '1px solid var(--border)', opacity: r.is_cancelled ? 0.55 : 1 }}>
+                    <td style={td}>{r.voucher_date ? new Date(`${r.voucher_date}T00:00:00`).toLocaleDateString('en-IN') : '—'}</td>
+                    <td style={td}>{r.voucher_no ?? '—'}{r.is_cancelled && <span style={{ color: 'var(--text-dim)' }}> · cancelled</span>}</td>
+                    <td style={td}>{r.party_name}</td>
+                    <td style={{ ...td, textAlign: 'right' }}>{Number(r.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td style={td}>{r.distributor_id ? (r.salesman_id ? 'Matched · rep notified' : 'Matched · no rep set') : 'No dealer'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+    </div>
+  );
 }
 
 const sectionTitle: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 };
