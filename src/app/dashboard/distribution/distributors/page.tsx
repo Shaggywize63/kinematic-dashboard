@@ -6,7 +6,8 @@ import { INDIA_STATES, parseGstinClient, stateName } from '../../../../lib/india
 import PrefetchLink from '../../../../components/PrefetchLink';
 import { useTableSort, SortLabel } from '../../../../lib/tableSort';
 import { usePagination } from '../../../../components/shared/Pagination';
-import { AlertTriangle, CheckCircle2, RotateCcw, Upload, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RotateCcw, Trash2, Upload, XCircle } from 'lucide-react';
+import { IconButton } from '../../../../components/ui';
 import { InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
 
@@ -403,7 +404,7 @@ export default function DistributorsPage() {
             <Th>Sales Rep</Th>
             <Th style={{ textAlign: 'right' }}><SortLabel label="Credit Limit" sortKey="credit_limit" sort={sort} onToggle={toggle} align="right" /></Th>
             <Th><SortLabel label="Status" sortKey="status" sort={sort} onToggle={toggle} /></Th>
-            <Th />
+            <Th style={{ width: 48 }} />
           </tr></thead>
           <tbody>
             {loading ? <tr><Td>Loading…</Td><Td><span /></Td><Td><span /></Td><Td><span /></Td><Td><span /></Td><Td><span /></Td><Td><span /></Td><Td><span /></Td><Td><span /></Td></tr> :
@@ -420,10 +421,10 @@ export default function DistributorsPage() {
                   <Td>{userName(d.salesman_id)}</Td>
                   <Td style={{ textAlign: 'right' }}>{inr(d.credit_limit)}</Td>
                   <Td><Pill color={d.is_active ? 'green' : 'gray'}>{d.is_active ? 'active' : 'inactive'}</Pill></Td>
-                  <Td style={{ textAlign: 'right' }}>
+                  <Td style={{ textAlign: 'right', width: 48, whiteSpace: 'nowrap' }}>
                     {d.is_active
-                      ? <Btn variant="danger" onClick={() => remove(d.id, d.name)}>Delete</Btn>
-                      : <Btn variant="ghost"  onClick={() => reactivate(d.id, d.name)} icon={<InlineIcon icon={RotateCcw} />}>Reactivate</Btn>}
+                      ? <IconButton label={`Delete ${d.name}`} onClick={() => remove(d.id, d.name)} style={{ color: 'var(--red)' }}><Trash2 size={16} strokeWidth={1.8} aria-hidden /></IconButton>
+                      : <IconButton label={`Reactivate ${d.name}`} onClick={() => reactivate(d.id, d.name)}><RotateCcw size={16} strokeWidth={1.8} aria-hidden /></IconButton>}
                   </Td>
                 </tr>
               ))}
