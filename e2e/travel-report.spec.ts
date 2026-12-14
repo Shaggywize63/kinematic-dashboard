@@ -249,6 +249,8 @@ test.describe('Daily Travel Report — Team table', () => {
       'Check-in', 'Check-in place', 'Check-in latitude', 'Check-in longitude', 'Check-in map link',
       'Check-out', 'Check-out place', 'Check-out latitude', 'Check-out longitude', 'Check-out map link',
       'Hours', 'Mode of transport', 'Distance (km)',
+      // What the vehicle itself says, beside the GPS distance — empty for a client with no odometer trip.
+      'Opening km', 'Closing km', 'Odometer km',
       'Visits', 'Visit minutes', 'Halts', 'Halt minutes', 'Status',
     ]);
     const body = csv.slice(1).filter((r) => r.length > 1);
@@ -257,7 +259,7 @@ test.describe('Daily Travel Report — Team table', () => {
     expect(asha).toEqual(['Asha Menon', 'E-1', DATE,
       `${DATE} 09:12`, 'Depot Gate 2, Guindy', '13', '80.1', 'https://www.google.com/maps?q=13,80.1',
       `${DATE} 18:05`, 'Sholinganallur Junction', '13.09', '80.25', 'https://www.google.com/maps?q=13.09,80.25',
-      '8.88', 'Own Bike', '23.4', '3', '54', '2', '41', 'Checked in']);
+      '8.88', 'Own Bike', '23.4', '', '', '', '3', '54', '2', '41', 'Checked in']);
 
     // Still on shift: the check-in is located, the check-out columns are all empty — not a 0,0 point.
     const ravi = body.find((r) => r[0] === 'Ravi Kumar')!;

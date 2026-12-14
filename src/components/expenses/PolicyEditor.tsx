@@ -399,7 +399,7 @@ export default function PolicyEditor({ policyId }: { policyId?: string }) {
             </label>
             {hasVehicles
               ? <div style={{ fontSize: 12.5, color: T.mute, marginTop: 4, marginLeft: 48, lineHeight: 1.45 }}>Reps record the opening reading when they set off and the closing reading when they finish, on their Expenses tab. The day’s travel claim is built and priced automatically.</div>
-              : <div style={{ fontSize: 12.5, color: T.mute, marginTop: 4, marginLeft: 48 }}>Add a vehicle type first.</div>}
+              : <div style={{ fontSize: 12.5, color: T.mute, marginTop: 4, marginLeft: 48 }}>Add a vehicle type first — the trip is priced from its rate.</div>}
           </div>
           <div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: form.odometer_daily_trip ? T.text : T.mute }}>
