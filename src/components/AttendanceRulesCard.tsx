@@ -318,7 +318,7 @@ export default function AttendanceRulesCard() {
                   id="att-selfie" checked={draft.selfie_required} disabled={saving}
                   onChange={(v) => patch({ selfie_required: v })}
                   label="Selfie required for check-in / check-out"
-                  hint="Off = reps check in and out with one tap and their GPS location, no camera"
+                  hint="On = every user, field or office, must send a photo. Off = one tap and their GPS location, no camera"
                 />
               )}
               {payload?.flags && (
