@@ -258,9 +258,38 @@ export interface ClickToCallResult {
   to: string;
   lead_id: string;
 }
+// Call log + answer-time report (backend GET /crm/telephony/calls[/summary], `ivr_call` module). Answer time is
+// for incoming ANSWERED calls only; a client sees only its own calls.
+export type CallDirection = 'incoming' | 'outgoing';
+export type CallStatus = 'answered' | 'missed' | 'failed' | 'unknown';
+export interface CallRow {
+  id: string; call_key: string;
+  call_direction: CallDirection | null; call_status: CallStatus;
+  customer_number: string | null; agent_number: string | null; did_number: string | null;
+  started_at: string | null; answered_at: string | null;
+  answer_delay_sec: number | null; duration_sec: number | null; talk_sec: number | null;
+  lead_id: string | null; lead_name: string | null;
+  has_recording: boolean; missed_message_sent: boolean;
+}
+export interface CallSummary {
+  total: number;
+  by_direction: { incoming: number; outgoing: number };
+  by_status: Record<string, number>;
+  incoming: { total: number; missed: number; missed_pct: number };
+  avg_answer_sec: number | null;
+  total_talk_sec: number;
+  agents: Array<{ agent_number: string; answered: number; avg_answer_sec: number | null; max_answer_sec: number | null }>;
+  per_day: Array<{ day: string; total: number; missed: number }>;
+  truncated: boolean;
+}
+export interface CallListParams { from?: string; to?: string; direction?: CallDirection | ''; status?: CallStatus | ''; q?: string; page?: number; limit?: number }
 export const crmTelephony = {
   clickToCall: (body: { lead_id: string; to?: string | null; from?: string | null }) =>
     api.post<ClickToCallResult>(`${BASE}/telephony/click-to-call`, body),
+  calls: (params?: CallListParams) =>
+    api.get<Wrapped<CallRow[]>>(`${BASE}/telephony/calls${qs(params as Record<string, string | number | undefined>)}`),
+  callsSummary: (params?: Omit<CallListParams, 'page' | 'limit'>) =>
+    api.get<Wrapped<CallSummary>>(`${BASE}/telephony/calls/summary${qs(params as Record<string, string | undefined>)}`),
 };
 
 // ── Upsells ──────────────────────────────────────────────────────────
