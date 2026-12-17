@@ -23,10 +23,15 @@ const FIELD_WITH_ANALYTICS: Mods = { ...FIELD_ONLY, analytics: true };
 // The server's rule (onboardingModel.stepsFor): each step follows the module its own endpoint is gated on.
 // Dashboard tiles: lead-management ones need crm; field-force ones are saved through
 // /crm/dashboard-layouts/ffm, which admits crm OR analytics.
-const stepsFor = (m: Mods): string[] => ['welcome', m.users && 'team', 'business', m.lead_management && 'leads', m.field_force && m.activities && 'activities',
-  m.field_force && m.activities && m.forms && 'forms', m.field_force && 'field', m.supply_chain && 'supply', m.expenses && 'expenses',
-  (m.lead_management || (m.field_force && m.analytics)) && 'insights', 'build', 'done']
-  .filter(Boolean) as string[];
+const stepsFor = (m: Mods, hrAreas: string[] = []): string[] => {
+  const hr = (area: string) => hrAreas.includes(area);
+  return ['welcome', m.users && 'team', 'business', m.lead_management && 'leads', m.field_force && m.activities && 'activities',
+    m.field_force && m.activities && m.forms && 'forms', m.field_force && 'field', m.supply_chain && 'supply', m.expenses && 'expenses',
+    // The five HR steps that have a screen and an apply (HR_STEPS_BUILT); each follows its own area.
+    hr('core') && 'hr_org', hr('time') && 'hr_time', hr('payroll') && 'hr_payroll', hr('lifecycle') && 'hr_lifecycle', hr('privacy') && 'hr_privacy',
+    (m.lead_management || (m.field_force && m.analytics)) && 'insights', 'build', 'done']
+    .filter(Boolean) as string[];
+};
 
 const ACTIVITIES = [
   { id: 'visit', label: 'Customer or outlet visits', hint: 'The everyday call', type: 'VISIT', icon: '🏪' },
@@ -35,19 +40,45 @@ const ACTIVITIES = [
 ];
 const INDUSTRIES = [{ id: 'building', label: 'Building materials' }, { id: 'fmcg', label: 'FMCG / Consumer goods' }, { id: 'other', label: 'Something else' }];
 
+// The HR choice lists, as /api/v1/onboarding serves them (catalogue.hr).
+const HR_CATALOGUE = {
+  week_offs: [{ id: 'sunday', label: 'Sunday only', days: [0] }, { id: 'alt_sat', label: 'Sunday, and alternate Saturdays', days: [0, 6], alternate: true }],
+  leave_types: [
+    { code: 'CL', name: 'Casual leave', paid: true, annual: 12, accrual: 'monthly', carry_forward: false, audience: 'all', note: '' },
+    { code: 'EL', name: 'Earned leave', paid: true, annual: 15, accrual: 'monthly', carry_forward: true, audience: 'all', note: '' },
+  ],
+  statutory: [
+    { id: 'pf', label: 'Provident Fund (EPF)', hint: 'Compulsory at 20 or more employees.' },
+    { id: 'esi', label: "Employees' State Insurance (ESI)", hint: 'Under the wage ceiling.' },
+    { id: 'pt', label: 'Professional tax', hint: 'A state tax.' },
+    { id: 'lwf', label: 'Labour Welfare Fund', hint: 'A state fund.' },
+    { id: 'tds', label: 'Income tax (TDS)', hint: 'Against each declaration.' },
+    { id: 'gratuity', label: 'Gratuity provision', hint: 'After five years.' },
+  ],
+  joining_documents: ['Offer letter (signed)', 'PAN card', 'Aadhaar', 'Bank passbook or cancelled cheque'],
+  exit_steps: ['Resignation accepted', 'Handover complete', 'Full and final settlement'],
+  pay_cycles: ['monthly', 'fortnightly', 'weekly'],
+  cutoffs: ['last_day', '25th', '20th', '15th'],
+};
+const ALL_HR = ['core', 'time', 'payroll', 'lifecycle', 'privacy'];
+
 interface Call { method: string; path: string; body?: Record<string, unknown> }
 
 async function serve(page: Page, opts: {
-  modules?: Mods; available?: boolean; canRun?: boolean; status?: string; currentStep?: string | null;
+  modules?: Mods; hrAreas?: string[]; available?: boolean; canRun?: boolean; status?: string; currentStep?: string | null;
   answers?: Record<string, unknown>; applied?: Record<string, unknown>; fail?: (c: Call) => string | null;
   design?: 'classic' | 'new';
 } = {}) {
   const modules = opts.modules ?? ALL;
+  const hrAreas = opts.hrAreas ?? [];
   const state = {
     available: opts.available ?? true, status: opts.status ?? 'pending', can_run: opts.canRun ?? true,
-    client: { id: 'cl-1', name: 'Vanrakshak' }, user: { name: 'Asha Rao' }, modules, steps: stepsFor(modules),
+    client: { id: 'cl-1', name: 'Vanrakshak' }, user: { name: 'Asha Rao' },
+    modules: { ...modules, hr_areas: hrAreas, hr_org: hrAreas.includes('core'), hr_time: hrAreas.includes('time'), hr_payroll: hrAreas.includes('payroll'), hr_lifecycle: hrAreas.includes('lifecycle'), hr_privacy: hrAreas.includes('privacy') },
+    steps: stepsFor(modules, hrAreas),
     current_step: opts.currentStep ?? null, answers: { ...(opts.answers ?? {}) } as Record<string, unknown>,
-    applied: { ...(opts.applied ?? {}) } as Record<string, unknown>, catalogue: { activities: ACTIVITIES, industries: INDUSTRIES },
+    applied: { ...(opts.applied ?? {}) } as Record<string, unknown>,
+    catalogue: { activities: ACTIVITIES, industries: INDUSTRIES, ...(hrAreas.length ? { hr: HR_CATALOGUE } : {}) },
   };
   const calls: Call[] = [];
   let n = 0;
@@ -74,6 +105,14 @@ async function serve(page: Page, opts: {
         }
         if (path.endsWith('/draft')) {
           calls.push({ method, path, body });
+          if (body?.kind === 'hr_setup') {
+            await json({ source: 'ai', departments: [{ name: 'Sales' }, { name: 'Despatch' }, { name: 'Accounts' }],
+              designations: [{ name: 'Sales Officer', grade: 'E1' }, { name: 'Area Manager', grade: 'M1' }],
+              leave_types: HR_CATALOGUE.leave_types.map(({ note, ...l }) => { void note; return l; }),
+              shifts: [{ name: 'General shift', start: '09:30', end: '18:30', break_minutes: 30 }],
+              salary_components: [{ name: 'Basic', kind: 'earning', of_ctc_pct: 45 }, { name: 'House rent allowance', kind: 'earning', of_ctc_pct: 20 }, { name: 'Provident fund', kind: 'deduction', of_ctc_pct: 12 }] });
+            return true;
+          }
           if (body?.kind === 'lead_form') {
             await json({ source: 'ai', fields: [
               { label: 'Site stage', field_key: 'site_stage', field_type: 'select', options: ['Foundation', 'Structure', 'Finishing'] },
@@ -95,7 +134,7 @@ async function serve(page: Page, opts: {
       }
 
       // Everything else the wizard touches while configuring: record it, and answer like the real API.
-      const configuring = method !== 'GET' && /^\/api\/v1\/(users|crm\/(lead-sources|custom-fields|pipelines|stages|settings|dashboard-layouts)|activities|builder\/forms|org-settings\/(attendance-rules|crm-reminder-thresholds)|expenses\/policies)/.test(path);
+      const configuring = method !== 'GET' && /^\/api\/v1\/(users|crm\/(lead-sources|custom-fields|pipelines|stages|settings|dashboard-layouts)|activities|builder\/forms|org-settings\/(attendance-rules|crm-reminder-thresholds)|expenses\/policies|hrms\/)/.test(path);
       if (configuring) {
         const call: Call = { method, path, body };
         const refusal = opts.fail?.(call) ?? null;
@@ -284,7 +323,7 @@ test.describe('Client onboarding', () => {
     await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
 
     expect(made(calls, 'POST', /\/crm\/custom-fields$/).length).toBeGreaterThan(0);
-    for (const never of [/\/api\/v1\/activities$/, /\/builder\/forms/, /attendance-rules$/, /\/expenses\/policies$/, /dashboard-layouts\/ffm/]) {
+    for (const never of [/\/api\/v1\/activities$/, /\/builder\/forms/, /attendance-rules$/, /\/expenses\/policies$/, /dashboard-layouts\/ffm/, /\/hrms\//]) {
       expect(calls.filter((c) => never.test(c.path))).toEqual([]);
     }
   });
@@ -623,6 +662,170 @@ test.describe('Client onboarding', () => {
     await page.waitForTimeout(1500);
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole('button', { name: /Start setup|Resume setup/ })).toHaveCount(0);
+  });
+
+  // ── HRMS ───────────────────────────────────────────────────────────────────
+
+  test('an HRMS client is walked through HR, and every answer lands on the real HRMS endpoint', async ({ page }) => {
+    test.setTimeout(180_000);
+    const { calls } = await serve(page, { modules: LEADS_ONLY, hrAreas: ALL_HR });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, /Welcome to Kinematic/)).toBeVisible({ timeout: 45_000 });
+    // The welcome lists the HR steps this client holds.
+    await expect(page.getByText('Your company', { exact: true })).toBeVisible();
+    await expect(page.getByText('Time & leave', { exact: true })).toBeVisible();
+    await expect(page.getByText('Payroll', { exact: true })).toBeVisible();
+    await go(page, "Let's go");
+    await go(page);                                   // team: carry on without a list
+    await page.getByRole('button', { name: 'Building materials' }).click();
+    await page.getByRole('button', { name: 'Businesses', exact: true }).click();
+    await go(page);
+    await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 20_000 });
+    await go(page);
+
+    // ── The company: drafted structure, a site, an employee-number prefix ──
+    await expect(heading(page, 'Your company, as HR sees it.')).toBeVisible({ timeout: 20_000 });
+    // The registered name is the one HR answer with no default: Continue is held until it is given.
+    await page.getByLabel('Registered name').fill('');
+    await go(page);
+    await expect(heading(page, 'Your company, as HR sees it.')).toBeVisible();
+    await page.getByLabel('Registered name').fill('Vanrakshak Agro Private Limited');
+    await page.getByLabel('PAN').fill('aabcv1234k');
+    await page.getByLabel('Site 1 name').fill('Pune plant');
+    await page.getByLabel('Site 1 city').fill('Pune');
+    await page.getByLabel('Site 1 state').fill('Maharashtra');
+    await expect(page.getByTestId('hr-structure-preview')).toBeVisible();
+    await expect(page.getByText('Despatch')).toBeVisible();
+    await page.getByRole('button', { name: /Let me edit it/ }).click();
+    await page.getByLabel('Include Accounts').uncheck();
+    await page.getByLabel('Employee code prefix').fill('VNR-');
+    await go(page);
+
+    // ── Time & leave: the drafted shift and leave types came across from the first HR step ──
+    await expect(heading(page, 'The working day, and time off.')).toBeVisible();
+    await expect(page.getByLabel('Shift 1 name')).toHaveValue('General shift');
+    await page.getByRole('button', { name: '30 minutes' }).click();
+    await page.getByRole('button', { name: /alternate Saturdays/ }).click();
+    await page.getByLabel('Offer Casual leave').uncheck();
+    await page.getByRole('button', { name: 'Add a holiday' }).click();
+    await page.getByLabel('Holiday 1 date').fill('2027-01-26');
+    await page.getByLabel('Holiday 1 name').fill('Republic Day');
+    await go(page);
+
+    // ── Payroll: cycle, deductions, the drafted salary heads ──
+    await expect(heading(page, 'How you pay people.')).toBeVisible();
+    await expect(page.getByLabel('Component 1 name')).toHaveValue('Basic');
+    await page.getByRole('button', { name: 'The 25th' }).click();
+    await page.getByLabel("Employees' State Insurance (ESI)").check();
+    await page.getByRole('button', { name: 'Old regime' }).click();
+    await page.getByRole('button', { name: '1.5× the rate' }).click();
+    await expect(page.getByText(/Earnings come to 65% of cost to company/)).toBeVisible();
+    await go(page);
+
+    // ── Joining & exit ──
+    await expect(heading(page, 'Joining, and leaving.')).toBeVisible();
+    await page.getByRole('button', { name: 'Aadhaar', exact: true }).click();     // untick — not collected
+    await page.getByRole('button', { name: 'Experience letter' }).click();
+    await go(page);
+
+    // ── Personal data: what is already true, and the one real choice ──
+    await expect(heading(page, 'Personal data, and how long you keep it.')).toBeVisible();
+    await expect(page.getByText(/stored encrypted and shown masked/)).toBeVisible();
+    await expect(page.getByText(/last four digits of an Aadhaar/)).toBeVisible();
+    await go(page);
+
+    // This client has lead management too, so the dashboard step still comes after HR.
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible();
+    await go(page, 'Build my Kinematic');
+
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    // The legal entity, then the site hung off the id that came back.
+    const entity = made(calls, 'POST', /\/hrms\/entities$/);
+    expect(entity).toHaveLength(1);
+    expect(entity[0].body).toMatchObject({ name: 'Vanrakshak Agro Private Limited', pan: 'AABCV1234K' });
+    const sites = made(calls, 'POST', /\/hrms\/locations$/);
+    expect(sites).toHaveLength(1);
+    expect(sites[0].body).toMatchObject({ name: 'Pune plant', city: 'Pune', state: 'Maharashtra', metro: false });
+    expect(sites[0].body!.entity_id).toBeTruthy();
+
+    // The unticked department is not created; the job titles keep their grades.
+    expect(made(calls, 'POST', /\/hrms\/departments$/).map((c) => c.body!.name)).toEqual(['Sales', 'Despatch']);
+    expect(made(calls, 'POST', /\/hrms\/designations$/).map((c) => [c.body!.name, c.body!.grade])).toEqual([['Sales Officer', 'E1'], ['Area Manager', 'M1']]);
+    expect(made(calls, 'PUT', /\/hrms\/settings\/employee_code_prefix$/)[0].body).toEqual({ value: 'VNR-' });
+
+    // Shifts carry the grace minutes set on this step; the unticked leave type is not created.
+    expect(made(calls, 'POST', /\/hrms\/time\/shifts$/)[0].body).toMatchObject({ name: 'General shift', start: '09:30', end: '18:30', break_minutes: 30, grace_minutes: 30 });
+    const leaves = made(calls, 'POST', /\/hrms\/time\/leave-types$/).map((c) => c.body!);
+    expect(leaves.map((l) => l.code)).toEqual(['EL']);
+    expect(leaves[0]).toMatchObject({ name: 'Earned leave', paid: true, audience: 'all', accrual: { mode: 'monthly', daysPerYear: 15 }, carry_forward: { allowed: true, maxDays: 15 } });
+    const holidays = made(calls, 'POST', /\/hrms\/time\/holiday-lists$/)[0].body as { year: number; holidays: Array<{ date: string; name: string }> };
+    expect(holidays.year).toBe(2027);
+    expect(holidays.holidays).toEqual([{ date: '2027-01-26', name: 'Republic Day', optional: false }]);
+
+    // The salary structure, with percent-of-CTC components in the order shown.
+    const structure = made(calls, 'POST', /\/hrms\/payroll\/structures$/)[0].body as { components: Array<Record<string, unknown>> };
+    expect(structure.components.map((c) => [c.name, c.kind, c.value])).toEqual([['Basic', 'earning', 45], ['House rent allowance', 'earning', 20], ['Provident fund', 'deduction', 12]]);
+    expect(structure.components.every((c) => c.calc === 'percent_of_ctc')).toBe(true);
+    expect(made(calls, 'PUT', /\/hrms\/payroll\/settings\/payroll$/)[0].body).toMatchObject({ overtime_rule: { rateMultiplier: 1.5 } });
+
+    // One letter template per letter ticked, by the server's own enum value.
+    expect(made(calls, 'POST', /\/hrms\/lifecycle\/letter-templates$/).map((c) => c.body!.type))
+      .toEqual(['offer', 'appointment', 'relieving', 'experience']);
+
+    // Retention: anonymise, not delete, so the statutory history survives an inspection.
+    expect(made(calls, 'POST', /\/hrms\/privacy\/retention$/)[0].body).toMatchObject({ dataset: 'Employee records', keep_years: 8, action: 'anonymise' });
+
+    // The one policy row, written last, holding everything no single endpoint owns.
+    const defaults = made(calls, 'PUT', /\/hrms\/settings\/hr_defaults$/);
+    expect(defaults).toHaveLength(1);
+    expect(defaults[0].body!.value).toMatchObject({
+      payroll: { cycle: 'monthly', cutoff: '25th', pay_day: 7 },
+      statutory: { pf: true, esi: true, pt: true, lwf: false, tds: true, gratuity: false },
+      tax_regime: 'old',
+      employment: { probation_months: 6, notice_days: 30 },
+      week_off: { pattern: 'alt_sat', days: [0, 6], alternate: true },
+    });
+    const checklists = (defaults[0].body!.value as { checklists: { joining: string[]; exit: string[] } }).checklists;
+    expect(checklists.joining).not.toContain('Aadhaar');
+    expect(checklists.joining).toContain('PAN card');
+    expect(checklists.exit.length).toBeGreaterThan(0);
+    // The policy is the LAST HR write: an earlier refusal must not leave half a policy behind.
+    const hrCalls = calls.filter((c) => c.path.includes('/hrms/'));
+    expect(hrCalls.at(-1)!.path).toMatch(/hr_defaults$/);
+  });
+
+  test('a client with only part of HRMS is asked only for that part, and nothing else is configured', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { calls } = await serve(page, { modules: LEADS_ONLY, hrAreas: ['core', 'payroll'] });
+    await page.goto('/dashboard/onboarding');
+    await expect(heading(page, /Welcome to Kinematic/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('Time & leave', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Joining & exit', { exact: true })).toHaveCount(0);
+    await go(page, "Let's go");
+    await go(page);
+    await page.getByRole('button', { name: 'Building materials' }).click();
+    await page.getByRole('button', { name: 'Businesses', exact: true }).click();
+    await go(page);
+    await expect(heading(page, 'Your lead form, drafted.')).toBeVisible({ timeout: 20_000 });
+    await go(page);
+    await expect(heading(page, 'Your company, as HR sees it.')).toBeVisible({ timeout: 20_000 });
+    await go(page);
+    // Straight to payroll: no time, lifecycle or privacy step in between.
+    await expect(heading(page, 'How you pay people.')).toBeVisible();
+    await go(page);
+    await expect(heading(page, 'What do you want to see every morning?')).toBeVisible();
+    await go(page, 'Build my Kinematic');
+    await expect(heading(page, 'You are all set.')).toBeVisible({ timeout: 60_000 });
+
+    expect(made(calls, 'POST', /\/hrms\/entities$/)).toHaveLength(1);
+    expect(made(calls, 'POST', /\/hrms\/payroll\/structures$/)).toHaveLength(1);
+    for (const never of [/\/hrms\/time\//, /\/hrms\/lifecycle\//, /\/hrms\/privacy\//]) {
+      expect(calls.filter((c) => never.test(c.path))).toEqual([]);
+    }
+    // The policy still goes out, with only the sections those two steps own.
+    const value = made(calls, 'PUT', /\/hrms\/settings\/hr_defaults$/)[0].body!.value as Record<string, unknown>;
+    expect(Object.keys(value).sort()).toEqual(['payroll', 'statutory', 'tax_regime']);
   });
 
   test('a part-finished setup offers to resume from any page, without hijacking it', async ({ page }) => {

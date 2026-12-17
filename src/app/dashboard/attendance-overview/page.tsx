@@ -217,6 +217,15 @@ const SelfieThumb = ({ src, alt, tone }: { src: string; alt: string; tone: 'ok' 
   );
 };
 
+/* No selfie on the punch at all. It used to be an empty 40x40 tile, which reads as a picture that failed to load —
+   people reported "the check-in image is not visible" for rows where nothing was ever captured. Say so instead. */
+const NoSelfie = ({ alt }: { alt: string }) => (
+  <div title={`No ${alt.toLowerCase()} selfie was recorded`} aria-label={`No ${alt.toLowerCase()} selfie`}
+       style={{ width: 40, height: 40, borderRadius: 8, background: T.raised, border: `1px dashed ${T.border}`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.mute }}>
+    <UserX size={14} strokeWidth={2} />
+  </div>
+);
+
 /* ═══════════════════════════════════════════════════ */
 /* ═══════════════════════════════════════════════════ */
 function AttendanceContent() {
@@ -1438,7 +1447,7 @@ function AttendanceContent() {
                           )}
                           {r.checkin_selfie_url ? (
                             <SelfieThumb src={r.checkin_selfie_url} alt="Check-in" tone="ok" />
-                          ) : quiet ? <span style={{ color: T.mute }}>—</span> : <div style={{ width: 40, height: 40, borderRadius: 8, background: T.raised, border: `1px solid ${T.border}`, flexShrink: 0 }} />}
+                          ) : quiet ? <span style={{ color: T.mute }}>—</span> : <NoSelfie alt="Check-in" />}
                           {r.checkout_selfie_url ? (
                             <SelfieThumb src={r.checkout_selfie_url} alt="Check-out" tone="info" />
                           ) : null}

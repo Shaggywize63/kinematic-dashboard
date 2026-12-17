@@ -181,6 +181,11 @@ export const crmLeads = {
       `${BASE}/leads/${id}/fulfill-balance`, body),
   bulkAssign: (body: { lead_ids: string[]; owner_id?: string; territory_id?: string }) =>
     api.post<Wrapped<{ updated: number }>>(`${BASE}/leads/bulk-assign`, body),
+  // Add/remove tags across several leads at once. `add`/`remove` apply as a
+  // diff against each lead's existing tags — a tag already present/absent is
+  // left alone, so a mixed selection converges rather than erroring.
+  bulkTag: (body: { lead_ids: string[]; add?: string[]; remove?: string[] }) =>
+    api.post<Wrapped<{ updated: number }>>(`${BASE}/leads/bulk-tag`, body),
   // Hand a lead to a telecaller, stamping the calling campaign (so it lands in
   // that telecaller's My Calls section) and, when a capture-time follow-up date
   // is given, a telecaller-owned open call so it also shows in their Follow-ups.

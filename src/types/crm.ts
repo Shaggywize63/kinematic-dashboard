@@ -133,6 +133,17 @@ export interface Lead extends B2CFields {
   converted_deal_id?: string | null;
   notes?: string | null;
   tags?: string[] | null;
+  /** When the rep should next touch this lead — native column, every tenant
+   *  (not the BMW-only next_follow_up_date custom field). Setting/clearing it
+   *  upserts/cancels a linked crm_activities reminder — see leadFollowUp.service.ts. */
+  next_follow_up_at?: string | null;
+  /** Stamped from a completed outbound activity (call/meeting/email/sms/whatsapp/site_visit)
+   *  against this lead — see activityContactStamp.ts. last_contacted_at updates every time;
+   *  first_response_at is written once. Both were columns before anything wrote them. */
+  last_contacted_at?: string | null;
+  first_response_at?: string | null;
+  /** One-shot dedupe stamp for the first-response SLA breach sweep (firstResponseSla.service.ts). */
+  sla_breach_notified_at?: string | null;
   custom?: Record<string, unknown> | null;
   // Admin-defined custom fields (crm_custom_fields defs) stored on the row's
   // custom_fields jsonb. Also holds the reserved `__important` flag toggled by

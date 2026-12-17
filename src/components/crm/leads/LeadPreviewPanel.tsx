@@ -16,6 +16,7 @@ import { WA_PATH } from '../shared/WhatsAppButton';
 import { formatRelativeTime } from '../LeadsTable';
 import LeadAvatar, { leadDisplayName } from './LeadAvatar';
 import { inferGrade } from './ScoreMeter';
+import GhostRiskBadge from '../GhostRiskBadge';
 import { AuroraDonut, NewDesignSwap } from '../../charts/AuroraDonut';
 import { Badge, Button, IconButton, T, eyebrowStyle, type Tone } from '../../ui';
 import { isB2bClientActive } from '../../../lib/b2bClient';
@@ -241,11 +242,14 @@ export default function LeadPreviewPanel({
               style={{ marginTop: 2, fontSize: 12.5, color: T.dim, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
             >{headline}</div>
           )}
-          {!hid('status') && lead.status && (
-            <div style={{ marginTop: 7 }}>
-              <Badge tone={statusTone(lead.status)} dot style={{ textTransform: 'capitalize', ...statusStyle }}>{statusMeta?.label ?? String(lead.status).replace(/_/g, ' ')}</Badge>
+          {(!hid('status') && lead.status) || lead.ghost_risk_score != null ? (
+            <div style={{ marginTop: 7, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {!hid('status') && lead.status && (
+                <Badge tone={statusTone(lead.status)} dot style={{ textTransform: 'capitalize', ...statusStyle }}>{statusMeta?.label ?? String(lead.status).replace(/_/g, ' ')}</Badge>
+              )}
+              <GhostRiskBadge score={lead.ghost_risk_score} reason={lead.ghost_risk_reason} size="sm" />
             </div>
-          )}
+          ) : null}
         </div>
         {!hid('score') && (
           <button type="button" onClick={() => onOpenScore(lead)} title="See the full score breakdown" aria-label="See the full score breakdown" style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}>

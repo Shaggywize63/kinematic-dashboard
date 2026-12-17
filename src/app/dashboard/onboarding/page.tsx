@@ -11,7 +11,7 @@ import BrandLogo from '../../../components/shared/BrandLogo';
 import { T, useIsCompact } from '../../../components/ui';
 import Kini, { KiniBubble, KiniConfetti, KiniStyles, type KiniMood } from '../../../components/onboarding/Kini';
 import {
-  Activities, Business, Expenses, Field, Forms, Heading, Insights, Leads, Supply, Team, Welcome, type StepProps,
+  Activities, Business, Expenses, Field, Forms, Heading, HrLifecycle, HrOrg, HrPayroll, HrPrivacy, HrTime, Insights, Leads, Supply, Team, Welcome, type StepProps,
 } from '../../../components/onboarding/Steps';
 import {
   onboardingApi, onboardingError, planJobs, runJobs,
@@ -20,7 +20,9 @@ import {
 
 const STEP_VIEW: Partial<Record<StepId, (p: StepProps) => JSX.Element>> = {
   welcome: Welcome, team: Team, business: Business, leads: Leads, activities: Activities, forms: Forms,
-  field: Field, supply: Supply, expenses: Expenses, insights: Insights,
+  field: Field, supply: Supply, expenses: Expenses,
+  hr_org: HrOrg, hr_time: HrTime, hr_payroll: HrPayroll, hr_lifecycle: HrLifecycle, hr_privacy: HrPrivacy,
+  insights: Insights,
 };
 
 /** What has to be answered before a step lets you move on. Deliberately little: most things can wait. */
@@ -29,6 +31,9 @@ function blockedReason(step: StepId, a: Answers): string {
     if (!a.business?.industry) return 'Pick the closest match for your business so I can tailor the rest.';
     if (!a.business?.sell_to) return 'Tell me who you sell to — businesses, consumers or both.';
   }
+  // The legal entity is the one HR answer with no sensible default: a site, a department and every
+  // employee record hangs off it, and the name on a payslip is not something to guess at.
+  if (step === 'hr_org' && !(a.hr_org?.entity_name ?? '').trim()) return 'I need the registered name of the company — every employee record belongs to it.';
   return '';
 }
 

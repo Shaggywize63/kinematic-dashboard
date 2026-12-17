@@ -6,6 +6,16 @@
 
 export const DEMO_USER_EMAIL = 'demo@kinematic.com';
 
+/**
+ * Every HRMS module, so the demo account sees the whole HR section.
+ *
+ * It is read off the module registry rather than written out, because `canUseHrms` tests the grant
+ * STRICTLY (an empty or short list hides the section rather than opening it), and a module added to
+ * the registry would otherwise quietly go missing from the demo. The HRMS pages themselves run on
+ * browser-local sample data and never call the API, so granting these costs nothing at the network.
+ */
+export const DEMO_HRMS_MODULES: string[] = ALL_MODULES.filter((m) => m.package === 'hrms').map((m) => m.id);
+
 export * from './demo/factoriesA';
 export * from './demo/factoriesB';
 
@@ -33,6 +43,7 @@ import {
   mockTeamDaily, mockSuggestFromUpdate,
 } from './demo/demoExtrasSeed';
 import type { ConversationRow } from './conversationsApi';
+import { ALL_MODULES } from './modules';
 import {
   DEMO_AUTOPLAN_METHODS, DEMO_VEHICLE_TYPES, getDemoPolicy, setDemoPolicy,
   listDemoFieldExecs, setDemoFieldExecBase, buildDemoTeamPlan, runDemoTeamPlan,
@@ -1079,8 +1090,9 @@ export function matchDemoMock<T>(rawPath: string, method: string, body?: unknown
         // (parity with crm_reports). Demo account always sees it.
         // distribution_consumer + distribution_last_mile gate the
         // Last-Mile pages in the sidebar; demo user always sees them.
-        enabled_modules: ['activities','analytics','assets','attendance','audit_log','broadcast','cities','clients','crm','crm_accounts','crm_activities','crm_contacts','crm_conversation_intel','crm_dashboard','crm_deals','crm_email','crm_lead_analytics','crm_leads','crm_people_directory','crm_pipeline','crm_products','crm_reports','crm_settings','crm_tasks','crm_whatsapp','dashboard','distribution','distribution_brands','distribution_consumer','distribution_distributors','distribution_invoicing','distribution_last_mile','distribution_ledger','distribution_orders','distribution_payments','distribution_pricing','distribution_returns','distribution_schemes','ffm_analytics','ffm_reports','form_builder','grievances','hr','inventory','leave','live_tracking','notifications','orders','planograms','reports','security_alerts','settings','skus','stores','users','visit_logs','work_activities','zones'],
-        enabled_packages: ['crm','distribution','field_force','business','system','people','audit'],
+        enabled_modules: ['activities','analytics','assets','attendance','audit_log','broadcast','cities','clients','crm','crm_accounts','crm_activities','crm_contacts','crm_conversation_intel','crm_dashboard','crm_deals','crm_email','crm_lead_analytics','crm_leads','crm_people_directory','crm_pipeline','crm_products','crm_reports','crm_settings','crm_tasks','crm_whatsapp','dashboard','distribution','distribution_brands','distribution_consumer','distribution_distributors','distribution_invoicing','distribution_last_mile','distribution_ledger','distribution_orders','distribution_payments','distribution_pricing','distribution_returns','distribution_schemes','ffm_analytics','ffm_reports','form_builder','grievances','hr','inventory','leave','live_tracking','notifications','orders','planograms','reports','security_alerts','settings','skus','stores','users','visit_logs','work_activities','zones',
+          ...DEMO_HRMS_MODULES],
+        enabled_packages: ['crm','distribution','field_force','business','system','people','audit','hrms'],
         location_ping_interval_seconds: 600,
         business_type: 'both',
         // No per-user / role city cap → effective scope is null →

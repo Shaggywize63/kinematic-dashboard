@@ -59,7 +59,17 @@ export default function LeadsListPage() {
   const confirm = useConfirm();
   const [leads, setLeads] = useState<Lead[]>([]);
   const [sources, setSources] = useState<LeadSource[]>([]);
-  const [filters, setFilters] = useState<LeadFiltersValue>({});
+  const [filters, setFilters] = useState<LeadFiltersValue>(() => {
+    // Universal follow-ups-due deep link (?nextFollowUpDue=true) seeds a real
+    // filter (chip + drawer show it, and it's removable) rather than a hidden
+    // param, unlike BMW's custom-field followupDue below.
+    if (typeof window === 'undefined') return {};
+    try {
+      return new URLSearchParams(window.location.search).get('nextFollowUpDue') === 'true'
+        ? { nextFollowUpDue: true }
+        : {};
+    } catch { return {}; }
+  });
   // Deep-link support: a drill-through from the salesperson dashboard
   // (/dashboard/crm/leads?owner=<id>&status=<s>) lands here pre-filtered. Read
   // the URL once on mount; absent params leave the default (empty) filters.
@@ -627,6 +637,20 @@ export default function LeadsListPage() {
     reload();
   };
 
+  // Add the given tags to every selected lead. Diffs against each lead's
+  // existing tags server-side (crmLeads.bulkTag → POST /leads/bulk-tag), so a
+  // lead that already has one of the tags is left alone rather than erroring.
+  const bulkTag = async (tags: string[]) => {
+    if (selected.size === 0 || tags.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const { data } = await crmLeads.bulkTag({ lead_ids: Array.from(selected), add: tags });
+      toast.success(`Tagged ${data?.updated ?? selected.size} lead${selected.size > 1 ? 's' : ''}`);
+      setSelected(new Set());
+      reload();
+    } catch (e: any) { toast.error(e.message || 'Bulk tag failed'); } finally { setBulkBusy(false); }
+  };
+
   // Row count: server's total matches all current filters. `filtered.length`
   // is the subset visible on this page after the client-side q (text-search) filter.
   const totalCount = pagination ? pagination.total : filtered.length;
@@ -858,6 +882,10 @@ export default function LeadsListPage() {
             )}
             <option value="updated:desc">Sort: Last updated</option>
             <option value="status:asc">Sort: Status</option>
+            {/* Native next_follow_up_at (every tenant): backend resolves this via
+                SORT_COLUMNS['next_follow_up'] → next_follow_up_at (leads.service.ts). */}
+            <option value="next_follow_up:asc">Sort: Next follow-up (soonest)</option>
+            <option value="next_follow_up:desc">Sort: Next follow-up (latest)</option>
             {/* Module 3 (cold-lead/ghosting prediction): backend resolves this via
                 SORT_COLUMNS['ghost_risk'] → ghost_risk_score (leads.service.ts). */}
             {!isBmw && (
@@ -1039,6 +1067,7 @@ export default function LeadsListPage() {
         onAssignTo={bulkAssignTo}
         onDelete={bulkDelete}
         onClear={() => setSelected(new Set())}
+        onBulkTag={bulkTag}
       />
 
       <LeadFilterDrawer
