@@ -6,7 +6,7 @@ import { INDIA_STATES, parseGstinClient, stateName } from '../../../../lib/india
 import PrefetchLink from '../../../../components/PrefetchLink';
 import { useTableSort, SortLabel } from '../../../../lib/tableSort';
 import { usePagination } from '../../../../components/shared/Pagination';
-import { AlertTriangle, ArrowDownToLine, CheckCircle2, RotateCcw, Trash2, Upload, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, CheckCircle2, RotateCcw, Trash2, Upload, UserCheck, XCircle } from 'lucide-react';
 import { IconButton } from '../../../../components/ui';
 import { InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -39,6 +39,13 @@ const IMPORT_EXAMPLE = ['SS-DLR-01', 'Example Traders', 'rep@example.com', 'Exam
 const BALANCE_HEADERS = ['code', 'name', 'opening_balance', 'as_on'];
 const BALANCE_EXAMPLE = ['SS-DLR-01', 'Example Traders', '125000.50', '2026-03-31'];
 
+// ── Territory sheet (dealer → rep) ───────────────────────────────────────────
+// Same reason as the balances above: these dealers already exist, so the import
+// skips them and cannot set an owner. A row names the dealer (code or name) and the
+// rep (email, or the rep's name as it is spelled in Users).
+const REP_HEADERS = ['code', 'name', 'sales_rep_email', 'rep_name'];
+const REP_EXAMPLE = ['SS-DLR-01', 'Example Traders', 'rep@example.com', ''];
+
 // Minimal RFC-4180 CSV parser: handles quoted fields, embedded commas/newlines and "" escapes.
 function parseCsv(text: string): string[][] {
   const rows: string[][] = []; let row: string[] = []; let field = ''; let inQ = false;
@@ -64,6 +71,16 @@ interface BalanceResult {
   updated: number; failed: number; total: number; as_on: string;
   unmatched: Array<{ row: number; code?: string; name?: string }>; unmatched_count: number;
   ambiguous: Array<{ row: number; name: string }>; ambiguous_count: number;
+  errors: Array<{ row: number; reason: string }>; error_count: number;
+}
+
+interface RepAssignResult {
+  updated: number; unchanged: number; failed: number; total: number;
+  per_rep: Record<string, number>;
+  unmatched: Array<{ row: number; code?: string; name?: string }>; unmatched_count: number;
+  ambiguous: Array<{ row: number; name: string }>; ambiguous_count: number;
+  unknown_reps: Array<{ row: number; rep: string; reason: string }>; unknown_rep_count: number;
+  conflicts: Array<{ row: number; code?: string; name?: string }>; conflict_count: number;
   errors: Array<{ row: number; reason: string }>; error_count: number;
 }
 
@@ -93,6 +110,13 @@ export default function DistributorsPage() {
   const [balBusy, setBalBusy] = useState(false);
   const [balErr, setBalErr] = useState<string | null>(null);
   const [balResult, setBalResult] = useState<BalanceResult | null>(null);
+  // Territory sheet (dealer → rep) for dealers that already exist
+  const [showReps, setShowReps] = useState(false);
+  const [repRows, setRepRows] = useState<Record<string, string>[]>([]);
+  const [repFile, setRepFile] = useState('');
+  const [repBusy, setRepBusy] = useState(false);
+  const [repErr, setRepErr] = useState<string | null>(null);
+  const [repResult, setRepResult] = useState<RepAssignResult | null>(null);
 
   const downloadTemplate = () => {
     const csv = [IMPORT_HEADERS.map(csvCell).join(','), IMPORT_EXAMPLE.map(csvCell).join(',')].join('\n');
@@ -169,6 +193,45 @@ export default function DistributorsPage() {
       await load();
     } catch (e: any) { setBalErr(e?.message || 'Upload failed'); }
     setBalBusy(false);
+  };
+
+  const downloadRepTemplate = () => {
+    const csv = [REP_HEADERS.map(csvCell).join(','), REP_EXAMPLE.map(csvCell).join(',')].join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'dealer-rep-template.csv'; a.click(); URL.revokeObjectURL(url);
+  };
+
+  const onPickRepFile = (file: File | undefined) => {
+    setRepErr(null); setRepResult(null); setRepRows([]); setRepFile('');
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const grid = parseCsv(String(reader.result || ''));
+        if (grid.length < 2) { setRepErr('File has no data rows.'); return; }
+        const header = grid[0].map(h => h.trim().toLowerCase());
+        if (!header.includes('code') && !header.includes('name')) { setRepErr('CSV must have a \u201ccode\u201d or \u201cname\u201d column so each row can be matched to a dealer.'); return; }
+        if (!header.includes('sales_rep_email') && !header.includes('rep_name') && !header.includes('salesman_id')) { setRepErr('CSV must have a \u201csales_rep_email\u201d or \u201crep_name\u201d column. Use the template.'); return; }
+        const rows = grid.slice(1).map(cells => {
+          const o: Record<string, string> = {};
+          header.forEach((h, idx) => { o[h] = (cells[idx] ?? '').trim(); });
+          return o;
+        }).filter(o => (o.code || o.name) && (o.sales_rep_email || o.rep_name || o.salesman_id));
+        if (!rows.length) { setRepErr('No row had both a dealer and a rep.'); return; }
+        setRepRows(rows); setRepFile(file.name);
+      } catch { setRepErr('Could not read that file \u2014 make sure it is a CSV.'); }
+    };
+    reader.readAsText(file);
+  };
+
+  const runRepUpload = async () => {
+    setRepBusy(true); setRepErr(null); setRepResult(null);
+    try {
+      const r: any = await api.uploadDistributorRepAssignments(repRows);
+      setRepResult((r?.data || r) as RepAssignResult);
+      await load();
+    } catch (e: any) { setRepErr(e?.message || 'Upload failed'); }
+    setRepBusy(false);
   };
 
   const load = async () => {
@@ -303,11 +366,94 @@ export default function DistributorsPage() {
     <div>
       <PageHeader title="Distributors" subtitle="Stockists, distributors, wholesalers" right={
         <div style={{ display: 'flex', gap: 8 }}>
-          <Btn variant="ghost" onClick={() => { setShowImport((s) => !s); setShowForm(false); setShowBalances(false); }}>{showImport ? 'Close Import' : 'Import dealers'}</Btn>
-          <Btn variant="ghost" onClick={() => { setShowBalances((s) => !s); setShowForm(false); setShowImport(false); }}>{showBalances ? 'Close Balances' : 'Upload balances'}</Btn>
-          <Btn onClick={() => { setShowForm((s) => !s); setShowImport(false); setShowBalances(false); }}>{showForm ? 'Cancel' : 'Add Distributor'}</Btn>
+          <Btn variant="ghost" onClick={() => { setShowImport((v) => !v); setShowForm(false); setShowBalances(false); setShowReps(false); }}>{showImport ? 'Close Import' : 'Import dealers'}</Btn>
+          <Btn variant="ghost" onClick={() => { setShowBalances((v) => !v); setShowForm(false); setShowImport(false); setShowReps(false); }}>{showBalances ? 'Close Balances' : 'Upload balances'}</Btn>
+          <Btn variant="ghost" onClick={() => { setShowReps((v) => !v); setShowForm(false); setShowImport(false); setShowBalances(false); }}>{showReps ? 'Close Reps' : 'Assign reps'}</Btn>
+          <Btn onClick={() => { setShowForm((v) => !v); setShowImport(false); setShowBalances(false); setShowReps(false); }}>{showForm ? 'Cancel' : 'Add Distributor'}</Btn>
         </div>
       } />
+
+      {showReps && (
+        <Card style={{ marginBottom: 22 }}>
+          <div style={{ fontWeight: 700, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}><InlineIcon icon={UserCheck} size={16} style={{ color: 'var(--dim)' }} />Assign dealers to field executives</div>
+          <ol style={{ margin: '0 0 12px', paddingLeft: 18, lineHeight: 1.8, fontSize: 12, color: 'var(--text-dim)' }}>
+            <li>For dealers that are <strong>already here</strong> — who owns each one. (Importing dealers skips a code that exists, so it cannot set this.) A dealer with no rep is missing from that rep&rsquo;s app, and its statements and Tally invoices reach nobody.</li>
+            <li><a onClick={downloadRepTemplate} style={{ color: 'var(--primary)', fontWeight: 700, cursor: 'pointer' }}>Download the template</a>: <strong>code</strong> or <strong>name</strong> for the dealer, and <strong>sales_rep_email</strong> or <strong>rep_name</strong> for the rep. A dealer name is matched ignoring spacing and punctuation, so a Tally ledger name can be pasted as it is.</li>
+            <li>Re-uploading is safe: a dealer already under that rep is left alone. A name shared by two dealers, or a rep name shared by two users, is reported rather than guessed &mdash; give the code or the email for those.</li>
+          </ol>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input type="file" accept=".csv,text/csv" onChange={(e) => onPickRepFile(e.target.files?.[0])} style={{ fontSize: 12, color: 'var(--text)' }} />
+            {repFile && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{repFile} &middot; {repRows.length} row{repRows.length === 1 ? '' : 's'}</span>}
+          </div>
+
+          {repErr && <div style={{ marginTop: 10, color: 'var(--primary)', fontSize: 12 }}>{repErr}</div>}
+
+          {repRows.length > 0 && !repResult && (
+            <div style={{ marginTop: 14 }}>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.5 }}>Preview (first 5)</div>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead><tr><Th>Code</Th><Th>Dealer</Th><Th>Rep</Th></tr></thead>
+                <tbody>
+                  {repRows.slice(0, 5).map((r, i) => (
+                    <tr key={i}>
+                      <Td style={{ fontFamily: 'JetBrains Mono, monospace', fontSize: 12 }}>{r.code || '\u2014'}</Td>
+                      <Td>{r.name || '\u2014'}</Td>
+                      <Td>{r.sales_rep_email || r.rep_name || r.salesman_id || '\u2014'}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ marginTop: 14, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                <Btn variant="ghost" onClick={() => { setRepRows([]); setRepFile(''); }}>Clear</Btn>
+                <Btn disabled={repBusy} onClick={runRepUpload}>{repBusy ? 'Assigning\u2026' : `Assign ${repRows.length} dealer${repRows.length === 1 ? '' : 's'}`}</Btn>
+              </div>
+            </div>
+          )}
+
+          {repResult && (
+            <div style={{ marginTop: 14, fontSize: 13 }}>
+              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                <span style={{ color: 'var(--green)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={CheckCircle2} size={14} />{repResult.updated} assigned</span>
+                {!!repResult.unchanged && <span style={{ color: 'var(--text-dim)' }}>{repResult.unchanged} already with that rep</span>}
+                {!!repResult.unmatched_count && <span style={{ color: 'var(--primary)' }}>{repResult.unmatched_count} matched no dealer</span>}
+                {!!repResult.ambiguous_count && <span style={{ color: 'var(--accent)' }}>{repResult.ambiguous_count} dealer name{repResult.ambiguous_count === 1 ? '' : 's'} shared by more than one dealer</span>}
+                {!!repResult.unknown_rep_count && <span style={{ color: 'var(--primary)' }}>{repResult.unknown_rep_count} rep{repResult.unknown_rep_count === 1 ? '' : 's'} not found</span>}
+                {!!repResult.conflict_count && <span style={{ color: 'var(--accent)' }}>{repResult.conflict_count} row{repResult.conflict_count === 1 ? '' : 's'} claimed a dealer twice</span>}
+                {!!repResult.failed && <span style={{ color: 'var(--primary)' }}>{repResult.failed} failed to write</span>}
+                {!!repResult.error_count && <span style={{ color: 'var(--primary)' }}>{repResult.error_count} bad row{repResult.error_count === 1 ? '' : 's'}</span>}
+                <span style={{ color: 'var(--text-dim)' }}>of {repResult.total} rows</span>
+              </div>
+              {repResult.per_rep && Object.keys(repResult.per_rep).length > 0 && (
+                <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {Object.entries(repResult.per_rep).map(([rep, n]) => <Pill key={rep}>{rep}: {n}</Pill>)}
+                </div>
+              )}
+              {(repResult.unmatched?.length || repResult.ambiguous?.length || repResult.unknown_reps?.length || repResult.conflicts?.length || repResult.errors?.length) ? (
+                <div style={{ marginTop: 8, maxHeight: 180, overflow: 'auto', background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, padding: 10 }}>
+                  {(repResult.unmatched || []).slice(0, 50).map((u, i) => (
+                    <div key={`u${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {u.row}: no dealer matches {u.code ? `code ${u.code}` : `name \u201c${u.name}\u201d`}</div>
+                  ))}
+                  {(repResult.ambiguous || []).slice(0, 50).map((a, i) => (
+                    <div key={`a${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {a.row}: \u201c{a.name}\u201d is the name of more than one dealer &mdash; give the code instead</div>
+                  ))}
+                  {(repResult.unknown_reps || []).slice(0, 50).map((u, i) => (
+                    <div key={`r${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {u.row}: rep \u201c{u.rep}\u201d &mdash; {u.reason}</div>
+                  ))}
+                  {(repResult.conflicts || []).slice(0, 50).map((c, i) => (
+                    <div key={`c${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {c.row}: {c.code || c.name} was already claimed by an earlier row for a different rep &mdash; the first one was kept</div>
+                  ))}
+                  {(repResult.errors || []).slice(0, 50).map((e, i) => (
+                    <div key={`e${i}`} style={{ fontSize: 12, color: 'var(--text-dim)' }}>Row {e.row}: {e.reason}</div>
+                  ))}
+                </div>
+              ) : null}
+              <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+                <Btn variant="ghost" onClick={() => { setRepResult(null); setRepRows([]); setRepFile(''); }}>Upload another</Btn>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       {showBalances && (
         <Card style={{ marginBottom: 22 }}>
