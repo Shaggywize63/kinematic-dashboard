@@ -6,12 +6,12 @@ import { getStoredUser } from '../../../lib/auth';
 import { getStoredIndustryScope } from '../../../context/IndustryScopeContext';
 import { LowBatteryAlert, LowBatteryFilter } from '../../../components/live-tracking/LowBattery';
 import { Input, Select } from '../../../components/ui';
-import { AlertTriangle, Battery, BatteryLow, ClipboardCheck, Copy, Download, LogIn, MapPin, MapPinOff, PauseCircle, RefreshCw, Route, Smartphone, Store, User, UserCog, Warehouse as WarehouseIcon } from 'lucide-react';
+import { AlertTriangle, Battery, BatteryLow, ClipboardCheck, Copy, Download, LogIn, MapPin, MapPinOff, PauseCircle, PlugZap, RefreshCw, Route, Smartphone, Store, User, UserCog, Warehouse as WarehouseIcon } from 'lucide-react';
 import { PageIcon, IconTile, InlineIcon } from '../../../components/ui/PageIcon';
 import { escapeHtml, readDocumentTheme } from '../../../lib/googleMaps';
 import { usePlaceName, useSeen, getPlaceName, peekPlaceName, formatLatLng, formatLatLngShort, googleMapsUrl, type PlaceName } from '../../../lib/placeName';
 
-import { trackingPausedMinutes, trackingPausedText } from '../../../lib/trackingPaused';
+import { trackingPausedMinutes, trackingPausedText, backgroundRestrictedLabel } from '../../../lib/trackingPaused';
 import { fieldForceTier, type FieldForceTier } from '../../../lib/fieldForceTier';
 const C = {
   bg: 'var(--bg)', s1: 'var(--s1)', s2: 'var(--s2)', s3: 'var(--s3)', s4: 'var(--s4)',
@@ -49,6 +49,10 @@ interface FELoc {
   location_status?: string | null;
   location_precise?: boolean | null;
   location_status_updated_at?: string | null;
+  // Does the phone let the app run in the background? false = it does not, and the OS will keep
+  // killing tracking; null = no report yet (older build / app not opened since), NOT "restricted".
+  background_unrestricted?: boolean | null;
+  background_unrestricted_updated_at?: string | null;
   total_hours?: number; address?: string;
   today_engagements?: number; today_tff?: number;
   battery_percentage?: number;
@@ -204,6 +208,10 @@ function shortSince(ts?: string | null): string {
   return `${Math.floor(h / 24)}d`;
 }
 /** Off-state + human label for a rep, or null when location is on/unknown. */
+/** Why "background off" matters, in one sentence — same wording on the map pin and the detail panel. */
+const BACKGROUND_OFF_HINT =
+  'This phone has not allowed Kinematic to run in the background, so it stops sending location once the app is off screen. Ask the rep to allow it in their phone\u2019s settings.';
+
 function locationOff(fe: { location_status?: string | null; location_status_updated_at?: string | null }):
   { label: string; since: string } | null {
   const s = fe.location_status;
@@ -457,6 +465,9 @@ function popupHtml(
   const src = fe.location_source ? SOURCE_LABEL[fe.location_source] : null;
   const note = sourceNote(fe);
   const paused = trackingPausedMinutes(fe);
+  // Shown whether or not tracking has already paused: it predicts the NEXT hole in the trail.
+  const bgOff = backgroundRestrictedLabel(fe);
+  const bgSince = shortSince(fe.background_unrestricted_updated_at);
   const heading = (off || notLive || isStale) ? 'Last known location' : 'Current location';
   const when = seen ? `${fmtIst(seen)} IST${agoText(seen) ? ` · ${agoText(seen)}` : ''}` : '';
   const acc = fe.location_accuracy_m != null && fe.location_source === 'live' ? ` · ±${Math.round(fe.location_accuracy_m)} m` : '';
@@ -471,6 +482,7 @@ function popupHtml(
       </div>
       <div style="color:var(--text-dim);font-size:11px;margin-bottom:8px">${escapeHtml(role)}${fe.zone_name ? ` · ${escapeHtml(fe.zone_name)}` : ''}</div>
       ${off ? `<div style="display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;color:${C.red};background:${C.redD};border:1px solid ${C.redB};border-radius:6px;padding:3px 7px;margin-bottom:6px">📍✕ ${escapeHtml(off.label)}${off.since ? ` · since ${escapeHtml(off.since)} ago` : ''}</div>` : ''}
+      ${bgOff ? `<div title="${escapeHtml(BACKGROUND_OFF_HINT)}" style="display:flex;align-items:center;gap:5px;font-size:10px;font-weight:700;color:${C.yellow};background:${C.yellowD};border:1px solid ${C.yellow}55;border-radius:6px;padding:3px 7px;margin-bottom:6px">⏻ ${escapeHtml(bgOff)}${bgSince ? ` · since ${escapeHtml(bgSince)} ago` : ''}</div>` : ''}
       ${(fe.device_model || fe.os_version) ? `<div style="color:var(--text-dim);font-size:10px;margin-bottom:6px;display:flex;align-items:center;gap:4px">📱 ${escapeHtml(fe.device_model || 'Device')}${fe.os_version ? ` · Android ${escapeHtml(fe.os_version)}` : ''}</div>` : ''}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div style="display:inline-flex;padding:2px 8px;border-radius:20px;background:${color}20;color:${color};font-size:10px;font-weight:700;text-transform:capitalize">${escapeHtml(String(fe.status).replace('_', ' '))}</div>
@@ -479,7 +491,7 @@ function popupHtml(
       ${placeBlockHtml(fe.lat as number, fe.lng as number, place, resolved, heading)}
       ${(src || when) ? `<div style="font-size:10px;color:var(--text-dim);margin-top:5px">${escapeHtml([src, when].filter(Boolean).join(' · '))}${escapeHtml(acc)}</div>` : ''}
       ${note ? `<div style="font-size:10px;color:${C.yellow};margin-top:4px;line-height:1.35">${escapeHtml(note)}</div>` : ''}
-      ${paused != null ? `<div style="font-size:10px;font-weight:700;color:${C.red};background:${C.redD};border:1px solid ${C.redB};border-radius:6px;padding:4px 7px;margin-top:6px;line-height:1.35">⏸ ${escapeHtml(trackingPausedText(paused, fe.battery_percentage))}</div>` : ''}
+      ${paused != null ? `<div style="font-size:10px;font-weight:700;color:${C.red};background:${C.redD};border:1px solid ${C.redB};border-radius:6px;padding:4px 7px;margin-top:6px;line-height:1.35">⏸ ${escapeHtml(trackingPausedText(paused, fe))}</div>` : ''}
     </div>`;
 }
 
@@ -1042,9 +1054,16 @@ function LocationBlock({ fe }: { fe: FELoc }) {
           <InlineIcon icon={AlertTriangle} size={12} style={{ marginTop:1, flexShrink:0 }} /><span>{approx}</span>
         </div>
       )}
+      {backgroundRestrictedLabel(fe) && (
+        <div title={BACKGROUND_OFF_HINT}
+             style={{ flexBasis:'100%', fontSize:11, fontWeight:600, color:C.yellow, background:C.yellowD, borderRadius:8, padding:'5px 10px', display:'flex', alignItems:'center', gap:6, lineHeight:1.4 }}>
+          <InlineIcon icon={PlugZap} size={12} style={{ flexShrink:0 }} />
+          <span>Not allowed to run in the background — the phone will keep stopping tracking{fe.background_unrestricted_updated_at ? ` (since ${shortSince(fe.background_unrestricted_updated_at)} ago)` : ''}.</span>
+        </div>
+      )}
       {paused != null && (
         <div style={{ flexBasis:'100%', fontSize:11, fontWeight:600, color:C.red, background:C.redD, borderRadius:8, padding:'5px 10px', display:'flex', alignItems:'center', gap:6 }}>
-          <InlineIcon icon={PauseCircle} size={12} />{trackingPausedText(paused, fe.battery_percentage)}
+          <InlineIcon icon={PauseCircle} size={12} />{trackingPausedText(paused, fe)}
         </div>
       )}
     </div>
@@ -1544,7 +1563,7 @@ export default function LiveTrackingPage() {
                           {(() => { const o = locationOff(fe); return o
                             ? <span style={{ marginLeft:6, color:C.red }}>• off{o.since ? ` ${o.since}` : ''}</span>
                             : (fe.last_location_updated_at && (
-                              <span title={trackingPausedMinutes(fe) != null ? trackingPausedText(trackingPausedMinutes(fe)!, fe.battery_percentage) : undefined}
+                              <span title={trackingPausedMinutes(fe) != null ? trackingPausedText(trackingPausedMinutes(fe)!, fe) : undefined}
                                 style={{ marginLeft:6, color: (new Date().getTime() - new Date(fe.last_location_updated_at).getTime()) > 600000 ? C.red : C.grayd }}>
                                 • {shortSince(fe.last_location_updated_at)} ago{trackingPausedMinutes(fe) != null ? <> · <InlineIcon icon={PauseCircle} size={10} style={{ verticalAlign:'-1px' }} /> tracking paused</> : ''}
                               </span>
@@ -1601,7 +1620,7 @@ export default function LiveTrackingPage() {
                           {(() => { const o = locationOff(s); return o
                             ? <span style={{ marginLeft:6, color:C.red }}>• off{o.since ? ` ${o.since}` : ''}</span>
                             : (s.last_location_updated_at && (
-                              <span title={trackingPausedMinutes(s) != null ? trackingPausedText(trackingPausedMinutes(s)!, s.battery_percentage) : undefined}
+                              <span title={trackingPausedMinutes(s) != null ? trackingPausedText(trackingPausedMinutes(s)!, s) : undefined}
                                 style={{ marginLeft:6, color: (new Date().getTime() - new Date(s.last_location_updated_at).getTime()) > 600000 ? C.red : C.grayd }}>
                                 • {shortSince(s.last_location_updated_at)} ago{trackingPausedMinutes(s) != null ? <> · <InlineIcon icon={PauseCircle} size={10} style={{ verticalAlign:'-1px' }} /> tracking paused</> : ''}
                               </span>
