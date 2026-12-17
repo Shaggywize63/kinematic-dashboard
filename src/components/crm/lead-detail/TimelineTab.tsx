@@ -140,7 +140,7 @@ export default function TimelineTab({
         />
       )}
       <Card padding={16}>
-        <Composer leadId={leadId} latestUpdate={updates[0] ?? null} onSubmit={addNote} redesign={design.enabled} />
+        <Composer leadId={leadId} latestUpdate={updates[0] ?? null} onSubmit={addNote} onLogged={onActivitiesChanged} redesign={design.enabled} />
       </Card>
 
       {upcoming.length > 0 && (
