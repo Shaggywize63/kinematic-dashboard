@@ -786,6 +786,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       // own assigned tasks, grouped by urgency, showing who assigned each. Gated
       // on the base crm_dashboard module so any CRM user reaches it.
       { href: '/dashboard/crm/my-tasks',         label: 'My Tasks',       icon: 'listChecks', module: 'crm_dashboard' },
+      // Incoming / outgoing / missed call log + answer-time report (IVR tenants; the `ivr_call` module).
+      { href: '/dashboard/crm/calls',            label: 'Calls',          icon: 'phone', module: 'ivr_call' },
       { href: '/dashboard/crm/whatsapp',         label: 'WhatsApp',       icon: ICON_WHATSAPP, module: 'crm_whatsapp' },
       { href: '/dashboard/crm/campaigns',        label: 'Campaigns',      icon: 'megaphone', module: 'crm_whatsapp' },
       { href: '/dashboard/crm/email-campaigns',  label: 'Email Campaigns', icon: 'send', module: 'crm_email', hiddenForTata: true },
