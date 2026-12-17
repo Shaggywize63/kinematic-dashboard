@@ -1726,6 +1726,15 @@ class ApiClient {
   uploadDistributorOpeningBalances(rows: Record<string, unknown>[], as_on?: string) {
     return this.post('/api/v1/distribution/distributors/opening-balances', as_on ? { rows, as_on } : { rows });
   }
+  /**
+   * Territory sheet for dealers that ALREADY exist — sets each dealer's rep. The dealer
+   * import cannot: it skips a code that exists, and a client whose dealers all came from
+   * Tally has no unassigned codes left. Each row names a dealer (code or name) and a rep
+   * (sales_rep_email, rep_name or salesman_id); the reply reports what matched.
+   */
+  uploadDistributorRepAssignments(rows: Record<string, unknown>[]) {
+    return this.post('/api/v1/distribution/distributors/rep-assignments', { rows });
+  }
   updateDistributor(id: string, data: object) { return this.patch(`/api/v1/distribution/distributors/${id}`, data); }
   getDistributorBilling(id: string) { return this.get(`/api/v1/distribution/distributors/${id}/billing-summary`); }
   getDistributorAgeing() { return this.get('/api/v1/distribution/distributors/ageing'); }
