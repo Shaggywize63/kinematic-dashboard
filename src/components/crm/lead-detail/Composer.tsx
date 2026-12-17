@@ -3,8 +3,8 @@ import { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { CalendarClock, Check, CheckSquare, ClipboardList, CornerUpRight, MapPin, Phone, Plus, Send, Sparkles, X } from 'lucide-react';
-import { crmAi, type LeadUpdate } from '../../../lib/crmApi';
+import { CalendarClock, Check, CheckSquare, ClipboardList, CornerUpRight, MapPin, Phone, PhoneMissed, Plus, Send, Sparkles, X } from 'lucide-react';
+import { crmActivities, crmAi, type LeadUpdate } from '../../../lib/crmApi';
 import { LOG_AS, logAsSubject, type LogAs } from '../../../lib/recentUpdatesDesign';
 import type { UpdateSuggestion } from '../../../types/crm';
 import MentionInput from '../../messaging/MentionInput';
@@ -14,6 +14,19 @@ import { Button, T, buttonStyle } from '../../ui';
 const MAX = 2000;
 
 /**
+ * One-tap quick log: the most common outcomes, submitted immediately as a completed
+ * activity — no form, nothing to type. Covers the "didn't bother to log it" case the
+ * pre-filled "log as" chips (below) don't: those still require opening the activity
+ * form and hitting save.
+ */
+const QUICK_LOG: ReadonlyArray<{ key: string; label: string; icon: React.ReactNode; type: string; outcome: string; subject: string }> = [
+  { key: 'no_answer', label: 'No answer', icon: <PhoneMissed size={14} strokeWidth={1.8} aria-hidden />, type: 'call', outcome: 'No answer', subject: 'Call: no answer' },
+  { key: 'connected', label: 'Connected', icon: <Phone size={14} strokeWidth={1.8} aria-hidden />, type: 'call', outcome: 'Connected', subject: 'Call: connected' },
+  { key: 'visited', label: 'Visited', icon: <MapPin size={14} strokeWidth={1.8} aria-hidden />, type: 'meeting', outcome: 'Visited', subject: 'Visit: completed' },
+  { key: 'followed_up', label: 'Followed up', icon: <Send size={14} strokeWidth={1.8} aria-hidden />, type: 'whatsapp', outcome: 'Followed up', subject: 'Follow-up sent' },
+];
+
+/**
  * The note box at the head of the timeline, with one-click ways into logging a call, meeting or task.
  *
  * `redesign` (staged rollout — see lib/recentUpdatesDesign.ts) adds a dictation control (with its
@@ -21,12 +34,14 @@ const MAX = 2000;
  * "log as Call / Visit / Follow-up" chips pre-filled from that note.
  */
 export default function Composer({
-  leadId, latestUpdate, onSubmit, redesign = false,
+  leadId, latestUpdate, onSubmit, onLogged, redesign = false,
 }: {
   leadId: string;
   /** Newest update — "Suggest" reads this, never the live draft. */
   latestUpdate: LeadUpdate | null;
   onSubmit: (body: string) => Promise<boolean>;
+  /** Called after a one-tap quick log is saved, so the timeline refetches. */
+  onLogged?: () => void;
   redesign?: boolean;
 }) {
   const router = useRouter();
@@ -36,6 +51,24 @@ export default function Composer({
   const [suggestion, setSuggestion] = useState<UpdateSuggestion | null>(null);
   // The text of the note that was just posted (redesign only) — drives the "Posted · log it as" strip.
   const [posted, setPosted] = useState<string | null>(null);
+  const [loggingKey, setLoggingKey] = useState<string | null>(null);
+
+  const logQuick = async (q: (typeof QUICK_LOG)[number]) => {
+    if (loggingKey) return;
+    setLoggingKey(q.key);
+    try {
+      await crmActivities.create({
+        lead_id: leadId, type: q.type, subject: q.subject, outcome: q.outcome,
+        status: 'completed', completed_at: new Date().toISOString(),
+      } as any);
+      toast.success(`Logged: ${q.label}`);
+      onLogged?.();
+    } catch (e) {
+      toast.error((e as { message?: string })?.message || 'Could not log this activity');
+    } finally {
+      setLoggingKey(null);
+    }
+  };
 
   const submit = async () => {
     const text = draft.trim();
@@ -98,8 +131,27 @@ export default function Composer({
   const quick = (type: string) => `/dashboard/crm/activities/new?lead_id=${leadId}&type=${type}`;
   const quickStyle: React.CSSProperties = { ...buttonStyle('ghost', 'sm'), textDecoration: 'none', color: T.dim, gap: 6 };
 
+  const quickLogStyle: React.CSSProperties = { ...buttonStyle('ghost', 'sm'), gap: 6 };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 11.5, fontWeight: 650, color: T.mute, marginRight: 2 }}>Quick log</span>
+        {QUICK_LOG.map((q) => (
+          <button
+            key={q.key}
+            type="button"
+            className="km-btn"
+            data-variant="ghost"
+            style={quickLogStyle}
+            disabled={loggingKey !== null}
+            onClick={() => logQuick(q)}
+            title={`Log this instantly as "${q.subject}" — no form to fill`}
+          >
+            {q.icon}{loggingKey === q.key ? 'Logging…' : q.label}
+          </button>
+        ))}
+      </div>
       <MentionInput
         value={draft}
         onChange={onDraftChange}
