@@ -4,15 +4,14 @@
  * No React, no DOM and no imports, so the step list and the rules that pick it are unit-testable in
  * Node (e2e/new-design-tour.spec.ts) rather than only through the browser.
  *
- * Two rules decide which steps a person gets:
+ * One rule decides which steps a person gets: `desktopOnly`. The Customize-layout control lives in
+ * the desktop header (TopBar renders it behind `!isMobile`), so on a phone that step would point at
+ * nothing. It is dropped and one honest note takes its place: the look still applies, the control is
+ * on a computer.
  *
- *  1. `only` — the switch step is worded for where you already are. Someone on Classic is told how to
- *     turn the new design ON (and offered a button that does it); someone already on New is shown the
- *     same control and told Classic is still there. Only one of the two is ever in the list.
- *  2. `desktopOnly` — the design switch and the Customize-layout control live in the desktop header
- *     (TopBar renders both behind `!isMobile`). On a phone those steps would point at nothing, so they
- *     are dropped and one honest note takes their place: the new look still applies, the controls are
- *     on a computer.
+ * There was a second rule, `only`, back when a person could be on Classic or on New and the switch
+ * step had to be worded for where they were. There is one design now and no switch, so both switch
+ * steps are gone with it.
  *
  * An `anchor` is a wish, not a requirement. `placeStep` spotlights the element when the page has it
  * and falls back to a centred card when it does not — so a step still reads correctly on a page
@@ -32,12 +31,8 @@ export interface TourStep {
   anchor?: string;
   /** Where the card sits relative to the anchor. Ignored when the step renders centred. */
   placement: TourPlacement;
-  /** In the list only when the new design is off (`'classic'`) or on (`'new'`). */
-  only?: 'classic' | 'new';
   /** Dropped on a phone, where the control it points at is not rendered. */
   desktopOnly?: boolean;
-  /** Offers "Turn on the new design" beside Next. */
-  action?: 'enable-new';
 }
 
 /** Opens the tour on any dashboard page: /dashboard?tour=new-design. This is what the announcement email links to. */
@@ -53,31 +48,10 @@ const STEPS: readonly TourStep[] = [
     placement: 'center',
   },
   {
-    id: 'switch-on',
-    eyebrow: 'The switch',
-    title: 'Turn it on here',
-    body: 'Classic or New, whenever you like. Your choice is remembered on this browser and nobody else is affected by it — and your data is exactly the same either way.',
-    anchor: '[data-testid="design-toggle"]',
-    placement: 'bottom',
-    only: 'classic',
-    desktopOnly: true,
-    action: 'enable-new',
-  },
-  {
-    id: 'switch-back',
-    eyebrow: 'The switch',
-    title: 'You are on the new design',
-    body: 'This is the control you came in by. Classic is still here and stays here — your choice is remembered on this browser, and your data is the same either way.',
-    anchor: '[data-testid="design-toggle"]',
-    placement: 'bottom',
-    only: 'new',
-    desktopOnly: true,
-  },
-  {
     id: 'phone-note',
     eyebrow: 'On a phone',
     title: 'The new look follows you here',
-    body: 'The design switch and the layout controls live in the header on a computer, where there is room for them. The look itself applies everywhere you sign in.',
+    body: 'The layout controls live in the header on a computer, where there is room for them. The look itself applies everywhere you sign in.',
     placement: 'center',
     desktopOnly: false,
   },
@@ -125,12 +99,11 @@ const STEPS: readonly TourStep[] = [
 export const allTourSteps = (): TourStep[] => STEPS.map((s) => ({ ...s }));
 
 /**
- * The steps this person gets. `isNew` picks the wording of the switch step; `compact` drops the steps
- * whose control is desktop-only and keeps the phone note in their place.
+ * The steps this person gets. `compact` drops the steps whose control is desktop-only and keeps the
+ * phone note in their place.
  */
-export function tourSteps({ isNew, compact }: { isNew: boolean; compact: boolean }): TourStep[] {
+export function tourSteps({ compact }: { compact: boolean }): TourStep[] {
   return STEPS.filter((s) => {
-    if (s.only && s.only !== (isNew ? 'new' : 'classic')) return false;
     if (s.id === 'phone-note') return compact;
     if (compact && s.desktopOnly) return false;
     return true;

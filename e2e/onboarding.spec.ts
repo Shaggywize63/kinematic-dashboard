@@ -67,7 +67,6 @@ interface Call { method: string; path: string; body?: Record<string, unknown> }
 async function serve(page: Page, opts: {
   modules?: Mods; hrAreas?: string[]; available?: boolean; canRun?: boolean; status?: string; currentStep?: string | null;
   answers?: Record<string, unknown>; applied?: Record<string, unknown>; fail?: (c: Call) => string | null;
-  design?: 'classic' | 'new';
 } = {}) {
   const modules = opts.modules ?? ALL;
   const hrAreas = opts.hrAreas ?? [];
@@ -82,7 +81,7 @@ async function serve(page: Page, opts: {
   };
   const calls: Call[] = [];
   let n = 0;
-  await seedSession(page, ADMIN, opts.design ? { design: opts.design } : {});
+  await seedSession(page, ADMIN);
   await mockApi(page, {
     me: { success: true, data: ADMIN },
     onRequest: async (route: Route, url, method) => {
@@ -604,13 +603,13 @@ test.describe('Client onboarding', () => {
     await expect(page.getByText('Drop your user list here')).toBeVisible();
   });
 
-  // In the new design `--card` is translucent glass. Used as the TEXT colour of a selected chip (a solid
-  // pill in the text colour) it washed out to pale grey on white. The label must be a solid colour that
-  // contrasts with the pill it sits on, in both designs.
-  for (const design of ['classic', 'new'] as const) {
-    test(`a selected chip and a pipeline stage stay readable in the ${design} design`, async ({ page }) => {
+  // `--card` is translucent glass. Used as the TEXT colour of a selected chip (a solid pill in the text
+  // colour) it washed out to pale grey on white. The label must be a solid colour that contrasts with
+  // the pill it sits on.
+  {
+    test('a selected chip and a pipeline stage stay readable', async ({ page }) => {
       await serve(page, {
-        design, modules: LEADS_ONLY, currentStep: 'leads', status: 'in_progress',
+        modules: LEADS_ONLY, currentStep: 'leads', status: 'in_progress',
         answers: { business: { industry: 'building', sell_to: 'b2b' }, leads: { fields: [], stages: [{ name: 'New', stage_type: 'open', probability: 50 }, { name: 'Won', stage_type: 'won', probability: 99 }], sources: ['Referrals'] } },
       });
       await page.goto('/dashboard/onboarding');

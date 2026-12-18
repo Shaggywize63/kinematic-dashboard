@@ -1,59 +1,39 @@
-import { isNewDesignActive, isNewDesignAvailable, readDesignPref, writeDesignPref } from './newDesign';
-
 /**
- * Tiny external store for "is the new design on?". Module-level (not React context) on purpose: the custom
- * icon swap reads it from inside icon components that live anywhere in the tree, and flipping the toggle must
- * re-render them without remounting the page. React reads it through `useNewDesign` (useSyncExternalStore).
+ * Tiny external store for the dashboard's design state.
  *
- * Until `initDesign` runs (after mount — the signed-in user and the saved choice live in localStorage, which
- * the server can't see) it reports "classic", so the server render and the first client render are identical
- * and hydration never mismatches.
+ * THERE IS ONLY ONE DESIGN NOW. The Classic ⇄ New switch is gone and every account is on the new
+ * design, so this reports `enabled: true` always — on the server, on the first client render and
+ * after mount alike, which is why hydration can no longer mismatch (it used to report "classic"
+ * until the saved choice could be read out of localStorage, and the page visibly flipped).
+ *
+ * It stays as a store, rather than a constant inlined everywhere, for one reason: the custom icon
+ * swap reads it from inside icon components that live anywhere in the tree. The remaining classic
+ * render paths are being deleted; when the last one goes, this goes with it.
  */
 export interface DesignSnapshot { available: boolean; enabled: boolean }
 
-const CLASSIC: DesignSnapshot = { available: false, enabled: false };
+const NEW: DesignSnapshot = { available: true, enabled: true };
 
-let snapshot: DesignSnapshot = CLASSIC;
-let email: string | null = null;
-const listeners = new Set<() => void>();
-
-const emit = () => listeners.forEach((l) => l());
+const snapshot: DesignSnapshot = NEW;
 
 /** Mirror the state on <html data-design> so plain CSS can adapt (`html[data-design="new"] …`). */
 function applyToDom() {
   if (typeof document === 'undefined') return;
-  document.documentElement.setAttribute('data-design', snapshot.enabled ? 'new' : 'classic');
+  document.documentElement.setAttribute('data-design', 'new');
 }
 
-function set(next: DesignSnapshot) {
-  if (next.available === snapshot.available && next.enabled === snapshot.enabled) return;
-  snapshot = next;
-  applyToDom();
-  emit();
-}
-
-export const subscribeDesign = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+/** Nothing changes the snapshot any more, so a subscriber is never called. */
+export const subscribeDesign = (_l: () => void) => () => {};
 export const getDesignSnapshot = (): DesignSnapshot => snapshot;
-/** What the server (and the first client render) sees. */
-export const getServerDesignSnapshot = (): DesignSnapshot => CLASSIC;
+/** What the server (and the first client render) sees — the same thing, so they agree. */
+export const getServerDesignSnapshot = (): DesignSnapshot => NEW;
 
-/** Resolve availability + the saved choice for this user. Call once after mount (and again if the user changes). */
-export function initDesign(userEmail: string | null | undefined) {
-  email = userEmail ?? null;
-  const available = isNewDesignAvailable(email);
-  set({ available, enabled: isNewDesignActive(available, readDesignPref(email)) });
+/** Stamp <html data-design="new"> after mount. Kept as the one call site the shell already makes. */
+export function initDesign(_userEmail?: string | null) {
+  applyToDom();
 }
 
-/** Switch between Classic (false) and New (true). A no-op for accounts without access. */
-export function setDesignEnabled(useNew: boolean) {
-  if (!snapshot.available) return;
-  writeDesignPref(email, useNew);
-  set({ available: true, enabled: useNew });
-}
-
-/** Test seam: back to the pre-init state. */
+/** Test seam. The snapshot is constant now, so there is nothing to reset; kept so old tests still link. */
 export function resetDesignForTests() {
-  email = null;
-  snapshot = CLASSIC;
-  listeners.clear();
+  applyToDom();
 }

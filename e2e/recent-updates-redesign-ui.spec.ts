@@ -31,9 +31,9 @@ const OTHER_USER = { ...SEED_USER, id: 'u-other', name: 'Other Rep', email: 'rep
  * `design` is what the account starts on. 'unset' stores no preference, so the rollout's own default
  * applies — the one test here that is about that default asks for it; the rest pin what they test.
  */
-async function setup(page: Page, user: Record<string, unknown>, design: 'classic' | 'new' | 'unset' = 'new') {
+async function setup(page: Page, user: Record<string, unknown>) {
   const updates: Array<Record<string, unknown>> = [EXISTING];
-  await seedSession(page, user, { design });
+  await seedSession(page, user);
   await mockApi(page, {
     settings: { success: true, data: { business_type: 'b2b', config: { field_overrides: {} } } },
     me: { success: true, data: user },
@@ -63,7 +63,6 @@ async function openTimeline(page: Page) {
 }
 
 // Scoped to the toggle: the lead's status control also has a "Move to New" button.
-const toggle = (page: Page, name: 'Classic' | 'New') => page.getByTestId('design-toggle').getByRole('button', { name, exact: true });
 
 const postNote = async (page: Page, text: string) => {
   await page.getByPlaceholder(/Write an update/).fill(text);
@@ -71,13 +70,12 @@ const postNote = async (page: Page, text: string) => {
 };
 
 test.describe('Recent updates redesign — an account on the new design', () => {
-  test('sees the toggle, defaults to the new design, and the note card shows the IST stamp', async ({ page }) => {
-    await setup(page, DEMO_USER, 'unset');   // nothing stored: this is the rollout's own default
+  test('shows the redesigned notes, with no switch to turn them off, and an IST stamp', async ({ page }) => {
+    await setup(page, DEMO_USER);
     await openTimeline(page);
 
-    await expect(page.getByTestId('design-toggle')).toBeVisible();
-    await expect(toggle(page, 'New')).toHaveAttribute('aria-pressed', 'true');
-    await expect(toggle(page, 'Classic')).toHaveAttribute('aria-pressed', 'false');
+    // One design: the Classic ⇄ New switch is gone, so the redesign is simply what you get.
+    await expect(page.getByTestId('design-toggle')).toHaveCount(0);
 
     const card = page.getByTestId('note-card');
     await expect(card).toHaveCount(1);
@@ -122,54 +120,16 @@ test.describe('Recent updates redesign — an account on the new design', () => 
     expect(q.get('body')).toBe('Met the buyer on site\nNeeds 40 tonnes by month end');
   });
 
-  test('can switch back to Classic, and the choice sticks across a reload', async ({ page }) => {
-    await setup(page, DEMO_USER);
-    await openTimeline(page);
-    await expect(page.getByTestId('note-card')).toHaveCount(1);
-
-    await toggle(page, 'Classic').click();
-    await expect(page.getByTestId('note-card')).toHaveCount(0);
-    await expect(page.getByText(/20\/11\/2026, 9:44 AM IST/)).toHaveCount(0);
-
-    // Classic: posting does not show the redesign's strip or highlight.
-    await postNote(page, 'Follow up next week');
-    await expect(page.getByText('Follow up next week')).toBeVisible();
-    await expect(page.getByTestId('posted-strip')).toHaveCount(0);
-    await expect(page.getByText('Just added')).toHaveCount(0);
-
-    await page.reload();
-    await page.getByRole('tab', { name: /Timeline/ }).click();
-    await expect(page.getByText('Intro call done — wants a quote')).toBeVisible({ timeout: 30_000 });
-    await expect(toggle(page, 'Classic')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('note-card')).toHaveCount(0);
-
-    // ...and back to New.
-    await toggle(page, 'New').click();
-    await expect(page.getByTestId('note-card').first()).toBeVisible();
-  });
 });
 
 test.describe('Recent updates redesign — an ordinary customer account', () => {
-  test('gets the redesign too, with the same toggle', async ({ page }) => {
-    await setup(page, OTHER_USER, 'unset');   // a customer rep, nothing stored: same default as anyone else
+  test('gets the redesign too', async ({ page }) => {
+    await setup(page, OTHER_USER);   // a customer rep: the same one design
     await openTimeline(page);
 
-    await expect(page.getByTestId('design-toggle')).toBeVisible();
-    await expect(toggle(page, 'New')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('design-toggle')).toHaveCount(0);
     await expect(page.getByTestId('note-card')).toHaveCount(1);
     await expect(page.getByText(/20\/11\/2026, 9:44 AM IST/)).toBeVisible();
   });
 
-  test('on Classic keeps the old notes: no new cards, no Posted strip — and the toggle is still there', async ({ page }) => {
-    await setup(page, OTHER_USER, 'classic');
-    await openTimeline(page);
-
-    await expect(page.getByTestId('design-toggle')).toBeVisible();
-    await expect(page.getByTestId('note-card')).toHaveCount(0);
-
-    await postNote(page, 'Sent the brochure');
-    await expect(page.getByText('Sent the brochure')).toBeVisible();
-    await expect(page.getByTestId('posted-strip')).toHaveCount(0);
-    await expect(page.getByText('Just added')).toHaveCount(0);
-  });
 });

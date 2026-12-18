@@ -20,8 +20,8 @@ const LEAD = {
 };
 
 /** `design` is what the account starts on; the boards only exist in the new design, so that is the default here. */
-async function setup(page: Page, user: Record<string, unknown>, design: 'classic' | 'new' | 'unset' = 'new') {
-  await seedSession(page, user, { design });
+async function setup(page: Page, user: Record<string, unknown>) {
+  await seedSession(page, user);
   await mockApi(page, {
     settings: { success: true, data: { business_type: 'b2b', config: { field_overrides: {} } } },
     me: { success: true, data: user },
@@ -160,17 +160,6 @@ test.describe('Movable tiles — an account on the new design', () => {
     await expect(page.locator('[data-testid="tile-forms"] .km-tile-bar')).toHaveCount(0);
   });
 
-  test('switching to Classic gives back the original grid and removes the control', async ({ page }) => {
-    await setup(page, DEMO_USER);
-    await openHome(page);
-    await expect(page.getByTestId('tileboard-home-kpis')).toBeVisible();
-
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(page.getByTestId('tileboard-home-kpis')).toHaveCount(0);
-    await expect(page.getByTestId('tiles-customize')).toHaveCount(0);
-    await expect(page.getByText('Total forms filled').first()).toBeVisible();   // the tiles are still there, in the original grid
-  });
-
   test('the lead page KPI strip is a board too, and its control appears there', async ({ page }) => {
     await setup(page, DEMO_USER);
     await page.goto('/dashboard/crm/leads/lead-1');
@@ -183,18 +172,11 @@ test.describe('Movable tiles — an account on the new design', () => {
 
 test.describe('Movable tiles — an ordinary customer account', () => {
   test('gets the board and the Customize control too', async ({ page }) => {
-    await setup(page, OTHER_USER, 'unset');   // a customer rep, nothing stored: the rollout's own default
+    await setup(page, OTHER_USER);   // a customer rep: the same one design
     await openHome(page);
-    await expect(page.getByTestId('design-toggle')).toBeVisible();
+    await expect(page.getByTestId('design-toggle')).toHaveCount(0);
     await expect(page.getByTestId('tileboard-home-kpis')).toBeVisible();
     await expect(page.getByTestId('tiles-customize')).toBeVisible();
   });
 
-  test('on Classic keeps the original grid: no board, no Customize control', async ({ page }) => {
-    await setup(page, OTHER_USER, 'classic');
-    await openHome(page);
-    await expect(page.getByTestId('tileboard-home-kpis')).toHaveCount(0);
-    await expect(page.getByTestId('tiles-customize')).toHaveCount(0);
-    await expect(page.getByTestId('design-toggle')).toBeVisible();   // the switch back to New is always there
-  });
 });
