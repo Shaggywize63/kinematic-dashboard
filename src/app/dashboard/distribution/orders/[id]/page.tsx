@@ -80,7 +80,12 @@ export default function OrderDetailPage() {
         <Card>
           <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 12, ...cardHead }}><InlineIcon icon={Package} size={16} style={{ color: 'var(--dim)' }} />Line items</div>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr><Th>SKU</Th><Th>Qty</Th><Th style={{ textAlign: 'right' }}>Unit</Th><Th style={{ textAlign: 'right' }}>Taxable</Th><Th>GST</Th><Th style={{ textAlign: 'right' }}>Total</Th></tr></thead>
+            {/* VARIETY / PKG / QTY / RATE per kg, the columns of the order slip
+                the dealer signs. PKG, the kg under the quantity and the rate per
+                kg are derived by the API from the line's own snapshotted name
+                (`pack_label` / `qty_kg` / `rate_per_kg`), so a pack the name
+                never stated shows a dash rather than a made-up weight. */}
+            <thead><tr><Th>SKU</Th><Th>PKG</Th><Th>Qty</Th><Th style={{ textAlign: 'right' }}>Rate / kg</Th><Th style={{ textAlign: 'right' }}>Unit</Th><Th style={{ textAlign: 'right' }}>Taxable</Th><Th>GST</Th><Th style={{ textAlign: 'right' }}>Total</Th></tr></thead>
             <tbody>
               {items.map((it: any, i: number) => (
                 <tr key={it.id || i}>
@@ -88,7 +93,14 @@ export default function OrderDetailPage() {
                     <div style={{ fontWeight: 700 }}>{it.sku_name || it.sku_id?.slice(0, 8) + '…'}</div>
                     {it.is_free_good && <Pill color="amber">FREE</Pill>}
                   </Td>
-                  <Td>{it.qty} {it.uom}</Td>
+                  <Td>{it.pack_label || '—'}</Td>
+                  <Td>
+                    <div>{it.qty} {it.uom}</div>
+                    {it.qty_kg != null && (
+                      <div style={{ fontSize: 12, color: 'var(--dim)' }}>{it.qty_kg} kg</div>
+                    )}
+                  </Td>
+                  <Td style={{ textAlign: 'right' }}>{it.rate_per_kg != null ? inr(it.rate_per_kg) : '—'}</Td>
                   <Td style={{ textAlign: 'right' }}>{inr(it.unit_price)}</Td>
                   <Td style={{ textAlign: 'right' }}>{inr(it.taxable_value)}</Td>
                   <Td>{it.gst_rate}%</Td>
