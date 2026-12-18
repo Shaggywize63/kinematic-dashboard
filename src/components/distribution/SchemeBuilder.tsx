@@ -25,7 +25,7 @@ import { inr } from './Atoms';
 import { Check, Gift, Plus, Trash2, Users, X } from 'lucide-react';
 import { InlineIcon } from '../ui/PageIcon';
 
-export const SCHEME_TYPES = ['QPS', 'SLAB_DISCOUNT', 'BXGY', 'VALUE_DISCOUNT'] as const;
+export const SCHEME_TYPES = ['QPS', 'SLAB_DISCOUNT', 'BXGY', 'VALUE_DISCOUNT', 'ANNOUNCEMENT'] as const;
 export type SchemeType = (typeof SCHEME_TYPES)[number];
 
 export const SCHEME_TYPE_LABEL: Record<SchemeType, string> = {
@@ -33,6 +33,7 @@ export const SCHEME_TYPE_LABEL: Record<SchemeType, string> = {
   SLAB_DISCOUNT: 'Quantity slabs → % discount',
   BXGY: 'Buy X → get Y free (BxGy)',
   VALUE_DISCOUNT: 'Cart value → discount',
+  ANNOUNCEMENT: 'Announcement — no price change',
 };
 
 const CUSTOMER_CLASSES = ['GT', 'MT', 'HoReCa', 'Pharma', 'Wholesale'];
@@ -59,6 +60,7 @@ export interface BuilderState {
   slab_slabs: Array<{ min_qty: string; percent: string }>;
   bxgy_buy: string; bxgy_buy_qty: string; bxgy_get: string; bxgy_get_qty: string; bxgy_max: string;
   val_min: string; val_mode: 'percent' | 'flat'; val_percent: string; val_flat: string;
+  ann_note: string;
 }
 
 export function emptyState(): BuilderState {
@@ -69,6 +71,7 @@ export function emptyState(): BuilderState {
     slab_skus: [], slab_slabs: [{ min_qty: '10', percent: '5' }],
     bxgy_buy: '', bxgy_buy_qty: '1', bxgy_get: '', bxgy_get_qty: '1', bxgy_max: '',
     val_min: '', val_mode: 'percent', val_percent: '5', val_flat: '',
+    ann_note: '',
   };
 }
 
@@ -97,6 +100,8 @@ export function fromScheme(s: any): BuilderState {
     st.val_min = String(r.min_value ?? '');
     if (Number(r.flat_amount) > 0) { st.val_mode = 'flat'; st.val_flat = String(r.flat_amount); }
     else { st.val_mode = 'percent'; st.val_percent = String(r.percent ?? ''); }
+  } else if (s.type === 'ANNOUNCEMENT') {
+    st.ann_note = typeof r.note === 'string' ? r.note : '';
   }
   return st;
 }
@@ -133,6 +138,10 @@ function buildRules(s: BuilderState): Record<string, unknown> {
         min_value: n(s.val_min),
         ...(s.val_mode === 'percent' ? { percent: n(s.val_percent) } : { flat_amount: n(s.val_flat) }),
       };
+    // An announcement has no rule to price. Its one field is the sentence the
+    // office wants a rep to read out; the artwork carries the rest.
+    case 'ANNOUNCEMENT':
+      return s.ann_note.trim() ? { note: s.ann_note.trim() } : {};
   }
 }
 
@@ -176,6 +185,10 @@ export function schemeToText(s: any, skuName: (id: string) => string): string {
   if (s.type === 'VALUE_DISCOUNT') {
     const cut = Number(r.flat_amount) > 0 ? inr(Number(r.flat_amount)) : `${r.percent}%`;
     return `Cart value ≥ ${inr(Number(r.min_value || 0))} → ${cut} off.`;
+  }
+  if (s.type === 'ANNOUNCEMENT') {
+    const note = typeof r.note === 'string' ? r.note.trim() : '';
+    return note || 'See the offer card.';
   }
   return '—';
 }
@@ -411,6 +424,19 @@ export default function SchemeBuilder({ initial, onCancel, onSaved }: { initial?
             {s.val_mode === 'percent'
               ? <Labeled label="Discount %"><TextInput value={s.val_percent} onChange={(v) => set('val_percent', v.replace(/[^0-9.]/g, ''))} placeholder="5" /></Labeled>
               : <Labeled label="Flat discount (₹)"><TextInput value={s.val_flat} onChange={(v) => set('val_flat', v.replace(/[^0-9.]/g, ''))} placeholder="500" /></Labeled>}
+          </div>
+        )}
+
+        {s.type === 'ANNOUNCEMENT' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <Labeled label="What to tell the dealer (optional)">
+              <TextInput value={s.ann_note} onChange={(v) => set('ann_note', v)} placeholder="New launch — stock available" />
+            </Labeled>
+            <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+              An announcement never changes a price. Reps see it on the Offers screen with
+              its photo; nothing is applied at checkout. Add the artwork from the Offer
+              photo card once the offer is saved.
+            </div>
           </div>
         )}
       </section>
