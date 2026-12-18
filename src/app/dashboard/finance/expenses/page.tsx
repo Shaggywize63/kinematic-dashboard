@@ -16,7 +16,7 @@ import { ReceiptField, type ReceiptValue } from '../../../../components/finance/
 import { IconStat, ReceiptViewer, RECEIPT_MAX_BYTES, prepareReceipt } from '../../../../components/expenses/kit';
 import { ErrorNote, RadioGroup, RupeeInput, GSTIN_RE, usePage, useRemote } from '../../../../components/finance/masterBits';
 import { PRESET_LABELS, RangePreset, presetRange } from '../../../../components/finance/dateRanges';
-import { fmtDate, num } from '../../../../lib/financeFormat';
+import { downloadBlob, fmtDate, num } from '../../../../lib/financeFormat';
 import { GST_STATE_OPTIONS } from '../../../../lib/gstStates';
 import { ExpenseBill, ExpenseInput, ExpenseRecord, financeApi } from '../../../../lib/financeApi';
 
@@ -86,7 +86,10 @@ export default function ExpensesPage() {
     try { await financeApi.expenses.remove(r.id); toast.success('Expense deleted'); reloadAll(); } catch (e) { fail(e); } finally { setBusyId(null); }
   };
   const download = async (name: 'gst-expenses' | 'expense-gst-details') => {
-    try { await financeApi.reports.csv(name, { from, to }); } catch (e) { fail(e, 'Could not download the report'); }
+    try {
+      const blob = await financeApi.reports.csv(name, { from, to });
+      downloadBlob(blob, `${name}-${from}_${to}.csv`);
+    } catch (e) { fail(e, 'Could not download the report'); }
   };
 
   const columns: Col<ExpenseRecord>[] = [
