@@ -288,6 +288,9 @@ export const financeApi = {
     /** Recurring invoices due to be raised within `days` (default 30 on the server), plus overdue ones. */
     upcoming: (days?: number) =>
       api.get<Wrapped<UpcomingInvoice[]> & { totals: UpcomingInvoicesTotals }>(`${BASE}/invoices/upcoming${qs(days ? { days } : undefined)}`, noCache),
+    /** Bulk export of the filtered list (same params as list(): status/q/from/to). CSV of the rows, or a ZIP of the PDFs. */
+    exportCsv: (p?: Params) => api.download(`${BASE}/invoices/export.csv${qs(p)}`),
+    exportZip: (p?: Params) => api.download(`${BASE}/invoices/export.zip${qs(p)}`),
   },
   quotes: {
     ...documents('quotes'),
