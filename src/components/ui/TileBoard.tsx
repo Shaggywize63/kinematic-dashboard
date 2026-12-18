@@ -105,7 +105,12 @@ function LiveBoard({ id, tiles, outerStyle, testId }: { id: string; tiles: TileD
   if (tiles.length === 0) return null;
 
   return (
-    <div className={`km-tileboard${editing ? ' is-editing' : ''}`} data-testid={testId ?? `tileboard-${id}`} data-editing={editing ? 'true' : undefined} style={outerStyle}>
+    // overflow-x hidden: WidthProvider's first render uses a hardcoded 1280px guess until its ResizeObserver
+    // reports the real container width, so a narrow (phone) viewport briefly lays tiles out for a desktop-sized
+    // row. That correction lands within a frame, so clipping it here (rather than gating the whole board's
+    // mount on the first measurement, which can deadlock the board's own width-measuring loop) is enough to
+    // keep it from ever becoming a visible page-level horizontal scroll.
+    <div className={`km-tileboard${editing ? ' is-editing' : ''}`} data-testid={testId ?? `tileboard-${id}`} data-editing={editing ? 'true' : undefined} style={{ ...outerStyle, overflowX: 'hidden' }}>
       <ResponsiveGrid
         layouts={layouts}
         breakpoints={BREAKPOINTS}
@@ -113,11 +118,6 @@ function LiveBoard({ id, tiles, outerStyle, testId }: { id: string; tiles: TileD
         rowHeight={ROW_HEIGHT}
         margin={[GAP, GAP]}
         containerPadding={[0, 0]}
-        // WidthProvider's own first render otherwise defaults to a hardcoded 1280px until its
-        // ResizeObserver reports the real container width, so a narrow (phone) viewport briefly lays
-        // tiles out for a desktop-sized row and overflows. This holds off rendering tiles until the
-        // real width is known.
-        measureBeforeMount
         isDraggable={editing}
         isResizable={editing}
         draggableHandle=".km-tile-handle"
