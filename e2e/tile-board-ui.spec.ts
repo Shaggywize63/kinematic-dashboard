@@ -5,9 +5,9 @@ import { apiPath, ok } from './spark';
 /**
  * Movable / resizable tiles (components/ui/TileBoard.tsx) in the new design, on the real pages: the home
  * dashboard's KPI tiles and the lead page's KPI strip. Drives the REAL UI against mocked APIs. The new design
- * is rolled out to EVERY account (lib/newDesign.ts), so any signed-in rep gets the page-wide "Customize layout"
- * control: tiles can be dragged, resized (corner or size buttons), the layout sticks per user across a reload,
- * Reset restores the default, and choosing Classic gives back the original grid.
+ * is permanent for EVERY account (lib/newDesign.ts) — no more Classic fallback and no toggle — so any
+ * signed-in rep gets the page-wide "Customize layout" control: tiles can be dragged, resized (corner or
+ * size buttons), the layout sticks per user across a reload, and Reset restores the default.
  */
 
 const DEMO_USER = { ...SEED_USER, id: 'u-demo', name: 'Demo Rep', email: 'demo@kinematicapp.com' };
@@ -19,9 +19,8 @@ const LEAD = {
   created_by: 'someone-else', created_at: '2026-09-20T10:00:00Z',
 };
 
-/** `design` is what the account starts on; the boards only exist in the new design, so that is the default here. */
-async function setup(page: Page, user: Record<string, unknown>, design: 'classic' | 'new' | 'unset' = 'new') {
-  await seedSession(page, user, { design });
+async function setup(page: Page, user: Record<string, unknown>) {
+  await seedSession(page, user);
   await mockApi(page, {
     settings: { success: true, data: { business_type: 'b2b', config: { field_overrides: {} } } },
     me: { success: true, data: user },
@@ -160,17 +159,6 @@ test.describe('Movable tiles — an account on the new design', () => {
     await expect(page.locator('[data-testid="tile-forms"] .km-tile-bar')).toHaveCount(0);
   });
 
-  test('switching to Classic gives back the original grid and removes the control', async ({ page }) => {
-    await setup(page, DEMO_USER);
-    await openHome(page);
-    await expect(page.getByTestId('tileboard-home-kpis')).toBeVisible();
-
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(page.getByTestId('tileboard-home-kpis')).toHaveCount(0);
-    await expect(page.getByTestId('tiles-customize')).toHaveCount(0);
-    await expect(page.getByText('Total forms filled').first()).toBeVisible();   // the tiles are still there, in the original grid
-  });
-
   test('the lead page KPI strip is a board too, and its control appears there', async ({ page }) => {
     await setup(page, DEMO_USER);
     await page.goto('/dashboard/crm/leads/lead-1');
@@ -182,19 +170,11 @@ test.describe('Movable tiles — an account on the new design', () => {
 });
 
 test.describe('Movable tiles — an ordinary customer account', () => {
-  test('gets the board and the Customize control too', async ({ page }) => {
-    await setup(page, OTHER_USER, 'unset');   // a customer rep, nothing stored: the rollout's own default
+  test('gets the board and the Customize control too, with no toggle to opt out', async ({ page }) => {
+    await setup(page, OTHER_USER);
     await openHome(page);
-    await expect(page.getByTestId('design-toggle')).toBeVisible();
+    await expect(page.getByTestId('design-toggle')).toHaveCount(0);
     await expect(page.getByTestId('tileboard-home-kpis')).toBeVisible();
     await expect(page.getByTestId('tiles-customize')).toBeVisible();
-  });
-
-  test('on Classic keeps the original grid: no board, no Customize control', async ({ page }) => {
-    await setup(page, OTHER_USER, 'classic');
-    await openHome(page);
-    await expect(page.getByTestId('tileboard-home-kpis')).toHaveCount(0);
-    await expect(page.getByTestId('tiles-customize')).toHaveCount(0);
-    await expect(page.getByTestId('design-toggle')).toBeVisible();   // the switch back to New is always there
   });
 });

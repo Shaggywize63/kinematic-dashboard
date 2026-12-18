@@ -2,9 +2,6 @@ import type { Page, Route } from '@playwright/test';
 // The real id, not a copy: bumping it to re-announce an intro must never silently stop the harness
 // from suppressing the popup (which would flake every other spec).
 import { NEW_DESIGN_TOUR_ID, SUPPORT_INTRO_ID } from '../src/lib/intros';
-// Likewise the real key function: the Classic/New choice is a per-user preference, so the harness pins one
-// rather than inheriting whatever the rollout currently defaults to (see seedSession's `design` option).
-import { designPrefKey } from '../src/lib/newDesign';
 
 /**
  * Shared helpers for the Kinematic dashboard E2E suite.
@@ -77,44 +74,27 @@ export async function demoLogin(page: Page, opts: { seenIntros?: boolean } = {})
 }
 
 /**
- * Seed a NON-demo session into localStorage before the first navigation, so
- * the dashboard shell renders without a UI login. Pair with mockApi() so the
- * layout's own /auth/me + ui-flags calls resolve.
- */
-/**
- * `seenIntros` (default true) marks EVERY one-time product popup as already seen (SEEN_INTRO_IDS).
+ * Seed a NON-demo session into localStorage before the first navigation, so the dashboard shell
+ * renders without a UI login. Pair with mockApi() so the layout's own /auth/me + ui-flags calls
+ * resolve. The new design is permanent for every account now (src/lib/newDesign.ts) — there is no
+ * more per-user Classic/New choice to pin — so this only seeds the user, the token and, by default,
+ * the one-time intro popups.
  *
+ * `seenIntros` (default true) marks EVERY one-time product popup as already seen (SEEN_INTRO_IDS).
  * Without it, two overlays with a full-page scrim open about a second after ANY dashboard page
  * settles — the Help & Support introduction (customer-shaped users) and the guided tour of the new
  * design (everyone) — which would intermittently swallow the clicks of every other spec, as a
  * timing-dependent failure that looks like a flake. Only the spec that tests one of them passes
  * `false`.
  */
-/**
- * Seeds a signed-in session.
- *
- * `design` PINS THE CLASSIC/NEW CHOICE, and defaults to 'classic'. The new design is rolled out to every
- * account (src/lib/newDesign.ts) and is the default for anyone who has never chosen, so without pinning it
- * every spec here would silently start testing the new design the day that rollout flag moved. These specs
- * were written against Classic; the ones that are about the new design ask for it explicitly, and the
- * demo-login spec goes through the real login screen instead of this helper.
- *
- * It pins only the STARTING choice: if the spec then clicks the header toggle, that click survives a reload,
- * because this seeds the key only when nothing is stored for that user yet.
- *
- * `design: 'unset'` stores nothing, so the account lands on whatever the rollout itself defaults to. Use it
- * only in a spec that is ABOUT that default — any other spec would then move with the rollout.
- */
 export async function seedSession(
   page: Page,
   user: Record<string, unknown> = SEED_USER,
-  opts: { seenIntros?: boolean; design?: 'classic' | 'new' | 'unset' } = {},
+  opts: { seenIntros?: boolean } = {},
 ): Promise<void> {
   const seenIntros = opts.seenIntros !== false;
-  const designKey = designPrefKey(String((user as { email?: unknown }).email ?? ''));
-  const designValue = opts.design === 'unset' ? '' : opts.design === 'new' ? '1' : '0';
   await page.addInitScript(
-    ([u, seen, introIds, dKey, dValue]) => {
+    ([u, seen, introIds]) => {
       const w = window as unknown as { localStorage: Storage };
       w.localStorage.setItem('kinematic_token', 'e2e-token');
       w.localStorage.setItem('kinematic_user', JSON.stringify(u));
@@ -124,12 +104,8 @@ export async function seedSession(
         for (const id of introIds as string[]) seenMap[id] = '2026-01-01T00:00:00.000Z';
         w.localStorage.setItem('kinematic_seen_intros', JSON.stringify(seenMap));
       }
-      // Only when nothing is stored yet. This script runs on EVERY navigation, so writing unconditionally would
-      // undo a toggle click on the next reload — which is exactly what a spec about the choice sticking checks.
-      // An empty value means 'unset': leave the key alone so the rollout's own default applies.
-      if (dValue && w.localStorage.getItem(dKey as string) === null) w.localStorage.setItem(dKey as string, dValue as string);
     },
-    [user, seenIntros, [...SEEN_INTRO_IDS], designKey, designValue] as [Record<string, unknown>, boolean, string[], string, string],
+    [user, seenIntros, [...SEEN_INTRO_IDS]] as [Record<string, unknown>, boolean, string[]],
   );
 }
 

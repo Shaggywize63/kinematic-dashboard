@@ -61,14 +61,6 @@ test.describe('Aurora Attendance card', () => {
     await expect(firstTick).toHaveCSS('opacity', '1');
   });
 
-  test('Classic keeps the original attendance card', async ({ page }) => {
-    await openHome(page);
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(ring(page)).toHaveCount(0);
-    await expect(page.getByText('Active · On break · Checked out · Absent')).toBeVisible();
-    await expect(page.getByText('Weekly activity')).toBeVisible();
-  });
-
   test('both themes define the status colours', async ({ page }) => {
     await openHome(page);
     const good = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--au-good').trim());
@@ -98,12 +90,6 @@ test.describe('Aurora area chart (Forms filled)', () => {
     await expect(tip).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tip).toHaveCount(0);
-  });
-
-  test('Classic keeps the bar chart', async ({ page }) => {
-    await openHome(page);
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(page.locator('svg[aria-label="Forms filled per day"]')).toHaveCount(0);
   });
 });
 

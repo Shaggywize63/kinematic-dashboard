@@ -78,7 +78,7 @@ async function openBoard(
   // /crm/settings — so scoping the dashboard to that client is what turns the
   // Outcome requirement on.
   if (opts.spark) await scopeToSpark(page);
-  await seedSession(page, ADMIN, { design: 'new' });
+  await seedSession(page, ADMIN);
   await mockApi(page, {
     onRequest: async (route, url, method) => {
       const u = new URL(url);

@@ -93,11 +93,4 @@ test.describe('A tile made bigger shows more', () => {
     await page.getByTestId('tiles-done').click();
     await expect(tile.getByText('Peak day')).toHaveCount(0);                      // back to default: back to just the number
   });
-
-  test('Classic never shows the extra detail', async ({ page }) => {
-    await demoLogin(page);
-    await expect(page.getByTestId('design-toggle')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(page.getByText('Peak day')).toHaveCount(0);
-  });
 });

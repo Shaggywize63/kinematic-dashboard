@@ -44,7 +44,7 @@ const tileBoxes = (page: Page) => page.evaluate(() =>
 
 async function openActivities(page: Page) {
   const summaryCalls: string[] = [];
-  await seedSession(page, ADMIN, { design: 'new' });
+  await seedSession(page, ADMIN);
   await mockApi(page, {
     onRequest: async (route, url, method) => {
       const u = new URL(url);
@@ -116,7 +116,7 @@ test.describe('Activities: the KPI tiles are filter controls, so they hold still
 
   test('choosing a filter changes nothing on the server', async ({ page }) => {
     const mutations: string[] = [];
-    await seedSession(page, ADMIN, { design: 'new' });
+    await seedSession(page, ADMIN);
     await mockApi(page, {
       onRequest: async (route, url, method) => {
         const u = new URL(url);
@@ -149,7 +149,7 @@ test.describe('Activities: the KPI tiles are filter controls, so they hold still
 });
 
 test('the activity form shows the whole date AND time, at every width', async ({ page }) => {
-  await seedSession(page, ADMIN, { design: 'new' });
+  await seedSession(page, ADMIN);
   await mockApi(page);
   await page.goto('/dashboard/crm/activities/new');
   const input = page.getByTestId('activity-scheduled');
@@ -177,7 +177,7 @@ test('the activity form shows the whole date AND time, at every width', async ({
 });
 
 test('the win-probability explainer is one opaque dialog, with its emphasis rendered', async ({ page }) => {
-  await seedSession(page, ADMIN, { design: 'new' });
+  await seedSession(page, ADMIN);
   await mockApi(page, {
     onRequest: async (route, url, method) => {
       const p = new URL(url).pathname;

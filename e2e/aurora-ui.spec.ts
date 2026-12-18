@@ -19,9 +19,7 @@ const cssVar = (page: Page, name: string) =>
 test.describe('Aurora — demo account', () => {
   test('the sky, glass cards and frosted chrome are on in the New design', async ({ page }) => {
     await demoLogin(page);
-    await expect(page.getByTestId('design-toggle')).toBeVisible({ timeout: 30_000 });
-
-    await expect(page.getByTestId('aurora-sky')).toBeAttached();
+    await expect(page.getByTestId('aurora-sky')).toBeAttached({ timeout: 30_000 });
     expect(await cssVar(page, '--a-bg')).toBe('#060A14');                      // dark Aurora palette
 
     // a shared Card is glass: translucent fill, 20px corners, a light edge
@@ -56,17 +54,6 @@ test.describe('Aurora — demo account', () => {
     await setTheme(page, 'light');
     expect(await cssVar(page, '--a-bg')).toBe('#E8ECF5');
     expect(await cssVar(page, '--a-ink')).toBe('#0B1020');
-  });
-
-  test('Classic has no sky and none of the Aurora tokens', async ({ page }) => {
-    await demoLogin(page);
-    await expect(page.getByTestId('design-toggle')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(page.getByTestId('aurora-sky')).toHaveCount(0);
-    expect(await cssVar(page, '--a-glass')).toBe('');
-    // cards are the original opaque surfaces again
-    const bg = await page.locator('.km-card').first().evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(bg).not.toMatch(/rgba/);
   });
 });
 
@@ -124,13 +111,5 @@ test.describe('Movable tiles everywhere — CRM dashboard (a grid wrapped in Til
     await page.getByTestId('tiles-customize').click();
     await page.getByTestId('tiles-reset').click();
     await expect.poll(async () => Math.abs((await widthOf()) - before)).toBeLessThan(4);
-  });
-
-  test('Classic keeps the original grid on the same page', async ({ page }) => {
-    await open(page);
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    await expect(page.getByTestId('tileboard-crm-dashboard-stats')).toHaveCount(0);
-    await expect(page.getByTestId('tiles-customize')).toHaveCount(0);
-    await expect(page.getByText('Open Pipeline').first()).toBeVisible();        // the tiles are still there, in the original grid
   });
 });

@@ -101,10 +101,4 @@ test.describe('Reset to default', () => {
     await expect(page.getByTestId('tileboard-home-kpis')).toBeVisible({ timeout: 30_000 });
     await expect.poll(async () => Math.abs((await stableWidth(page, 'tile-forms')) - homeBefore)).toBeLessThan(4);
   });
-
-  test('Classic has no tile controls at all', async ({ page }) => {
-    await openHome(page);
-    await page.getByTestId('design-toggle').getByRole('button', { name: 'Classic', exact: true }).click();
-    for (const id of ['tiles-customize', 'tiles-reset-outside', 'tiles-reset', 'tiles-reset-all']) await expect(page.getByTestId(id)).toHaveCount(0);
-  });
 });

@@ -1,20 +1,23 @@
-import { isNewDesignActive, isNewDesignAvailable, readDesignPref, writeDesignPref } from './newDesign';
+import { NEW_DESIGN_FOR_ALL } from './newDesign';
 
 /**
  * Tiny external store for "is the new design on?". Module-level (not React context) on purpose: the custom
- * icon swap reads it from inside icon components that live anywhere in the tree, and flipping the toggle must
- * re-render them without remounting the page. React reads it through `useNewDesign` (useSyncExternalStore).
+ * icon swap reads it from inside icon components that live anywhere in the tree, and the dashboard's many
+ * render sites that branch on it must re-render without remounting the page. React reads it through
+ * `useNewDesign` (useSyncExternalStore).
  *
- * Until `initDesign` runs (after mount — the signed-in user and the saved choice live in localStorage, which
- * the server can't see) it reports "classic", so the server render and the first client render are identical
- * and hydration never mismatches.
+ * The new design is now permanent for everyone — there is no more Classic fallback, no per-user stored
+ * preference, and no toggle to flip it back (see newDesign.ts). This store still reports "classic"
+ * (available:false, enabled:false) until `initDesign` runs (after mount), purely so the server render and
+ * the first client render are identical and hydration never mismatches; `initDesign` then turns it on for
+ * good.
  */
 export interface DesignSnapshot { available: boolean; enabled: boolean }
 
-const CLASSIC: DesignSnapshot = { available: false, enabled: false };
+const PRE_INIT: DesignSnapshot = { available: false, enabled: false };
+const NEW: DesignSnapshot = { available: NEW_DESIGN_FOR_ALL, enabled: NEW_DESIGN_FOR_ALL };
 
-let snapshot: DesignSnapshot = CLASSIC;
-let email: string | null = null;
+let snapshot: DesignSnapshot = PRE_INIT;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach((l) => l());
@@ -35,25 +38,24 @@ function set(next: DesignSnapshot) {
 export const subscribeDesign = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export const getDesignSnapshot = (): DesignSnapshot => snapshot;
 /** What the server (and the first client render) sees. */
-export const getServerDesignSnapshot = (): DesignSnapshot => CLASSIC;
+export const getServerDesignSnapshot = (): DesignSnapshot => PRE_INIT;
 
-/** Resolve availability + the saved choice for this user. Call once after mount (and again if the user changes). */
-export function initDesign(userEmail: string | null | undefined) {
-  email = userEmail ?? null;
-  const available = isNewDesignAvailable(email);
-  set({ available, enabled: isNewDesignActive(available, readDesignPref(email)) });
+/**
+ * Turn the new design on after mount. Takes (and ignores) the signed-in user's email so every
+ * existing call site — there's no longer a per-user preference to resolve — keeps compiling as-is.
+ */
+export function initDesign(_userEmail?: string | null): void {
+  set(NEW);
 }
 
-/** Switch between Classic (false) and New (true). A no-op for accounts without access. */
-export function setDesignEnabled(useNew: boolean) {
-  if (!snapshot.available) return;
-  writeDesignPref(email, useNew);
-  set({ available: true, enabled: useNew });
-}
+/**
+ * No-op. Kept only so old callers (the removed header toggle, the tour's "turn on the new design"
+ * button) still compile — there is nothing left to switch back to.
+ */
+export function setDesignEnabled(_useNew: boolean): void {}
 
 /** Test seam: back to the pre-init state. */
 export function resetDesignForTests() {
-  email = null;
-  snapshot = CLASSIC;
+  snapshot = PRE_INIT;
   listeners.clear();
 }
