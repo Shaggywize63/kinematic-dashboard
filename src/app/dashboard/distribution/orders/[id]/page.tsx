@@ -6,6 +6,7 @@ import { Card, PageHeader, Pill, Btn, Th, Td, inr, fmtDate, statusColor } from '
 import { useDistributionNames, shortId } from '../../../../../lib/useDistributionNames';
 import { BookOpen, Camera, CircleDot, CreditCard, FileText, IndianRupee, Link2, Package, Truck } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
+import SignedImage, { openSignedUrl } from '../../../../../components/shared/SignedImage';
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -136,9 +137,11 @@ export default function OrderDetailPage() {
               <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 12, ...cardHead }}>
                 <InlineIcon icon={Camera} size={16} style={{ color: 'var(--dim)' }} />Order copy
               </div>
-              <a href={order.order_copy_url} target="_blank" rel="noopener noreferrer">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={order.order_copy_url} alt={`Photographed order slip for ${order.order_no}`}
+              {/* Private bucket: both the thumbnail and the full-size link need a
+                  signed URL, so the href is only the modified-click fallback. */}
+              <a href={order.order_copy_url} target="_blank" rel="noopener noreferrer"
+                onClick={(e) => openSignedUrl(e, order.order_copy_url)}>
+                <SignedImage src={order.order_copy_url} alt={`Photographed order slip for ${order.order_no}`}
                   style={{ width: '100%', borderRadius: 10, border: '1px solid var(--border)' }} />
               </a>
               <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 8 }}>

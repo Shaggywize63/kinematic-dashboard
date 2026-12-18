@@ -18,8 +18,16 @@ const ID = 'aaaaaaaa-0000-4000-a000-000000000001';
 // ever sees the request — which is the CSP doing its job, not a bug in the upload.
 const SIGNED = '/__test-storage/upload/signed-token';
 const PUBLIC = 'https://dataapi.kinematicapp.com/storage/v1/object/public/distribution/org/o1/distribution/scheme/x.jpg';
+// What GET /api/v1/media/sign hands back for that stored url. Same-origin again, so the
+// browser will actually load it under the app's CSP.
+const RENDER = '/__test-storage/signed/x.jpg';
 
-interface Calls { signed: number; put: number; saved: Array<string | null> }
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+interface Calls { signed: number; put: number; saved: Array<string | null>; rendered: string[] }
 
 const scheme = (over: Record<string, unknown> = {}) => ({
   id: ID, code: 'SS345-WM', name: 'SS-345 Watermelon', type: 'QPS', version: 1, priority: 100,
@@ -28,7 +36,7 @@ const scheme = (over: Record<string, unknown> = {}) => ({
 });
 
 async function setup(page: Page, initial: Record<string, unknown> = {}) {
-  const calls: Calls = { signed: 0, put: 0, saved: [] };
+  const calls: Calls = { signed: 0, put: 0, saved: [], rendered: [] };
   let current = scheme(initial);
   await seedSession(page, SEED_USER);
   await mockApi(page, {
@@ -47,6 +55,15 @@ async function setup(page: Page, initial: Record<string, unknown> = {}) {
         } } });
         return true;
       }
+      // The distribution bucket is PRIVATE — an offer card sits in the same bucket as
+      // cheque and KYC photos — so a render site has to exchange the stored url for a
+      // short-lived signed one. Without this the <img> points at
+      // /object/public/distribution/..., which answers 400 NoSuchBucket.
+      if (u.pathname === '/api/v1/media/sign') {
+        calls.rendered.push(String(u.searchParams.get('url') || ''));
+        await route.fulfill({ json: { success: true, data: { url: RENDER, expiresIn: 300 } } });
+        return true;
+      }
       if (u.pathname === `/api/v1/distribution/schemes/${ID}/image`) {
         const body = route.request().postDataJSON() as { image_url: string | null };
         calls.saved.push(body.image_url);
@@ -59,17 +76,17 @@ async function setup(page: Page, initial: Record<string, unknown> = {}) {
   });
   // Added last on purpose: Playwright tries the most recently registered handler first,
   // so this has to come after mockApi's catch-all to see the upload PUT at all.
-  await page.route('**/__test-storage/**', async (route) => {
+  await page.route('**/__test-storage/upload/**', async (route) => {
     calls.put++;
     await route.fulfill({ status: 200, body: '' });
   });
+  // The signed render url has to answer with real image bytes, or the <img> fires onError
+  // and SignedImage swaps in its "photo unavailable" placeholder instead.
+  await page.route('**/__test-storage/signed/**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+  });
   return calls;
 }
-
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
-);
 
 test.describe('Scheme offer photo', () => {
   test('signs, uploads the bytes, and saves the public url', async ({ page }) => {
@@ -92,7 +109,11 @@ test.describe('Scheme offer photo', () => {
 
     const img = page.getByAltText('Offer artwork for SS-345 Watermelon');
     await expect(img).toBeVisible();
-    await expect(img).toHaveAttribute('src', PUBLIC);
+    // Signed, not raw: the stored url is handed to /media/sign and the <img> renders
+    // whatever comes back. Asserting PUBLIC here would pass even if signing were broken,
+    // because SignedImage falls back to the stored url — and that url shows nothing.
+    await expect(img).toHaveAttribute('src', RENDER);
+    expect(calls.rendered).toEqual([PUBLIC]);
     await expect(page.getByText('No photo yet')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Remove', exact: true }).first().click();

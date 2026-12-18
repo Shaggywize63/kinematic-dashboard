@@ -8,6 +8,7 @@ import SchemeBuilder, { fromScheme, schemeToText, targetingToText, SCHEME_TYPE_L
 import { Archive, CalendarRange, FlaskConical, Gift, Image as ImageIcon, Plus, Trash2, Users } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import SignedImage from '../../../../../components/shared/SignedImage';
 
 export default function SchemeDetail() {
   const confirm = useConfirm();
@@ -161,8 +162,9 @@ export default function SchemeDetail() {
         {imgErr && <div style={{ color: 'var(--primary)', fontSize: 13, marginBottom: 10 }}>{imgErr}</div>}
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           {sch.image_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={sch.image_url} alt={`Offer artwork for ${sch.name}`}
+            // The distribution bucket is PRIVATE (an offer card sits beside cheque
+            // and KYC photos), so the stored URL must be exchanged for a signed one.
+            <SignedImage src={sch.image_url} alt={`Offer artwork for ${sch.name}`}
               style={{ maxWidth: 320, maxHeight: 220, borderRadius: 10, border: '1px solid var(--border)' }} />
           ) : (
             <div style={{

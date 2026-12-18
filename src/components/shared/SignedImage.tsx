@@ -19,7 +19,7 @@ import api from '@/lib/api';
 // Object URLs from these buckets are private and must be signed. Everything else
 // renders as-is. Keep in sync with SIGNABLE_BUCKETS in the backend media controller.
 const SIGNABLE_RE =
-  /\/storage\/v1\/object\/(?:public|sign|authenticated)\/(?:kinematic-selfies|kinematic-form-photos|form-responses|kinematic-avatars|kinematic-materials)\//;
+  /\/storage\/v1\/object\/(?:public|sign|authenticated)\/(?:kinematic-selfies|kinematic-form-photos|form-responses|kinematic-avatars|kinematic-materials|distribution)\//;
 
 /**
  * Does this stored URL point at a private bucket, so it must be signed before it can be opened?
