@@ -5,9 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button, Card, Field, Input, Segmented, T, useIsCompact } from '../ui';
-import { Col, DataTable, FinancePage, Pager, SearchBox, StatusPill, Toolbar, errMsg, inr, useDebounced } from './ui';
+import { Col, DataTable, FinancePage, Pager, SearchBox, StatusPill, Toolbar, errMsg, fail, inr, useDebounced } from './ui';
 import { DocRow, financeApi } from '../../lib/financeApi';
-import { fmtDate } from '../../lib/financeFormat';
+import { downloadBlob, fmtDate } from '../../lib/financeFormat';
 
 const LIMIT = 25;
 
@@ -55,7 +55,20 @@ export default function DocumentList({ type }: { type: 'invoice' | 'quote' }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [dl, setDl] = useState<'csv' | 'zip' | null>(null);
   const reqId = useRef(0);
+
+  // Bulk download of the CURRENTLY filtered invoices (status tab, search, date range) — CSV of the
+  // rows, or a ZIP of their PDFs. The server applies the same filters, so the download matches the list.
+  const exportList = async (fmt: 'csv' | 'zip') => {
+    setDl(fmt);
+    try {
+      const params = { status, q: dq, from, to };
+      const blob = fmt === 'csv' ? await financeApi.invoices.exportCsv(params) : await financeApi.invoices.exportZip(params);
+      downloadBlob(blob, fmt === 'csv' ? 'invoices.csv' : 'invoices.zip');
+    } catch (e) { fail(e, `Could not download the ${fmt === 'csv' ? 'CSV' : 'PDFs'}`); }
+    finally { setDl(null); }
+  };
 
   useEffect(() => {
     const id = ++reqId.current;
@@ -107,6 +120,8 @@ export default function DocumentList({ type }: { type: 'invoice' | 'quote' }) {
       title={`${noun}s`}
       description={isInvoice ? 'Bill customers, track what is owed and record payments.' : 'Send estimates and convert accepted quotes into invoices.'}
       actions={<>
+        {isInvoice && <Button size="sm" onClick={() => exportList('csv')} disabled={!!dl}>{dl === 'csv' ? 'Preparing…' : 'Export CSV'}</Button>}
+        {isInvoice && <Button size="sm" onClick={() => exportList('zip')} disabled={!!dl}>{dl === 'zip' ? 'Zipping…' : 'Download PDFs'}</Button>}
         {isInvoice && <Button href={`${base}/import`}>Import invoices</Button>}
         <Button variant="primary" href={`${base}/new`}>＋ New</Button>
       </>}>
