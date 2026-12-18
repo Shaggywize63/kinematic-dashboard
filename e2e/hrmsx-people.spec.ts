@@ -801,11 +801,11 @@ test.describe('talent page', () => {
     const text = await box.innerText();
     for (const e of learners) expect(text).not.toContain(e.firstName);
     // A group under five people: counts stay, the small-group note appears, still no names.
-    await page.getByLabel('Group').selectOption({ label: 'Technology' });
+    await page.getByLabel('Group', { exact: true }).selectOption({ label: 'Technology' });
     await expect(page.getByText(/fewer than 5 people/)).toBeVisible();
     expect(await box.innerText()).not.toContain('Divya');
     // The review view shows who is where.
-    await page.getByLabel('Group').selectOption('all');
+    await page.getByLabel('Group', { exact: true }).selectOption('all');
     await page.getByRole('tab', { name: 'Talent review (HR only)' }).click();
     await expect(page.getByTestId('box-3-3')).toContainText('Rohit Chauhan');
     await expect(page.getByTestId('box-3-3')).toContainText('Divya Menon');
@@ -1273,14 +1273,14 @@ test.describe('timesheets page', () => {
     await openHrms(page, '/dashboard/hrms/work-logs?tab=projects');
     const northwindAll = page.getByTestId('proj-p_northwind').locator('td').nth(1);
     const all = Number((await northwindAll.innerText()).trim());
-    await page.getByLabel('Period').selectOption('2026-10-12');
+    await page.getByLabel('Period', { exact: true }).selectOption('2026-10-12');
     const oneWeek = Number((await page.getByTestId('proj-p_northwind').locator('td').nth(1).innerText()).trim());
     expect(oneWeek).toBeLessThan(all);
     expect(oneWeek).toBeGreaterThan(0);
-    await page.getByLabel('Period').selectOption('2026-11-02');
+    await page.getByLabel('Period', { exact: true }).selectOption('2026-11-02');
     await page.getByLabel('Hours to include').selectOption('approved');
     await expect(page.getByTestId('proj-p_northwind').locator('td').nth(1)).toHaveText('0');   // the current week is all draft
-    await page.getByLabel('Period').selectOption('all');
+    await page.getByLabel('Period', { exact: true }).selectOption('all');
     // Row totals in "hours by project and person" equal the sum of that person's cells.
     await page.getByLabel('Hours to include').selectOption('all');
     const table = page.getByTestId('person-hours');

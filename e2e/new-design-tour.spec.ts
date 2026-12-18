@@ -135,8 +135,14 @@ test.describe('the tour in the dashboard', () => {
 
     const spot = page.getByTestId('tour-spotlight');
     await expect(spot).toBeVisible();
-    const a = (await spot.boundingBox())!;
+    // The spotlight is one persistent div whose position transitions (120ms) between anchored
+    // steps rather than jumping — walking here from the "icons" step (also anchored) means the ring
+    // is still mid-flight from that anchor right after the click. Wait for it to land before reading
+    // its box; a step whose spotlight is newly mounted (e.g. from a centred step) never has this lag.
     const b = (await page.getByTestId('tiles-customize').boundingBox())!;
+    await expect.poll(async () => (await spot.boundingBox())?.x, { timeout: 2_000 })
+      .toBeCloseTo(b.x - 8, 0);
+    const a = (await spot.boundingBox())!;
     // The ring is drawn 8px outside the control on every side.
     expect(Math.abs(a.x - (b.x - 8))).toBeLessThan(2);
     expect(Math.abs(a.y - (b.y - 8))).toBeLessThan(2);

@@ -189,6 +189,9 @@ const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const th = (w: Locator, label: string) => w.locator('th').filter({ hasText: new RegExp(`^\\s*${esc(label)}\\s*$`) });
 /** One grid tile (react-grid-layout wraps every widget in .react-grid-item) by its exact title. */
 const tile = (page: Page, title: string) => page.locator('.react-grid-item').filter({ has: page.getByText(title, { exact: true }) });
+// A rendered chart in whichever markup its type draws: plain Recharts (bar/line/area), AuroraDonut's
+// own ring svg (pie/donut — never touches Recharts), or AuroraRankedBars' row list (horizontal-bar).
+const ANY_CHART = '.recharts-surface, .recharts-responsive-container, svg.km-ad-ring, .km-au-row';
 
 test.describe('the Add widget picker', () => {
   test('lists the twelve new widgets with their plain-language descriptions, grouped by category', async ({ page }) => {
@@ -211,7 +214,7 @@ test.describe('the Add widget picker', () => {
     await page.getByRole('button', { name: /^Days Since Last Visit/ }).click();
     await expect(page.getByText('Added Days Since Last Visit')).toBeVisible();
     const t = tile(page, 'Days Since Last Visit');
-    await expect(t.locator('.recharts-surface').first()).toBeVisible({ timeout: 20_000 });       // default chart: bar
+    await expect(t.locator(ANY_CHART).first()).toBeVisible({ timeout: 20_000 });       // default chart: bar
     await expect.poll(() => saved.length, { timeout: 15_000 }).toBeGreaterThan(0);
     const last = saved.at(-1)!.body;
     expect(last.widgets.map((w) => w.widget_type)).toEqual(['beat_adherence', 'outlet_recency']);
@@ -245,7 +248,7 @@ test.describe('every chart type a new widget advertises renders', () => {
         const d = DATA[t];
         await openAnalytics(page, { layout: layoutOf([{ type: t, chart }]), answers: { [d.endpoint]: d.rows } });
         const w = tile(page, meta.title);
-        await expect(w.locator('.recharts-surface').first()).toBeVisible({ timeout: 30_000 });
+        await expect(w.locator(ANY_CHART).first()).toBeVisible({ timeout: 30_000 });
         await expect(w.getByText(/Load failed|Unsupported data shape|Unknown widget/)).toHaveCount(0);
       });
     }
@@ -270,7 +273,7 @@ test.describe('states and stability', () => {
   test('the chart type can be switched from the tile menu and the choice is saved', async ({ page }) => {
     const { saved } = await openAnalytics(page, { layout: layoutOf([{ type: 'rep_basket', chart: 'horizontal-bar' }]), answers: { 'rep-basket': DATA.rep_basket.rows } });
     const w = tile(page, 'Order Value by Rep');
-    await expect(w.locator('.recharts-surface').first()).toBeVisible({ timeout: 30_000 });
+    await expect(w.locator(ANY_CHART).first()).toBeVisible({ timeout: 30_000 });
     await w.getByLabel('Widget options').click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     await expect(th(w, 'AOV vs team %')).toBeVisible();
@@ -285,7 +288,7 @@ test.describe('states and stability', () => {
       answers: { 'beat-adherence': [{ fe_id: 'r1', fe_name: 'Asha', planned: 12, visited: 9, adherence_pct: 75 }], 'dwell-time': DATA.dwell_time.rows },
     });
     await expect(tile(page, 'Beat Adherence').getByRole('cell', { name: 'Asha' })).toBeVisible({ timeout: 30_000 });
-    await expect(tile(page, 'My dwell chart').locator('.recharts-surface').first()).toBeVisible();
+    await expect(tile(page, 'My dwell chart').locator(ANY_CHART).first()).toBeVisible();
     await expect(page.getByText('Unknown widget')).toBeVisible();
   });
 
@@ -336,7 +339,7 @@ test.describe('demo tenant (client-side mocks)', () => {
     await page.getByRole('button', { name: /Add widget/ }).click();
     await page.getByRole('button', { name: /^Time on Site/ }).click();
     const t = tile(page, 'Time on Site');
-    await expect(t.locator('.recharts-surface').first()).toBeVisible({ timeout: 30_000 });
+    await expect(t.locator(ANY_CHART).first()).toBeVisible({ timeout: 30_000 });
     await t.getByLabel('Widget options').click();
     await page.getByRole('button', { name: 'Table', exact: true }).click();
     await expect(th(t, 'Avg on site (min)')).toBeVisible();

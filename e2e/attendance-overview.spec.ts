@@ -84,7 +84,9 @@ test.describe('Attendance — status and tiles', () => {
   test('every tile is a filter: press to narrow, press again to clear', async ({ page }) => {
     await setup(page, { team: [rec(ASHA), rec(RAVI, { status: 'checked_in', checkout_at: null })] });
     await open(page);
-    const absent = page.getByRole('button', { name: /Absent/ }).first();
+    // Anchored: the tile's own name is "Absent <count>"; an unanchored /Absent/ also matches the
+    // tile board's "Arrange tiles (Absent)" grip button, which now renders on every tile.
+    const absent = page.getByRole('button', { name: /^Absent/ }).first();
     await expect(absent).toHaveAttribute('aria-pressed', 'false');
     await absent.click();
     await expect(absent).toHaveAttribute('aria-pressed', 'true');

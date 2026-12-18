@@ -38,7 +38,7 @@ const classicGrid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repe
  * (¼ ⅓ ½ Full, shorter / taller) so it also works from a keyboard or a phone. Layouts are saved per user, per
  * board id, in this browser; tiles added to the page later are appended, and a bad save falls back to the default.
  */
-export default function TileBoard({ id, tiles, classic, outerStyle }: {
+export default function TileBoard({ id, tiles, classic, outerStyle, testId }: {
   /** Stable id of this board (per page), e.g. "home-kpis". Layouts are saved under it. */
   id: string;
   tiles: TileDef[];
@@ -46,15 +46,17 @@ export default function TileBoard({ id, tiles, classic, outerStyle }: {
   outerStyle?: CSSProperties;
   /** The page's original markup for these tiles. Keeps the classic design byte-for-byte what it was. */
   classic?: (tiles: TileDef[]) => ReactNode;
+  /** The caller's own test id for this board (TileGrid's `data-testid`), kept alongside `tileboard-<id>` in the new design too. */
+  testId?: string;
 }) {
   const { enabled } = useNewDesign();
   if (!enabled) {
     return <>{classic ? classic(tiles) : <div style={classicGrid}>{tiles.map((t) => <Fragment key={t.key}>{t.node}</Fragment>)}</div>}</>;
   }
-  return <LiveBoard id={id} tiles={tiles} outerStyle={outerStyle} />;
+  return <LiveBoard id={id} tiles={tiles} outerStyle={outerStyle} testId={testId} />;
 }
 
-function LiveBoard({ id, tiles, outerStyle }: { id: string; tiles: TileDef[]; outerStyle?: CSSProperties }) {
+function LiveBoard({ id, tiles, outerStyle, testId }: { id: string; tiles: TileDef[]; outerStyle?: CSSProperties; testId?: string }) {
   // The page builds `tiles` inline, so its identity changes every render; only the tile set + sizes matter here.
   const sig = tiles.map((t) => `${t.key}:${t.w}x${t.h}:${t.minW ?? ''}:${t.minH ?? ''}`).join('|');
   const specs = useMemo<TileSpec[]>(() => tiles.map(({ key, w, h, minW, minH }) => ({ key, w, h, minW, minH })), [sig]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -103,7 +105,7 @@ function LiveBoard({ id, tiles, outerStyle }: { id: string; tiles: TileDef[]; ou
   if (tiles.length === 0) return null;
 
   return (
-    <div className={`km-tileboard${editing ? ' is-editing' : ''}`} data-testid={`tileboard-${id}`} data-editing={editing ? 'true' : undefined} style={outerStyle}>
+    <div className={`km-tileboard${editing ? ' is-editing' : ''}`} data-testid={testId ?? `tileboard-${id}`} data-editing={editing ? 'true' : undefined} style={outerStyle}>
       <ResponsiveGrid
         layouts={layouts}
         breakpoints={BREAKPOINTS}
@@ -111,6 +113,11 @@ function LiveBoard({ id, tiles, outerStyle }: { id: string; tiles: TileDef[]; ou
         rowHeight={ROW_HEIGHT}
         margin={[GAP, GAP]}
         containerPadding={[0, 0]}
+        // WidthProvider's own first render otherwise defaults to a hardcoded 1280px until its
+        // ResizeObserver reports the real container width, so a narrow (phone) viewport briefly lays
+        // tiles out for a desktop-sized row and overflows. This holds off rendering tiles until the
+        // real width is known.
+        measureBeforeMount
         isDraggable={editing}
         isResizable={editing}
         draggableHandle=".km-tile-handle"

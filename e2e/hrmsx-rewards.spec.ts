@@ -456,7 +456,7 @@ test.describe('assets page', () => {
     await page.getByRole('searchbox', { name: /Search tag/ }).fill('zzzz-nothing');
     await expect(page.getByText('No asset matches these filters.')).toBeVisible();
     await page.getByRole('searchbox', { name: /Search tag/ }).fill('');
-    await page.getByLabel('Warranty ends in 60 days').check();
+    await page.getByLabel('Warranty ends in 60 days', { exact: true }).check();
     await expect(count).toHaveText(`Showing 4 of ${seed.assets.items.length} assets`);
   });
 

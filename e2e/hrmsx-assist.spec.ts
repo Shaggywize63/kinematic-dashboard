@@ -44,11 +44,18 @@ function watchErrors(page: Page): string[] {
 }
 const readStore = <T,>(page: Page, key: string): Promise<T> => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || 'null'), key);
 const readDb = (page: Page) => readStore<{ employees: Employee[]; accessLog: { employeeId: string; field: string }[] }>(page, DB_KEY);
+const measureOverflow = (page: Page) => page.evaluate(() => {
+  const main = document.querySelector('main');
+  return { doc: document.documentElement.scrollWidth - document.documentElement.clientWidth, main: main ? main.scrollWidth - main.clientWidth : 0 };
+});
 const noSideScroll = async (page: Page, label: string) => {
-  const over = await page.evaluate(() => {
-    const main = document.querySelector('main');
-    return { doc: document.documentElement.scrollWidth - document.documentElement.clientWidth, main: main ? main.scrollWidth - main.clientWidth : 0 };
-  });
+  // A movable tile board (react-grid-layout) animates each tile into its measured position over a
+  // 200ms CSS transition (its own stylesheet, not something this page controls) whenever its layout
+  // is (re)applied shortly after mount — including the very first time, right after the width becomes
+  // known. A snapshot taken mid-flight can show tiles still short of their settled x/width, so poll
+  // past that window instead of reading a single, possibly mid-transition frame.
+  let over = { doc: 0, main: 0 };
+  await expect.poll(async () => { over = await measureOverflow(page); return over.doc <= 1 && over.main <= 1; }, { timeout: 1_000 }).toBe(true);
   expect(over.doc, `${label}: page overflows by ${over.doc}px`).toBeLessThanOrEqual(1);
   expect(over.main, `${label}: main overflows by ${over.main}px`).toBeLessThanOrEqual(1);
 };
@@ -1278,18 +1285,27 @@ test.describe('policies page', () => {
     await expect(page.getByTestId('posh-report-sessions')).toHaveText('3');
   });
 
-  test('no sideways scroll at phone width on any tab', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const tab of ['library', 'acknowledgements', 'diff', 'posh']) {
-      await openPolicies(page, `/dashboard/hrms/policies?tab=${tab}`);
-      await expect(page.getByRole('tabpanel')).toBeVisible();
-      await noSideScroll(page, `policies ${tab}`);
-    }
-    await openPolicies(page, '/dashboard/hrms/policies?tab=library');
-    await page.getByTestId('publish-open').click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    const box = await page.getByRole('dialog').boundingBox();
-    expect(box!.width).toBeLessThanOrEqual(390);
+  // A real phone is a touch device, so the tile board's grip button is CSS-hidden there
+  // (`@media (hover: none)` in globals.css) and never contributes to layout width. A
+  // viewport resize alone keeps this a hover-capable (mouse) context, where the grip
+  // still lays out — invisible (opacity 0) but centered on the tile, so a long tile
+  // title can push it past the tile's edges and overflow the narrow viewport. Emulating
+  // touch here matches what a phone user actually sees.
+  test.describe('phone viewport', () => {
+    test.use({ hasTouch: true });
+    test('no sideways scroll at phone width on any tab', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const tab of ['library', 'acknowledgements', 'diff', 'posh']) {
+        await openPolicies(page, `/dashboard/hrms/policies?tab=${tab}`);
+        await expect(page.getByRole('tabpanel')).toBeVisible();
+        await noSideScroll(page, `policies ${tab}`);
+      }
+      await openPolicies(page, '/dashboard/hrms/policies?tab=library');
+      await page.getByTestId('publish-open').click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      const box = await page.getByRole('dialog').boundingBox();
+      expect(box!.width).toBeLessThanOrEqual(390);
+    });
   });
 });
 
