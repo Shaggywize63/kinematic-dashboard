@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import api from '../../../../../lib/api';
 import { Card, PageHeader, Pill, Btn, fmtDate } from '../../../../../components/distribution/Atoms';
 import SchemeBuilder, { fromScheme, schemeToText, targetingToText, SCHEME_TYPE_LABEL, SchemeType } from '../../../../../components/distribution/SchemeBuilder';
-import { Archive, CalendarRange, FlaskConical, Gift, Plus, Trash2, Users } from 'lucide-react';
+import { Archive, CalendarRange, FlaskConical, Gift, Image as ImageIcon, Plus, Trash2, Users } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 
@@ -30,6 +30,34 @@ export default function SchemeDetail() {
   const [previewing, setPreviewing] = useState(false);
   const [preview, setPreview] = useState<any | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  // Offer artwork. Clients circulate a scheme as a card, so the picture is what a dealer
+  // is actually shown; the derived sentence above is what the engine will honour. Both
+  // are kept — neither is a substitute for the other.
+  const [imgBusy, setImgBusy] = useState(false);
+  const [imgErr, setImgErr] = useState('');
+
+  const pickImage = async (file: File | null | undefined) => {
+    if (!file) return;
+    setImgErr('');
+    if (!/^image\//.test(file.type)) { setImgErr('Pick an image file.'); return; }
+    // 8 MB: a phone photo of a printed card, not a print-resolution artwork file.
+    if (file.size > 8 * 1024 * 1024) { setImgErr('That image is over 8 MB — use a smaller one.'); return; }
+    setImgBusy(true);
+    try {
+      const url = await api.uploadDistributionFile('scheme', file);
+      await api.setSchemeImage(id, url);
+      await load();
+    } catch (e: any) { setImgErr(e?.message || 'Could not upload that image'); }
+    finally { setImgBusy(false); }
+  };
+
+  const removeImage = async () => {
+    setImgErr(''); setImgBusy(true);
+    try { await api.setSchemeImage(id, null); await load(); }
+    catch (e: any) { setImgErr(e?.message || 'Could not remove the image'); }
+    finally { setImgBusy(false); }
+  };
 
   const load = async () => {
     try { const r: any = await api.getScheme(id); setSch(r?.data || r); } catch {}
@@ -122,6 +150,42 @@ export default function SchemeDetail() {
           <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 10 }}>{sch.stackable ? 'Can combine with other schemes.' : 'Does not combine with other schemes.'}</div>
         </Card>
       </TileGrid>
+
+      <Card style={{ marginBottom: 22 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <InlineIcon icon={ImageIcon} size={16} style={{ color: 'var(--dim)' }} />Offer photo
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 12 }}>
+          The card your reps show a dealer. It appears beside this scheme on the Offers screen in the app.
+        </div>
+        {imgErr && <div style={{ color: 'var(--primary)', fontSize: 13, marginBottom: 10 }}>{imgErr}</div>}
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          {sch.image_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={sch.image_url} alt={`Offer artwork for ${sch.name}`}
+              style={{ maxWidth: 320, maxHeight: 220, borderRadius: 10, border: '1px solid var(--border)' }} />
+          ) : (
+            <div style={{
+              width: 320, height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px dashed var(--border)', borderRadius: 10, color: 'var(--text-dim)', fontSize: 13,
+            }}>No photo yet</div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <label>
+              <input type="file" accept="image/*" aria-label="Offer photo" disabled={imgBusy}
+                onChange={(e) => { pickImage(e.target.files?.[0]); e.currentTarget.value = ''; }}
+                style={{ display: 'none' }} />
+              <span style={{
+                display: 'inline-block', cursor: imgBusy ? 'default' : 'pointer', fontSize: 13,
+                border: '1px solid var(--border)', borderRadius: 8, padding: '7px 12px', color: 'var(--text)',
+              }}>{imgBusy ? 'Uploading…' : sch.image_url ? 'Replace photo' : 'Upload photo'}</span>
+            </label>
+            {sch.image_url && (
+              <Btn variant="ghost" size="sm" disabled={imgBusy} onClick={removeImage}>Remove</Btn>
+            )}
+          </div>
+        </div>
+      </Card>
 
       <Card style={{ marginBottom: 22 }}>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}><InlineIcon icon={CalendarRange} size={16} style={{ color: 'var(--dim)' }} />Validity</div>

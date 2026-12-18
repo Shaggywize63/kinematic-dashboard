@@ -1745,10 +1745,10 @@ class ApiClient {
    * preview; the two downloads are the same statement rendered as a file, so what a dealer
    * is sent always matches what the rep is looking at.
    */
-  getDistributorStatement(id: string, params?: { from?: string; to?: string }) {
+  getDistributorStatement(id: string, params?: StatementParams) {
     return this.get<any>(`/api/v1/distribution/distributors/${id}/statement${this.sanitizeParams(statementParams(params))}`);
   }
-  downloadDistributorStatement(id: string, format: 'xlsx' | 'pdf', params?: { from?: string; to?: string }) {
+  downloadDistributorStatement(id: string, format: 'xlsx' | 'pdf', params?: StatementParams) {
     const qs = this.sanitizeParams({ ...statementParams(params), format });
     // A long-history dealer renders slower than a list call: give it the export timeout.
     return this.download(`/api/v1/distribution/distributors/${id}/statement${qs}`, { timeoutMs: 60000 });
@@ -1833,6 +1833,37 @@ class ApiClient {
   getLedger(params?: Record<string, string>) { return this.get(`/api/v1/distribution/ledger${this.sanitizeParams(params)}`); }
   getAgeing(params?: Record<string, string>) { return this.get(`/api/v1/distribution/ledger/ageing${this.sanitizeParams(params)}`); }
 
+  // ── Distribution: file uploads ───────────────────────────────────────
+  /**
+   * Ask the backend for a short-lived signed PUT URL, then send the bytes straight to
+   * storage. The file never passes through the API server, and the URL the backend hands
+   * back is the only one the entity endpoints will accept — they verify the prefix, so a
+   * hand-written URL is refused.
+   */
+  signDistributionUpload(kind: 'cheque' | 'upi' | 'pod' | 'return' | 'signature' | 'kyc' | 'scheme' | 'order_copy', ext?: string) {
+    return this.post<{ data?: SignedUpload } & Partial<SignedUpload>>(
+      '/api/v1/distribution/uploads/sign', { kind, ...(ext ? { ext } : {}) });
+  }
+
+  /** Upload one file through the signed-upload flow and return the URL to persist. */
+  async uploadDistributionFile(
+    kind: 'cheque' | 'upi' | 'pod' | 'return' | 'signature' | 'kyc' | 'scheme' | 'order_copy',
+    file: File,
+  ): Promise<string> {
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'jpg';
+    const r = await this.signDistributionUpload(kind, ext);
+    const signed = ((r as { data?: SignedUpload })?.data ?? r) as SignedUpload;
+    if (!signed?.upload_url || !signed?.public_url) throw new Error('Could not start the upload');
+    // Storage rejects a PUT with no content type, and the browser does not set one here.
+    const put = await fetch(signed.upload_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    });
+    if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+    return signed.public_url;
+  }
+
   // ── Distribution: Schemes (M3) ───────────────────────────────────────
   // Every row carries a derived `status` (live | scheduled | expired | retired),
   // `days_left`, `ending_soon` and a plain-language `summary`; the response also
@@ -1844,6 +1875,10 @@ class ApiClient {
   createScheme(data: object) { return this.post('/api/v1/distribution/schemes', data); }
   /** Push the end date out in place. A RULE change is still a new version (create). */
   extendScheme(id: string, valid_to: string | null) { return this.post(`/api/v1/distribution/schemes/${id}/extend`, { valid_to }); }
+  /** Attach or clear a scheme's offer artwork. Presentation only, so it does not bump the version. */
+  setSchemeImage(id: string, image_url: string | null) {
+    return this.post(`/api/v1/distribution/schemes/${id}/image`, { image_url });
+  }
   previewScheme(data: object) { return this.post('/api/v1/distribution/schemes/preview', data); }
 
   // ── Distribution: Trade Promotion Management (TPM) ───────────────────
@@ -1965,10 +2000,19 @@ export const api = new ApiClient(API_URL);
 export default api;
 
 /** An empty date box must not travel as `from=` or `from=undefined`: the API rejects both. */
-function statementParams(p?: { from?: string; to?: string }): Record<string, string> {
+export type SignedUpload = {
+  upload_url: string; token: string; bucket: string; path: string; public_url: string; expires_in: number;
+};
+
+export type StatementParams = { from?: string; to?: string; includeOrders?: boolean };
+
+function statementParams(p?: StatementParams): Record<string, string> {
   const out: Record<string, string> = {};
   if (p?.from) out.from = p.from;
   if (p?.to) out.to = p.to;
+  // Opt-in: adds the dealer's orders as memo rows (no debit, no credit), turning the
+  // money statement into the full account history. Left off for the dealer's own PDF.
+  if (p?.includeOrders) out.include_orders = 'true';
   return out;
 }
 

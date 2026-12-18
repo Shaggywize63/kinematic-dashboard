@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import api from '../../../../../lib/api';
 import { Card, PageHeader, Pill, Btn, Th, Td, inr, fmtDate, statusColor } from '../../../../../components/distribution/Atoms';
 import { useDistributionNames, shortId } from '../../../../../lib/useDistributionNames';
-import { BookOpen, CircleDot, CreditCard, FileText, IndianRupee, Link2, Package, Truck } from 'lucide-react';
+import { BookOpen, Camera, CircleDot, CreditCard, FileText, IndianRupee, Link2, Package, Truck } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
 
 export default function OrderDetailPage() {
@@ -127,6 +127,25 @@ export default function OrderDetailPage() {
               <span>Grand total</span><span>{inr(order.grand_total)}</span>
             </div>
           </Card>
+
+          {/* The paper slip this order was keyed in from. Shown only when the rep took one,
+              so an order placed straight into the app is not given an empty frame. It is
+              what settles a later "that is not what the dealer asked for". */}
+          {order.order_copy_url && (
+            <Card>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 12, ...cardHead }}>
+                <InlineIcon icon={Camera} size={16} style={{ color: 'var(--dim)' }} />Order copy
+              </div>
+              <a href={order.order_copy_url} target="_blank" rel="noopener noreferrer">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={order.order_copy_url} alt={`Photographed order slip for ${order.order_no}`}
+                  style={{ width: '100%', borderRadius: 10, border: '1px solid var(--border)' }} />
+              </a>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 8 }}>
+                Photographed by the rep when the order was booked. Open it to see it full size.
+              </div>
+            </Card>
+          )}
         </div>
       </div>
     </div>
