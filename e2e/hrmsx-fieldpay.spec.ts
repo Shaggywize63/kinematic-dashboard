@@ -882,7 +882,9 @@ test.describe('travel page', () => {
     await expect(sum.getByTestId('sum-incentives')).toHaveText(inr(before.incentives));
     await expect(sum).toContainText('Run not yet approved');
     await expect(sum.getByRole('link', { name: 'Incentives page' })).toHaveAttribute('href', '/dashboard/hrms/incentives');
-    await expect(sum.getByRole('button')).toHaveCount(0);   // the push lives on the Incentives page
+    // Excludes the tile board's own "Arrange tiles" grip buttons, which now render on every tile
+    // regardless of this summary's own controls — the assertion is about THIS card's own buttons.
+    await expect(sum.locator('button:not(.km-tile-grip)')).toHaveCount(0);   // the push lives on the Incentives page
 
     await page.getByRole('button', { name: /Open the dispute of Karthik Subramanian/ }).click();
     await page.getByRole('dialog').getByRole('radio', { name: /^Accept the odometer figure/ }).check();

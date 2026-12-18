@@ -33,10 +33,9 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Check, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Sparkles, X } from 'lucide-react';
 import BrandLogo from '../shared/BrandLogo';
 import { T, useIsCompact } from '../ui';
-import { useNewDesign } from '../../lib/useNewDesign';
 import { keepPlace, placeStep, tourSteps, type TourPlacement, type TourStep } from '../../lib/newDesignTour';
 
 interface Rect { top: number; left: number; width: number; height: number }
@@ -100,9 +99,8 @@ function cardPosition(rect: Rect | null, placement: TourPlacement, vw: number, v
 }
 
 export default function NewDesignTour({ onClose }: { onClose: () => void }) {
-  const { enabled, setEnabled } = useNewDesign();
   const compact = useIsCompact(900);
-  const [steps, setSteps] = useState<TourStep[]>(() => tourSteps({ isNew: enabled, compact }));
+  const [steps, setSteps] = useState<TourStep[]>(() => tourSteps({ compact }));
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [viewport, setViewport] = useState({ w: 1280, h: 800 });
@@ -113,21 +111,21 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
   const { spotlight, placement } = placeStep(step ?? { id: '', eyebrow: '', title: '', body: '', placement: 'center' }, !!rect);
 
   /**
-   * The list depends on the design being on, and one step's own button turns it on — so when it
+   * The list depends on the viewport class (desktop-only steps drop out on a phone) — so when that
    * flips, rebuild the list and keep the reader where they were (by id, then by position).
    */
   useEffect(() => {
     setSteps((prev) => {
-      const next = tourSteps({ isNew: enabled, compact });
+      const next = tourSteps({ compact });
       const currentId = prev[Math.min(index, prev.length - 1)]?.id ?? '';
       const landed = keepPlace(next, currentId, index);
       if (landed !== index) setIndex(landed);
       return next;
     });
-    // `index` is deliberately not a dependency: this runs when the DESIGN or the viewport class
-    // changes, and reads the current index to keep the reader's place.
+    // `index` is deliberately not a dependency: this runs when the viewport class changes, and
+    // reads the current index to keep the reader's place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, compact]);
+  }, [compact]);
 
   // Measure the anchor, and keep measuring while anything moves under us.
   const remeasure = useCallback(() => {
@@ -275,17 +273,6 @@ export default function NewDesignTour({ onClose }: { onClose: () => void }) {
         </div>
 
         <p style={{ margin: '9px 0 0', fontSize: 13.2, lineHeight: 1.55, color: T.dim }}>{step.body}</p>
-
-        {step.action === 'enable-new' && (
-          <button
-            type="button"
-            data-testid="tour-enable-new"
-            onClick={() => setEnabled(true)}
-            style={{ ...btn(true), marginTop: 12, width: '100%', justifyContent: 'center' }}
-          >
-            <Check size={15} strokeWidth={2.2} /> Turn on the new design
-          </button>
-        )}
 
         <div style={{
           marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.border}`,

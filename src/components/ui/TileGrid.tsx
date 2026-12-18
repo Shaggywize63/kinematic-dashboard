@@ -54,7 +54,7 @@ export default function TileGrid({ id, children, style, className, perRow = 4, h
     return { key, label: text ?? key, w: over.w ?? Math.max(1, Math.floor(BASE_COLS / per)), h: over.h ?? h, minW: over.minW ?? minW, minH: over.minH ?? minH, node: child };
   });
 
-  return <TileBoard id={id} tiles={tiles} classic={classic} outerStyle={placementOf(style)} />;
+  return <TileBoard id={id} tiles={tiles} classic={classic} outerStyle={placementOf(style)} testId={testId} />;
 }
 
 /**

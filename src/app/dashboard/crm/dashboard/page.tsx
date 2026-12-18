@@ -17,6 +17,7 @@ import PinnedOverviewSection from '../../../../components/crm/analytics/PinnedOv
 import TelecallerOverviewStrip from '../../../../components/crm/analytics/TelecallerOverviewStrip';
 import PipelineAnomalyBanner from '../../../../components/crm/analytics/PipelineAnomalyBanner';
 import VoiceOfCustomerBanner from '../../../../components/crm/analytics/VoiceOfCustomerBanner';
+import WhatsNewPanel from '../../../../components/crm/analytics/WhatsNewPanel';
 import { getStoredUser, canAccess } from '../../../../lib/auth';
 import { DEFAULT_LEAD_FORM, extractLeadForm, segmentPlural, type LeadFormConfig } from '../../../../lib/crmLeadForm';
 import { isItemVisible } from '../../../../lib/appCustomization';
@@ -405,6 +406,11 @@ export default function CrmDashboardPage() {
           <Button onClick={() => setShowCustomizer(true)} toolbar icon={<LayoutGrid size={16} strokeWidth={1.6} />}>Customize</Button>
         )}
       </CrmToolbarRight>
+
+      {/* What's new in Lead Management: a standing changelog, always rendered
+          (unlike the banners below, which collapse to nothing when there's
+          nothing to show) \u2014 sits above everything else on the page. */}
+      <WhatsNewPanel />
 
       {/* Module 7 (pipeline anomaly detection): org-wide, not tied to one
           lead or client config, so it sits above the per-tenant sections

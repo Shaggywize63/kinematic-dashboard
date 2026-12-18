@@ -317,6 +317,10 @@ test.describe('weekday roll-up for the Activity Heatmap report', () => {
 
 const ANALYTICS = '/dashboard/crm/leads/analytics';
 const tile = (page: Page, type: string) => page.locator(`[data-widget-type="${type}"]`);
+// A rendered chart, in whichever of the three markups its type draws: a plain Recharts surface
+// (bar/line/area), AuroraDonut's own ring svg (pie/donut — it never touches Recharts), or
+// AuroraRankedBars' row list (horizontal-bar — likewise no Recharts underneath).
+const ANY_CHART = '.recharts-surface, .recharts-responsive-container, svg.km-ad-ring, .km-au-row';
 const widgetsFor = (types: readonly string[], chartOf: (t: string) => string = (t) => widgetByType(t)!.defaultChart) =>
   types.map((t) => ({ id: `w-${t}`, widget_type: t, chart_type: chartOf(t) }));
 const layoutFor = (types: readonly string[], chartOf?: (t: string) => string) => ({ widgets: widgetsFor(types, chartOf) });
@@ -362,7 +366,7 @@ test.describe('Lead Analytics page: every widget in every chart type', () => {
       const el = tile(page, t);
       await expect(el, t).toBeVisible();
       await expect(el.getByText(/Unsupported|Load failed|Unknown widget|Not recognised/i), t).toHaveCount(0);
-      await expect(el.locator('table, .recharts-surface, .recharts-responsive-container').first(), t).toBeVisible();
+      await expect(el.locator(`table, ${ANY_CHART}`).first(), t).toBeVisible();
     }
   });
 
@@ -379,8 +383,8 @@ test.describe('Lead Analytics page: every widget in every chart type', () => {
         await el.getByRole('button', { name: LABEL[chart], exact: true }).click();
         await expect(el.getByText(/Unsupported|Load failed|Unknown/i)).toHaveCount(0);
         if (chart === 'table') await expect(el.locator('table')).toBeVisible();
-        else if (chart === 'number') await expect(el.locator('table, .recharts-surface')).toHaveCount(0);
-        else await expect(el.locator('.recharts-surface').first()).toBeVisible();
+        else if (chart === 'number') await expect(el.locator(`table, ${ANY_CHART}`)).toHaveCount(0);
+        else await expect(el.locator(ANY_CHART).first()).toBeVisible();
       }
     });
   }
@@ -436,7 +440,7 @@ test.describe('Lead Analytics page: empty and failing data', () => {
     await page.goto(ANALYTICS);
     await expect(tile(page, 'activity_mix').locator('.recharts-surface')).toHaveCount(0);
     await expect(tile(page, 'activity_mix').getByText(/Boom|failed|error/i)).toBeVisible();
-    await expect(tile(page, 'owner_workload').locator('.recharts-surface').first()).toBeVisible();
+    await expect(tile(page, 'owner_workload').locator(ANY_CHART).first()).toBeVisible();
   });
 });
 
@@ -456,7 +460,7 @@ test.describe('Lead Analytics page: custom charts over the new datasets', () => 
 
     const custom = tile(page, 'custom');
     await expect(custom).toBeVisible();
-    await expect(custom.locator('.recharts-surface').first()).toBeVisible();
+    await expect(custom.locator(ANY_CHART).first()).toBeVisible();
     await expect.poll(() => served.layoutSaves.length, { timeout: 8000 }).toBeGreaterThan(0);
     expect(served.layoutSaves.at(-1)!.widgets).toContainEqual(expect.objectContaining({
       widget_type: 'custom', chart_type: 'horizontal-bar', config: expect.objectContaining({ data_source: 'owner_workload', x_field: 'owner', y_field: 'open_leads' }),
@@ -490,7 +494,7 @@ test.describe('Lead Analytics page: built-in field overrides', () => {
     await expect(tile(page, 'territory_conversion').getByText('Mumbai')).toHaveCount(0);
     await expect(tile(page, 'custom').getByText(/Hidden: an admin turned off the/)).toBeVisible();
     // widgets that expose no built-in lead field are unaffected
-    await expect(tile(page, 'activity_mix').locator('.recharts-surface').first()).toBeVisible();
+    await expect(tile(page, 'activity_mix').locator(ANY_CHART).first()).toBeVisible();
   });
 
   test('with nothing hidden the Territory widget shows its rows', async ({ page }) => {

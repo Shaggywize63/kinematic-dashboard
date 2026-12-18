@@ -9,8 +9,7 @@ import { keepPlace, placeStep, tourSteps, TOUR_QUERY_KEY, TOUR_QUERY_VALUE } fro
  *
  * The first block is pure Node — which steps a person gets, and what happens to their place when the
  * list changes under them. The rest drives the REAL overlay against mocked APIs: it opens once per
- * browser, walks, spotlights the actual header control, turns the new design on from inside itself,
- * and can be replayed from a link.
+ * browser, walks, spotlights the actual header control, and can be replayed from a link.
  *
  * SEED_USER is a super admin with no client_id, so the Help & Support popup is suppressed for it
  * (see the dashboard layout) and the tour is the only overlay in play. That is why these specs can
@@ -19,8 +18,8 @@ import { keepPlace, placeStep, tourSteps, TOUR_QUERY_KEY, TOUR_QUERY_VALUE } fro
 
 const LEAD_SETTINGS = { success: true, data: { business_type: 'b2b', config: { field_overrides: {} } } };
 
-async function setup(page: Page, design: 'classic' | 'new', opts: { seen?: boolean } = {}) {
-  await seedSession(page, SEED_USER, { design, seenIntros: opts.seen ?? false });
+async function setup(page: Page, opts: { seen?: boolean } = {}) {
+  await seedSession(page, SEED_USER, { seenIntros: opts.seen ?? false });
   await mockApi(page, {
     settings: LEAD_SETTINGS,
     me: { success: true, data: SEED_USER },
@@ -40,8 +39,6 @@ const openHome = async (page: Page, path = '/dashboard') => {
 const card = (page: Page) => page.getByTestId('tour-card');
 /** The gap the card keeps from a screen edge (NewDesignTour's EDGE). */
 const EDGE_PX = 12;
-const toggle = (page: Page, name: 'Classic' | 'New') =>
-  page.getByTestId('design-toggle').getByRole('button', { name, exact: true });
 
 /** Walk to the step with this id, clicking Next (bounded, so a missing step fails rather than hangs). */
 async function walkTo(page: Page, id: string) {
@@ -55,40 +52,22 @@ async function walkTo(page: Page, id: string) {
 // ─────────────────────────── the step rules (pure) ───────────────────────────
 
 test.describe('tour steps', () => {
-  test('on Classic the switch step tells you how to turn it on, and offers to', () => {
-    const ids = tourSteps({ isNew: false, compact: false }).map((s) => s.id);
-    expect(ids).toContain('switch-on');
-    expect(ids).not.toContain('switch-back');
-    const on = tourSteps({ isNew: false, compact: false }).find((s) => s.id === 'switch-on')!;
-    expect(on.action).toBe('enable-new');
-    expect(on.anchor).toBe('[data-testid="design-toggle"]');
-  });
-
-  test('on New the same control is shown, with no button to press', () => {
-    const steps = tourSteps({ isNew: true, compact: false });
-    const ids = steps.map((s) => s.id);
-    expect(ids).toContain('switch-back');
-    expect(ids).not.toContain('switch-on');
-    expect(steps.find((s) => s.id === 'switch-back')!.action).toBeUndefined();
-  });
-
   test('a phone drops the steps whose control is desktop-only, and says so instead', () => {
-    const ids = tourSteps({ isNew: true, compact: true }).map((s) => s.id);
+    const ids = tourSteps({ compact: true }).map((s) => s.id);
     expect(ids).toContain('phone-note');
-    expect(ids).not.toContain('switch-back');
     expect(ids).not.toContain('tiles');
     // What is left still has something to say about the new look.
     expect(ids).toEqual(expect.arrayContaining(['welcome', 'look', 'icons', 'updates', 'done']));
   });
 
   test('a desktop gets the controls and not the phone note', () => {
-    const ids = tourSteps({ isNew: true, compact: false }).map((s) => s.id);
+    const ids = tourSteps({ compact: false }).map((s) => s.id);
     expect(ids).toContain('tiles');
     expect(ids).not.toContain('phone-note');
   });
 
   test('every step has an eyebrow, a title and a body — no placeholder copy', () => {
-    for (const s of tourSteps({ isNew: true, compact: false })) {
+    for (const s of tourSteps({ compact: false })) {
       expect(s.eyebrow.length).toBeGreaterThan(2);
       expect(s.title.length).toBeGreaterThan(8);
       expect(s.body.length).toBeGreaterThan(40);
@@ -96,24 +75,20 @@ test.describe('tour steps', () => {
   });
 
   test('a step whose control is not on the page is centred, not dropped', () => {
-    const tiles = tourSteps({ isNew: true, compact: false }).find((s) => s.id === 'tiles')!;
+    const tiles = tourSteps({ compact: false }).find((s) => s.id === 'tiles')!;
     expect(placeStep(tiles, true)).toEqual({ spotlight: true, placement: 'bottom' });
     expect(placeStep(tiles, false)).toEqual({ spotlight: false, placement: 'center' });
   });
 
-  test('turning the design on mid-tour keeps the reader on the switch step, not back at the start', () => {
-    const before = tourSteps({ isNew: false, compact: false });
-    const after = tourSteps({ isNew: true, compact: false });
-    const i = before.findIndex((s) => s.id === 'switch-on');
-    // 'switch-on' is gone from the new list, so the position is kept — which is where 'switch-back' is.
-    expect(keepPlace(after, 'switch-on', i)).toBe(i);
-    expect(after[i]!.id).toBe('switch-back');
-    // A step that still exists is kept by id, wherever it moved to.
-    expect(after[keepPlace(after, 'done', 0)]!.id).toBe('done');
+  test('keepPlace keeps the reader on a step that still exists, by id, wherever it moved to', () => {
+    const wide = tourSteps({ compact: false });
+    const narrow = tourSteps({ compact: true });
+    expect(narrow[keepPlace(narrow, 'done', 0)]!.id).toBe('done');
+    expect(wide[keepPlace(wide, 'welcome', 0)]!.id).toBe('welcome');
   });
 
   test('keepPlace never points past the end of a shorter list', () => {
-    const short = tourSteps({ isNew: true, compact: true });
+    const short = tourSteps({ compact: true });
     expect(keepPlace(short, 'tiles', 99)).toBe(short.length - 1);
     expect(keepPlace([], 'anything', 3)).toBe(0);
   });
@@ -123,7 +98,7 @@ test.describe('tour steps', () => {
 
 test.describe('the tour in the dashboard', () => {
   test('opens by itself once, walks, and does not come back after it is finished', async ({ page }) => {
-    await setup(page, 'new');
+    await setup(page);
     await openHome(page);
 
     await expect(page.getByTestId('new-design-tour')).toBeVisible({ timeout: 15_000 });
@@ -142,7 +117,7 @@ test.describe('the tour in the dashboard', () => {
   });
 
   test('Back returns to the previous step', async ({ page }) => {
-    await setup(page, 'new');
+    await setup(page);
     await openHome(page);
     await expect(card(page)).toHaveAttribute('data-step', 'welcome');
 
@@ -154,39 +129,28 @@ test.describe('the tour in the dashboard', () => {
   });
 
   test('the spotlight sits on the real header control', async ({ page }) => {
-    await setup(page, 'new');
+    await setup(page);
     await openHome(page);
-    await walkTo(page, 'switch-back');
+    await walkTo(page, 'tiles');
 
     const spot = page.getByTestId('tour-spotlight');
     await expect(spot).toBeVisible();
+    // The spotlight is one persistent div whose position transitions (120ms) between anchored
+    // steps rather than jumping — walking here from the "icons" step (also anchored) means the ring
+    // is still mid-flight from that anchor right after the click. Wait for it to land before reading
+    // its box; a step whose spotlight is newly mounted (e.g. from a centred step) never has this lag.
+    const b = (await page.getByTestId('tiles-customize').boundingBox())!;
+    await expect.poll(async () => (await spot.boundingBox())?.x, { timeout: 2_000 })
+      .toBeCloseTo(b.x - 8, 0);
     const a = (await spot.boundingBox())!;
-    const b = (await page.getByTestId('design-toggle').boundingBox())!;
     // The ring is drawn 8px outside the control on every side.
     expect(Math.abs(a.x - (b.x - 8))).toBeLessThan(2);
     expect(Math.abs(a.y - (b.y - 8))).toBeLessThan(2);
     expect(Math.abs(a.width - (b.width + 16))).toBeLessThan(2);
   });
 
-  test('on Classic it shows the switch and turns the new design on from inside the tour', async ({ page }) => {
-    await setup(page, 'classic');
-    await openHome(page);
-    await walkTo(page, 'switch-on');
-
-    await expect(toggle(page, 'Classic')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('tour-enable-new').click();
-
-    // The design is on, and the step has become the one written for someone already on New.
-    await expect(toggle(page, 'New')).toHaveAttribute('aria-pressed', 'true');
-    await expect(card(page)).toHaveAttribute('data-step', 'switch-back');
-    await expect(page.getByTestId('tour-enable-new')).toHaveCount(0);
-    // ...and the tiles step now has a real control to point at.
-    await walkTo(page, 'tiles');
-    await expect(page.getByTestId('tour-spotlight')).toBeVisible();
-  });
-
   test('Escape leaves the tour', async ({ page }) => {
-    await setup(page, 'new');
+    await setup(page);
     await openHome(page);
     await expect(page.getByTestId('new-design-tour')).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press('Escape');
@@ -194,7 +158,7 @@ test.describe('the tour in the dashboard', () => {
   });
 
   test('a link replays it even once it has been seen, and closing drops the parameter', async ({ page }) => {
-    await setup(page, 'new', { seen: true });        // already dismissed: it must not open on its own
+    await setup(page, { seen: true });        // already dismissed: it must not open on its own
     await openHome(page);
     await page.waitForTimeout(2_000);
     await expect(page.getByTestId('new-design-tour')).toHaveCount(0);
@@ -209,8 +173,8 @@ test.describe('the tour in the dashboard', () => {
     await page.waitForURL((u) => !u.search.includes(`${TOUR_QUERY_KEY}=${TOUR_QUERY_VALUE}`), { timeout: 10_000 });
   });
 
-  test('My account offers the tour and says which design you are on', async ({ page }) => {
-    await setup(page, 'new', { seen: true });
+  test('My account offers the tour and says which design you are on, with no switch to flip', async ({ page }) => {
+    await setup(page, { seen: true });
     await page.goto('/dashboard/profile');
     const appearance = page.getByTestId('appearance-card');
     await expect(appearance).toBeVisible({ timeout: 30_000 });
@@ -218,10 +182,7 @@ test.describe('the tour in the dashboard', () => {
     await expect(appearance.getByTestId('appearance-take-tour')).toHaveAttribute(
       'href', `/dashboard?${TOUR_QUERY_KEY}=${TOUR_QUERY_VALUE}`,
     );
-
-    // The card's own switch flips the design in place.
-    await appearance.getByTestId('appearance-switch').click();
-    await expect(appearance).toContainText('classic');
+    await expect(appearance.getByTestId('appearance-switch')).toHaveCount(0);
   });
 });
 
@@ -229,7 +190,7 @@ test.describe('the tour on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('says where the controls are instead of pointing at a header it cannot show', async ({ page }) => {
-    await setup(page, 'new');
+    await setup(page);
     await openHome(page);
     await expect(page.getByTestId('new-design-tour')).toBeVisible({ timeout: 15_000 });
 
@@ -260,7 +221,7 @@ test.describe('the tour card stays inside the screen', () => {
   for (const width of [1000, 1280, 1440, 1920]) {
     test(`every step is fully on screen at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await setup(page, 'new');
+      await setup(page);
       await openHome(page);
       await expect(card(page)).toBeVisible({ timeout: 15_000 });
 
@@ -280,7 +241,7 @@ test.describe('the tour card stays inside the screen', () => {
 
   test('an ancestor that would capture `position: fixed` cannot drag it off screen', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await setup(page, 'new');
+    await setup(page);
     // Exactly the trap: a transformed ancestor of where the overlay would otherwise be rendered.
     // Before the portal, the card's left was computed against the window but laid out against <main>,
     // which the sidebar offsets — so it sat a sidebar's width too far right, off the edge.
@@ -303,7 +264,7 @@ test.describe('the tour card stays inside the screen', () => {
 
   test('a card beside a far-right control is aligned to it, not jammed against the edge', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await setup(page, 'new');
+    await setup(page);
     await openHome(page);
     await walkTo(page, 'tiles');
     // Aligned to the SPOTLIGHT RING, not the raw control: the ring is what a person sees, and it is

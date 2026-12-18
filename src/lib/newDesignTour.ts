@@ -4,15 +4,11 @@
  * No React, no DOM and no imports, so the step list and the rules that pick it are unit-testable in
  * Node (e2e/new-design-tour.spec.ts) rather than only through the browser.
  *
- * Two rules decide which steps a person gets:
- *
- *  1. `only` — the switch step is worded for where you already are. Someone on Classic is told how to
- *     turn the new design ON (and offered a button that does it); someone already on New is shown the
- *     same control and told Classic is still there. Only one of the two is ever in the list.
- *  2. `desktopOnly` — the design switch and the Customize-layout control live in the desktop header
- *     (TopBar renders both behind `!isMobile`). On a phone those steps would point at nothing, so they
- *     are dropped and one honest note takes their place: the new look still applies, the controls are
- *     on a computer.
+ * The new design is permanent now (no more Classic fallback or header toggle — see newDesign.ts),
+ * so the only rule left is `desktopOnly`: the Customize-layout control lives in the desktop header
+ * (TopBar renders it behind `!isMobile`). On a phone that step would point at nothing, so it is
+ * dropped and one honest note takes its place: the new look still applies, the control is on a
+ * computer.
  *
  * An `anchor` is a wish, not a requirement. `placeStep` spotlights the element when the page has it
  * and falls back to a centred card when it does not — so a step still reads correctly on a page
@@ -32,12 +28,8 @@ export interface TourStep {
   anchor?: string;
   /** Where the card sits relative to the anchor. Ignored when the step renders centred. */
   placement: TourPlacement;
-  /** In the list only when the new design is off (`'classic'`) or on (`'new'`). */
-  only?: 'classic' | 'new';
   /** Dropped on a phone, where the control it points at is not rendered. */
   desktopOnly?: boolean;
-  /** Offers "Turn on the new design" beside Next. */
-  action?: 'enable-new';
 }
 
 /** Opens the tour on any dashboard page: /dashboard?tour=new-design. This is what the announcement email links to. */
@@ -49,35 +41,14 @@ const STEPS: readonly TourStep[] = [
     id: 'welcome',
     eyebrow: 'New in Kinematic',
     title: 'The new dashboard is here',
-    body: 'A lighter look, icons drawn for Kinematic, and KPI tiles you can arrange yourself. Classic stays one click away, so nothing is taken away from you.',
+    body: 'A lighter look, icons drawn for Kinematic, and KPI tiles you can arrange yourself.',
     placement: 'center',
-  },
-  {
-    id: 'switch-on',
-    eyebrow: 'The switch',
-    title: 'Turn it on here',
-    body: 'Classic or New, whenever you like. Your choice is remembered on this browser and nobody else is affected by it — and your data is exactly the same either way.',
-    anchor: '[data-testid="design-toggle"]',
-    placement: 'bottom',
-    only: 'classic',
-    desktopOnly: true,
-    action: 'enable-new',
-  },
-  {
-    id: 'switch-back',
-    eyebrow: 'The switch',
-    title: 'You are on the new design',
-    body: 'This is the control you came in by. Classic is still here and stays here — your choice is remembered on this browser, and your data is the same either way.',
-    anchor: '[data-testid="design-toggle"]',
-    placement: 'bottom',
-    only: 'new',
-    desktopOnly: true,
   },
   {
     id: 'phone-note',
     eyebrow: 'On a phone',
     title: 'The new look follows you here',
-    body: 'The design switch and the layout controls live in the header on a computer, where there is room for them. The look itself applies everywhere you sign in.',
+    body: 'The layout controls live in the header on a computer, where there is room for them. The look itself applies everywhere you sign in.',
     placement: 'center',
     desktopOnly: false,
   },
@@ -115,8 +86,8 @@ const STEPS: readonly TourStep[] = [
   {
     id: 'done',
     eyebrow: 'That is the tour',
-    title: 'Switch whenever you like',
-    body: 'The Classic ⇄ New control stays in the header. You can run this tour again any time from My account.',
+    title: "That's it",
+    body: 'You can run this tour again any time from My account.',
     placement: 'center',
   },
 ];
@@ -125,12 +96,11 @@ const STEPS: readonly TourStep[] = [
 export const allTourSteps = (): TourStep[] => STEPS.map((s) => ({ ...s }));
 
 /**
- * The steps this person gets. `isNew` picks the wording of the switch step; `compact` drops the steps
- * whose control is desktop-only and keeps the phone note in their place.
+ * The steps this person gets. `compact` drops the steps whose control is desktop-only and keeps the
+ * phone note in their place.
  */
-export function tourSteps({ isNew, compact }: { isNew: boolean; compact: boolean }): TourStep[] {
+export function tourSteps({ compact }: { compact: boolean }): TourStep[] {
   return STEPS.filter((s) => {
-    if (s.only && s.only !== (isNew ? 'new' : 'classic')) return false;
     if (s.id === 'phone-note') return compact;
     if (compact && s.desktopOnly) return false;
     return true;
@@ -147,10 +117,9 @@ export function placeStep(step: TourStep, anchorFound: boolean): { spotlight: bo
 }
 
 /**
- * The step to land on after the list changes under us — which happens when the Classic step's own
- * button turns the new design on, swapping `switch-on` out for `switch-back`. Keeping the person's
- * place by id first, then by position, means the flip never throws them back to the start or past
- * the step they were reading.
+ * The step to land on after the list changes under us — which happens when the viewport crosses the
+ * compact breakpoint mid-tour. Keeping the person's place by id first, then by position, means that
+ * never throws them back to the start or past the step they were reading.
  */
 export function keepPlace(next: TourStep[], currentId: string, currentIndex: number): number {
   const byId = next.findIndex((s) => s.id === currentId);

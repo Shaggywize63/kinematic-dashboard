@@ -83,8 +83,11 @@ async function open(page: Page, o: { user?: typeof FIELD_ADMIN; row?: Row | null
   return { store, saves, refused };
 }
 
-const tile = (page: Page, name: string) => page.locator('.react-grid-item').filter({ has: page.getByText(name, { exact: true }) });
-const tiles = (page: Page) => page.locator('.react-grid-item');
+// Scoped to this section's own board: the page above it (analytics-kpis, analytics-leaderboards, …) now also
+// renders through TileGrid's New-design TileBoard, so an unscoped `.react-grid-item` picks up their tiles too.
+const section = (page: Page) => page.getByTestId('ffm-analytics-section');
+const tile = (page: Page, name: string) => section(page).locator('.react-grid-item').filter({ has: page.getByText(name, { exact: true }) });
+const tiles = (page: Page) => section(page).locator('.react-grid-item');
 const EMPTY_STATE = 'No FFM widgets yet';
 
 test.describe('Field Force analytics layout: a field-force client without crm', () => {
@@ -151,6 +154,10 @@ test.describe('Field Force analytics layout: a field-force client without crm', 
     // The starter grid puts Beat Adherence first and Outlet Coverage second.
     expect(await firstComesBeforeSecond()).toBe(true);
 
+    // The page's other, now also-movable tile boards (analytics-kpis, analytics-leaderboards, …) push this
+    // section below the fold at this viewport height — scroll it into view before reading drag coordinates,
+    // since page.mouse works in raw viewport space and does not scroll for you the way click()/hover() do.
+    await section(page).scrollIntoViewIfNeeded();
     await page.getByRole('button', { name: /Edit layout/ }).click();
     const from = (await first.locator('.widget-drag-handle').boundingBox())!;
     const to = (await second.boundingBox())!;
@@ -175,7 +182,9 @@ test.describe('Field Force analytics layout: a field-force client without crm', 
 
     await page.reload();
     await expect(tiles(page)).toHaveCount(STARTER_TYPES.length, { timeout: 60_000 });
-    expect(await firstComesBeforeSecond()).toBe(false);
+    // The tile count settling doesn't mean the fetched layout's positions have been applied yet — the
+    // grid can still paint one frame at its default order first. Poll, as the pre-reload check above does.
+    await expect.poll(firstComesBeforeSecond, { timeout: 15_000 }).toBe(false);
   });
 
   test('a layout they saved earlier is shown as saved, never replaced by the starter grid', async ({ page }) => {
