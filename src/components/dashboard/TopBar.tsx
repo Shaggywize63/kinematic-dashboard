@@ -10,6 +10,7 @@ import { isVanrakshakActive, VANRAKSHAK_CLIENT_ID } from '../../lib/clientFeatur
 import ClientSelect from '../ClientSelect';
 import IndustryScopePicker from '../IndustryScopePicker';
 import NotificationBell from '../crm/NotificationBell';
+import WhatsNewMenu from '../shared/WhatsNewMenu';
 import ThemeToggle from '../shared/ThemeToggle';
 import TileEditControls from '../shared/TileEditControls';
 import FontSizeToggle from '../shared/FontSizeToggle';
@@ -157,6 +158,8 @@ export default function TopBar(p: Props) {
         {!p.isMobile && <ThemeToggle compact />}
         {/* Customize layout — the new design is permanent now, so this always has a page to act on. */}
         {!p.isMobile && <TileEditControls />}
+        {/* What's new — the running list of what changed, across every module. */}
+        {!p.isMobile && <WhatsNewMenu />}
         <NotificationBell />
         <Link href="/dashboard/profile" title="My account" aria-label="My account" style={{ display: 'flex', marginLeft: 4, borderRadius: 999 }}>
           {p.user?.avatar_url

@@ -58,7 +58,12 @@ test.describe('Spark lead form: linking a contact brings their company + industr
     await page.goto('/dashboard/crm/leads/new');
     await pickPerson(page);
     await expect(companyBox(page)).toHaveValue('NTPC Limited');
-    const industry = page.locator('#lead-field-industry');
+    // `input#`, not `#`: the company is linked synchronously but its industry arrives with the account fetch a
+    // tick later, so until then the id still belongs to the editable IndustrySelect's combobox *button*. A bare
+    // `#lead-field-industry` latches onto that button, and toHaveValue fails outright ("Not an input element")
+    // instead of retrying. Qualifying the tag makes the locator match only the read-only input, which is the
+    // thing this test is about, and lets the assertion wait for it the usual way.
+    const industry = page.locator('input#lead-field-industry');
     await expect(industry).toHaveValue('Power & Energy');
     await expect(industry).toBeDisabled();
   });
