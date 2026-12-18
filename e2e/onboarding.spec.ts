@@ -758,16 +758,34 @@ test.describe('Client onboarding', () => {
     expect(made(calls, 'POST', /\/hrms\/time\/shifts$/)[0].body).toMatchObject({ name: 'General shift', start: '09:30', end: '18:30', break_minutes: 30, grace_minutes: 30 });
     const leaves = made(calls, 'POST', /\/hrms\/time\/leave-types$/).map((c) => c.body!);
     expect(leaves.map((l) => l.code)).toEqual(['EL']);
-    expect(leaves[0]).toMatchObject({ name: 'Earned leave', paid: true, audience: 'all', accrual: { mode: 'monthly', daysPerYear: 15 }, carry_forward: { allowed: true, maxDays: 15 } });
+    // accrual is { mode, days, afterMonths } — all three required by leaveTypeCreate, and `days` is what ONE
+    // period grants, so a monthly mode carries a twelfth of the yearly entitlement. The server's own schemas
+    // are asserted against these bodies in Kinematic/tests/hrmsOnboardingPayloads.test.ts.
+    expect(leaves[0]).toMatchObject({ name: 'Earned leave', paid: true, audience: 'all', accrual: { mode: 'monthly', days: 1.25, afterMonths: 0 }, carry_forward: { allowed: true, maxDays: 15 } });
     const holidays = made(calls, 'POST', /\/hrms\/time\/holiday-lists$/)[0].body as { year: number; holidays: Array<{ date: string; name: string }> };
     expect(holidays.year).toBe(2027);
     expect(holidays.holidays).toEqual([{ date: '2027-01-26', name: 'Republic Day', optional: false }]);
 
     // The salary structure, with percent-of-CTC components in the order shown.
     const structure = made(calls, 'POST', /\/hrms\/payroll\/structures$/)[0].body as { components: Array<Record<string, unknown>> };
-    expect(structure.components.map((c) => [c.name, c.kind, c.value])).toEqual([['Basic', 'earning', 45], ['House rent allowance', 'earning', 20], ['Provident fund', 'deduction', 12]]);
-    expect(structure.components.every((c) => c.calc === 'percent_of_ctc')).toBe(true);
-    expect(made(calls, 'PUT', /\/hrms\/payroll\/settings\/payroll$/)[0].body).toMatchObject({ overtime_rule: { rateMultiplier: 1.5 } });
+    // A component carries a code and `calc` as an OBJECT { type, value } — the string form the first cut
+    // sent was refused by the server outright.
+    expect(structure.components.map((c) => [c.code, c.name, c.kind, (c.calc as { value: number }).value]))
+      // The code is derived from the name: an initialism at three words or more (House rent allowance ->
+      // HRA), the words joined below that (Provident fund -> PROVIDENT_FUND).
+      .toEqual([['BASIC', 'Basic', 'earning', 45], ['HRA', 'House rent allowance', 'earning', 20], ['PROVIDENT_FUND', 'Provident fund', 'deduction', 12]]);
+    expect(structure.components.every((c) => (c.calc as { type: string }).type === 'pct_ctc')).toBe(true);
+    // Basic is the one that counts as wages for the Labour Codes 50% rule, and the one PF is reckoned on.
+    expect(structure.components[0]).toMatchObject({ isWage: true, pfApplicable: true, prorate: true, showInPayslip: true });
+    expect(structure.components[1]).toMatchObject({ isWage: false, pfApplicable: false });
+    // Every field of the rule is required, and appliesTo takes EMPLOYMENT TYPES — 'all' is not one.
+    expect(made(calls, 'PUT', /\/hrms\/payroll\/settings\/payroll$/)[0].body).toMatchObject({
+      overtime_rule: {
+        name: 'Standard overtime', rateMultiplier: 1.5, quarterlyCapHours: 144, requiresConsent: true,
+        minMinutes: 30, rateDivisor: 26, womenNightConsent: true,
+        appliesTo: ['permanent', 'fixed_term', 'contract', 'daily_wage'],
+      },
+    });
 
     // One letter template per letter ticked, by the server's own enum value.
     expect(made(calls, 'POST', /\/hrms\/lifecycle\/letter-templates$/).map((c) => c.body!.type))

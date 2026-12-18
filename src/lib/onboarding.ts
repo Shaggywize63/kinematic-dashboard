@@ -541,6 +541,14 @@ export const LETTER_CHOICES: ReadonlyArray<{ label: string; type: string }> = [
 ];
 const LETTER_TYPE: Record<string, string> = Object.fromEntries(LETTER_CHOICES.map((l) => [l.label, l.type]));
 
+/** A salary component's code: BASIC, HRA, SPECIAL_ALLOWANCE. Required by the server, at most 40 characters. */
+const componentCode = (name: string): string => {
+  const words = name.trim().toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  // An initialism for three words or more (House Rent Allowance -> HRA), otherwise the words joined.
+  const code = words.length >= 3 ? words.map((w) => w[0]).join('') : words.join('_');
+  return (code || 'COMPONENT').slice(0, 40);
+};
+
 /** The week-off patterns, mirroring WEEK_OFF_PATTERNS on the server (days are what hr_defaults stores). */
 export const WEEK_OFF_CHOICES: ReadonlyArray<{ id: 'sunday' | 'sat_sun' | 'alt_sat' | 'none'; label: string; days: number[]; alternate: boolean }> = [
   { id: 'sunday', label: 'Sunday only', days: [0], alternate: false },
@@ -809,7 +817,14 @@ export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 's
           name: l.name.trim(), code: l.code.trim().toUpperCase(), paid: l.paid !== false,
           audience: l.audience ?? 'all',
           // The server's accrual object; `annual` is how many days a year the mode hands out.
-          accrual: { mode: l.accrual ?? 'monthly', daysPerYear: l.paid === false ? 0 : (l.annual ?? 0) },
+          // `accrual` is { mode, days, afterMonths } and ALL THREE are required (leaveTypeCreate on the
+          // server). `days` is what one accrual period grants: a yearly mode hands out the whole annual
+          // entitlement at once, a monthly one a twelfth of it.
+          accrual: {
+            mode: l.accrual ?? 'monthly',
+            days: l.paid === false ? 0 : (l.accrual === 'monthly' ? Math.round(((l.annual ?? 0) / 12) * 100) / 100 : (l.annual ?? 0)),
+            afterMonths: 0,
+          },
           carry_forward: { allowed: l.carry_forward === true, maxDays: l.carry_forward === true ? (l.annual ?? 0) : 0, expiryMonths: 12 },
           encashment: { allowed: false, maxDays: 0, onExit: false },
         });
@@ -836,16 +851,44 @@ export function planJobs(state: Pick<OnboardingState, 'answers' | 'modules' | 's
         await api.post('/api/v1/hrms/payroll/structures', {
           name: 'Standard', description: 'Created during setup. Edit it in Payroll → Structures.',
           effective_from: `${new Date().getFullYear()}-04-01`,
-          components: components.map((c, i) => ({
-            name: c.name.trim(), kind: c.kind, calc: 'percent_of_ctc', value: c.of_ctc_pct, order: i + 1,
-          })),
+          // A component carries a `code` (required) and `calc` as an OBJECT — { type, value } with a type the
+          // server's CALC_TYPES allows. `pct_ctc` is the percentage-of-cost-to-company one the step collects.
+          // The flags default sensibly: an earning is taxable, prorated by loss-of-pay days, and shown on the
+          // payslip; Basic additionally counts as wages for the Labour Codes 50% rule.
+          components: components.map((c) => {
+            const basic = /^basic/i.test(c.name.trim());
+            return {
+              code: componentCode(c.name),
+              name: c.name.trim(),
+              kind: c.kind,
+              calc: { type: 'pct_ctc', value: c.of_ctc_pct },
+              isWage: basic,
+              taxable: c.kind === 'earning',
+              pfApplicable: basic,
+              esiApplicable: c.kind === 'earning',
+              prorate: true,
+              showInPayslip: true,
+            };
+          }),
         });
       } });
     }
     if (P.overtime_multiplier !== undefined) {
       jobs.push({ id: 'hr.overtime', group: 'Setting your overtime rate', run: async () => {
         await api.put('/api/v1/hrms/payroll/settings/payroll', {
-          overtime_rule: { name: 'Standard overtime', rateMultiplier: P.overtime_multiplier, appliesTo: ['all'] },
+          // Every field here is required by overtimeRuleSchema, and `appliesTo` takes EMPLOYMENT TYPES —
+          // 'all' is not one of them. The defaults are the Labour Codes' own: a 144-hour quarterly cap, and
+          // a 26-day divisor for the ordinary hourly rate.
+          overtime_rule: {
+            name: 'Standard overtime',
+            rateMultiplier: P.overtime_multiplier,
+            quarterlyCapHours: 144,
+            requiresConsent: true,
+            minMinutes: 30,
+            rateDivisor: 26,
+            womenNightConsent: true,
+            appliesTo: ['permanent', 'fixed_term', 'contract', 'daily_wage'],
+          },
         });
       } });
     }
