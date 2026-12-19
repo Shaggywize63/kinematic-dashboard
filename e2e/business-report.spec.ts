@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { mockApi, seedSession, SEED_USER } from './utils';
+import { mockApi, seedSession, SEED_USER, setCrmDateRange } from './utils';
 import { apiPath, scopeToSpark } from './spark';
 
 /**
@@ -164,8 +164,9 @@ test.describe('Business Report (connected-B2B)', () => {
     await page.getByLabel('Scope').selectOption('supervised');
     await expect.poll(() => calls.some((c) => c.scope === 'supervised')).toBeTruthy();
 
-    // Change the From date — the request carries the new `from`.
-    await page.getByLabel('From').fill('2025-10-01');
+    // Move the GLOBAL date-range picker (CrmLayout's, the only one on the page
+    // now) — the request carries the new `from`.
+    await setCrmDateRange(page, '2025-10-01', '2025-10-31');
     await expect.poll(() => calls.some((c) => c.from === '2025-10-01')).toBeTruthy();
     // And the latest request still carries the industry grouping + supervised scope chosen above.
     await expect.poll(() => calls.at(-1)?.group_by).toBe('industry');

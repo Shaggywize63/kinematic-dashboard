@@ -5,7 +5,7 @@
  * A report page supplies its data, columns (one definition drives the screen
  * AND the CSV, so an export always matches what is shown), KPI strip and
  * optional charts; this component supplies the page chrome: back link, title,
- * date range, CSV button, KPI cards, error + retry, loading, empty state, a
+ * CSV button, KPI cards, error + retry, loading, empty state, a
  * sortable table that scrolls inside its own container (never the page), a
  * totals row, and plain-language notes on how each number is computed.
  */
@@ -14,7 +14,6 @@ import Link from 'next/link';
 import { ArrowLeft, BarChart3, Download, type LucideIcon } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid, LineChart, Line } from 'recharts';
 import { Button, Card, EmptyState, Eyebrow, PageHeader, T, useIsCompact } from '../../ui';
-import { ReportRangePicker, type ReportRange } from '../reports/ReportFilters';
 import { SortLabel, useTableSort } from '../../../lib/tableSort';
 import { downloadCsv } from '../../../lib/exportCsv';
 import { CHART, GLASS_TOOLTIP, seriesColor } from '../../../lib/chartTheme';
@@ -48,7 +47,6 @@ export function usePlusReportData<D>(fetcher: () => Promise<D>, deps: ReadonlyAr
 interface Props<Row extends object> {
   title: string;
   description: ReactNode;
-  range?: { value: ReportRange; onChange: (r: ReportRange) => void };
   /** Extra controls (selects, toggles) shown next to the date range. */
   controls?: ReactNode;
   kpis?: Kpi[];
@@ -147,7 +145,6 @@ export default function PlusReport<Row extends object>(p: Props<Row>) {
         description={p.description}
         actions={p.blockedMessage ? undefined : (
           <>
-            {p.range && <ReportRangePicker range={p.range.value} onChange={p.range.onChange} />}
             {p.controls}
             <CsvButton disabled={!canExport} onClick={() => downloadCsv(p.csvName, tbl.csvRows())} />
           </>

@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { crmDeals, crmLeads, crmTargets } from '../../../../../../lib/crmApi';
 import api from '../../../../../../lib/api';
 import type { Deal, Lead, SalespersonDetail } from '../../../../../../types/crm';
-import { useReportCityKey } from '../../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRangeIso } from '../../../../../../components/crm/reports/ReportFilters';
 import { BarChart3, Building2, CalendarDays, CalendarRange, Target, Trophy, UserPlus, type LucideIcon } from 'lucide-react';
 import { PageIcon, InlineIcon } from '../../../../../../components/ui/PageIcon';
 import { metricIconFor } from '../../../../../../lib/labelIcons';
@@ -41,6 +41,14 @@ export default function SalespersonPage() {
   const params = useParams<{ userId: string }>();
   const userId = Array.isArray(params?.userId) ? params.userId[0] : (params?.userId ?? '');
   const cityKey = useReportCityKey();
+  // The "Sales (won deals)" block below runs on the GLOBAL date window
+  // CrmLayout's <DateRangePicker /> owns — the picker sitting at the top of
+  // this very page. It used to ask for every deal ever and ignore the picker,
+  // so moving it did nothing. (The Month control further down is a different
+  // control for a different thing: the monthly target board, which is monthly
+  // by definition.) ISO, not YYYY-MM-DD: the deals list filters `created_at`,
+  // a timestamp, so `to` has to be end-of-day or today's deals drop out.
+  const range = useReportRangeIso();
 
   const [name, setName] = useState('Salesperson');
   const [summary, setSummary] = useState<SalesSummary | null>(null);
@@ -60,9 +68,42 @@ export default function SalespersonPage() {
     (async () => {
       // Names + sales summary + leads in parallel; each failure is contained so
       // one empty source never blanks the whole page.
+      // The deals list is capped at 200 a page server-side, so `limit: 1000`
+      // silently returned the first 200 by expected-close-date and the summary
+      // was computed from whatever happened to be in them. Ask for this rep's
+      // deals only (the backend filters owner_id), newest first, and page until
+      // the window is covered.
+      const PAGE = 200;
+      const MAX_PAGES = 25; // 5,000 deals for one rep in one window is plenty
+      const fetchDeals = async (): Promise<Deal[]> => {
+        const first = await crmDeals.list({
+          limit: PAGE, page: 1, owner_id: userId,
+          sort: 'created_at', order: 'desc',
+          from: range.from, to: range.to,
+        });
+        const pages = Math.min(Math.max(1, first.pagination?.totalPages ?? 1), MAX_PAGES);
+        const rest = pages > 1
+          ? await Promise.all(Array.from({ length: pages - 1 }, (_, i) => crmDeals.list({
+            limit: PAGE, page: i + 2, owner_id: userId,
+            sort: 'created_at', order: 'desc',
+            from: range.from, to: range.to,
+          })))
+          : [];
+        const seen = new Set<string>();
+        const out: Deal[] = [];
+        for (const res of [first, ...rest]) {
+          for (const d of ((res.data || []) as Deal[])) {
+            if (d.id && seen.has(d.id)) continue;
+            if (d.id) seen.add(d.id);
+            out.push(d);
+          }
+        }
+        return out;
+      };
+
       const [usersR, dealsR, leadsR] = await Promise.allSettled([
         api.getUsers({ limit: '500' }) as Promise<any>,
-        crmDeals.list({ limit: 1000 }),
+        fetchDeals(),
         crmLeads.list({ owner_id: userId, limit: 200 }),
       ]);
       if (cancelled) return;
@@ -75,7 +116,9 @@ export default function SalespersonPage() {
       }
 
       if (dealsR.status === 'fulfilled') {
-        const deals: Deal[] = (dealsR.value?.data || []).filter((d: any) => (d.owner_id || '') === userId);
+        // owner_id is applied server-side now; the client-side filter stays as
+        // a belt-and-braces guard in case the backend ever widens the match.
+        const deals: Deal[] = dealsR.value.filter((d: any) => (d.owner_id || '') === userId);
         const s: SalesSummary = { won: 0, lost: 0, open: 0, revenue: 0, avg_deal: 0, win_rate: 0 };
         for (const d of deals) {
           const status = (d as any).status;
@@ -104,7 +147,7 @@ export default function SalespersonPage() {
       if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [userId, cityKey]);
+  }, [userId, cityKey, range.from, range.to]);
 
   // Stage 2 drill-down — depends on the selected month too, so changing the month
   // refetches only this (manager-gated; falls back silently when unavailable).
@@ -115,7 +158,15 @@ export default function SalespersonPage() {
     (async () => {
       try {
         const res = await crmTargets.salespersonDetail(userId, month);
-        if (!cancelled) setDetail(res?.data ?? 'none');
+        // The board renders d.customers / d.daily / d.weekly / d.historical
+        // unguarded, so a payload missing any of them took the whole page down
+        // with it — including the sales block above, which has nothing to do
+        // with this endpoint. Anything that isn't the full shape is 'none',
+        // which is the state the page already draws for "unavailable".
+        const d = res?.data as SalespersonDetail | undefined;
+        const whole = !!d && Array.isArray(d.customers) && Array.isArray(d.daily)
+          && Array.isArray(d.weekly) && Array.isArray(d.historical);
+        if (!cancelled) setDetail(whole ? (d as SalespersonDetail) : 'none');
       } catch { if (!cancelled) setDetail('none'); }
     })();
     return () => { cancelled = true; };

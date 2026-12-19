@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { PageHeader, T, useIsCompact } from '../../../../../components/ui';
 import { usePageTitle } from '../../../../../lib/pageTitle';
-import { useReportFilters, ReportRangePicker } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { crmAnalyticsExt, type CustomerVisitRow } from '../../../../../lib/crmAnalyticsExtApi';
 import { downloadCsv } from '../../../../../lib/exportCsv';
 
@@ -13,7 +13,10 @@ import { downloadCsv } from '../../../../../lib/exportCsv';
 export default function CustomerVisitsPage() {
   usePageTitle('Customer Visit History');
   const narrow = useIsCompact(900);
-  const { range, setRange, scopeKey } = useReportFilters(30);
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
+  const scopeKey = useReportCityKey();
   const [rows, setRows] = useState<CustomerVisitRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
@@ -53,7 +56,6 @@ export default function CustomerVisitsPage() {
       />
 
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <ReportRangePicker range={range} onChange={setRange} />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customer"
           style={{ background: 'var(--s2)', border: `1px solid ${T.border}`, borderRadius: 8, color: T.text, padding: '8px 10px', fontSize: 13, minWidth: 200 }} />
       </div>

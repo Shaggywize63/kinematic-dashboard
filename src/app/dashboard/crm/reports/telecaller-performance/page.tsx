@@ -3,13 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { crmAnalytics } from '../../../../../lib/crmApi';
 import type { TelecallerPerfRow, TelecallerPerfDaily } from '../../../../../types/crm';
-import { useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import TileGrid from '../../../../../components/ui/TileGrid';
 import { useTableSort, SortLabel } from '../../../../../lib/tableSort';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
 import { metricIconFor } from '../../../../../lib/labelIcons';
 import { usePageTitle } from '../../../../../lib/pageTitle';
-import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
 
 const kpiIcon = (label: string) => { const I = metricIconFor(label); return I ? <InlineIcon icon={I} size={13} /> : null; };
 
@@ -23,19 +22,14 @@ const kpiIcon = (label: string) => { const I = metricIconFor(label); return I ? 
 
 type Totals = Omit<TelecallerPerfRow, 'user_id' | 'user_name'>;
 
-function defaultRange(): { from: string; to: string } {
-  const today = new Date();
-  const first = new Date(today.getFullYear(), today.getMonth(), 1);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { from: iso(first), to: iso(today) };
-}
-
 const rowVal = (r: TelecallerPerfRow, key: string): unknown =>
   (r as unknown as Record<string, unknown>)[key];
 
 export default function TelecallerPerformancePage() {
   usePageTitle('Telecaller Performance', 'Calls, connects, interest and scheme ₹ per telecaller — the Call Tracker, live.');
-  const [range, setRange] = useState(defaultRange);
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [rows, setRows] = useState<TelecallerPerfRow[]>([]);
   const [daily, setDaily] = useState<TelecallerPerfDaily[]>([]);
   const [totals, setTotals] = useState<Totals | null>(null);
@@ -68,7 +62,6 @@ export default function TelecallerPerformancePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Header range={range} onChange={setRange} />
       <KpiStrip totals={totals} connectRate={connectRate} loading={loading} />
 
       <TableCard title="Telecaller Wise">
@@ -137,27 +130,6 @@ export default function TelecallerPerformancePage() {
         </div>
       </TableCard>
     </div>
-  );
-}
-
-// ── Header + range filter ──────────────────────────────────────────
-
-function Header({ range, onChange }: { range: { from: string; to: string }; onChange: (r: { from: string; to: string }) => void }) {
-  return (
-    <CrmToolbarRight>
-      <DateInput label="From" value={range.from} onChange={(v) => onChange({ ...range, from: v })} />
-      <DateInput label="To"   value={range.to}   onChange={(v) => onChange({ ...range, to: v })} />
-    </CrmToolbarRight>
-  );
-}
-
-function DateInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>
-      {label}
-      <input type="date" value={value} onChange={(e) => onChange(e.target.value)}
-        style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', padding: '8px 10px', fontSize: 13 }} />
-    </label>
   );
 }
 

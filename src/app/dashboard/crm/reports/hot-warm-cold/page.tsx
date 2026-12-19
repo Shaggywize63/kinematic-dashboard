@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader, T, useIsCompact } from '../../../../../components/ui';
 import { usePageTitle } from '../../../../../lib/pageTitle';
-import { useReportFilters, ReportRangePicker } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { crmAnalyticsExt, type LeadTemperatureRow } from '../../../../../lib/crmAnalyticsExtApi';
 import { downloadCsv } from '../../../../../lib/exportCsv';
 
@@ -16,7 +16,10 @@ const ORDER = ['Hot', 'Warm', 'Cold'];
 export default function HotWarmColdPage() {
   usePageTitle('Hot / Warm / Cold');
   const narrow = useIsCompact(900);
-  const { range, setRange, scopeKey } = useReportFilters(30);
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
+  const scopeKey = useReportCityKey();
   const [rows, setRows] = useState<LeadTemperatureRow[] | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -53,7 +56,6 @@ export default function HotWarmColdPage() {
         }
       />
 
-      <ReportRangePicker range={range} onChange={setRange} />
 
       {loading && !rows ? <Muted>Loading…</Muted>
         : ordered.length === 0 || total === 0 ? <Muted>No leads in this period.</Muted>

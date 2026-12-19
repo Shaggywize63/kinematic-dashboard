@@ -159,3 +159,39 @@ export async function mockApi(page: Page, overrides: MockOverrides = {}): Promis
     return route.fulfill({ json: { success: true, data: {} } });
   });
 }
+
+/**
+ * Drive the GLOBAL CRM date-range picker (the one `CrmLayout` renders on every
+ * page under /dashboard/crm) to an explicit custom window.
+ *
+ * Reports used to carry their own From / To pair, which specs filled with
+ * `getByLabel('From')`. They now read the global window instead — one control
+ * for the whole CRM area, the same one Leads and Deals use — so specs drive it
+ * through here. The picker's custom inputs sit in a popover behind the
+ * "Custom…" preset and are plain `type="date"` inputs with a heading rather
+ * than a bound <label>, hence the positional locators.
+ *
+ * `from` / `to` are YYYY-MM-DD. The store keeps local midnight → local
+ * end-of-day as full ISO instants; `useReportRange()` converts back to the
+ * same YYYY-MM-DD, so that is what the report's request carries.
+ */
+export async function setCrmDateRange(page: Page, from: string, to: string): Promise<void> {
+  // The trigger shows the active preset's label (default "Last 30 days") or
+  // the custom window itself once one is applied, so match the calendar
+  // button by its role and the only thing that is always true of it.
+  const trigger = page.getByRole('button', { name: /Last \d+ days|Today|Month to date|Quarter to date|Year to date|All time|\d{4}-\d{2}-\d{2} → \d{4}-\d{2}-\d{2}/ }).first();
+  await trigger.click();
+  await page.getByRole('button', { name: 'Custom…', exact: true }).click();
+  const popover = page.locator('input[type="date"]');
+  await popover.nth(0).fill(from);
+  await popover.nth(1).fill(to);
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+}
+
+/** Assert the global date-range picker is NOT on screen (a report that owns a
+ *  month / day / forward-looking control, or whose figures are a snapshot of
+ *  "now" — see src/lib/crmDateScope.ts). */
+export async function expectNoCrmDatePicker(page: Page): Promise<void> {
+  const { expect } = await import('@playwright/test');
+  await expect(page.getByRole('button', { name: /Last \d+ days|Month to date|Quarter to date|Year to date|All time/ })).toHaveCount(0);
+}

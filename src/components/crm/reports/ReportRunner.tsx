@@ -5,8 +5,7 @@ import { API_BASE_URL } from '../../../lib/api';
 import { reportFetchHeaders } from '../../../lib/reportAuth';
 import {
   useReportCityKey,
-  ReportRangePicker,
-  defaultReportRange,
+  useReportRange,
   type ReportRange,
 } from './ReportFilters';
 import ReportCharts from './ReportCharts';
@@ -50,8 +49,11 @@ export default function ReportRunner({
   filenameBase: string;
 }) {
   const cityKey = useReportCityKey();
-  // Default to the last week — the report opens already run for this window.
-  const [range, setRange] = useState<ReportRange>(() => defaultReportRange(7));
+  // The window is the global CRM date-range picker's, the same control as on
+  // Leads and Deals. This used to be the runner's own week-long window behind
+  // its own From / To pair, which left two date controls on screen and made the
+  // global one dead.
+  const range = useReportRange();
   const [running, setRunning] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [data, setData] = useState<RunData | null>(null);
@@ -157,7 +159,6 @@ export default function ReportRunner({
     <div>
       {/* Controls: range + Run + Download. */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
-        <ReportRangePicker range={range} onChange={setRange} />
         <button
           onClick={run}
           disabled={running}
