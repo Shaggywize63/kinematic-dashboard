@@ -7,7 +7,7 @@
  *
  * Mounted by layout.tsx; fetches its own live-ops context lazily when opened.
  */
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { usePathname } from 'next/navigation';
 import { isCrmRoute, buildKiniContext } from '../lib/kiniCrmContext';
 import KiniMascot from './crm/KiniMascot';
@@ -17,6 +17,7 @@ import DealListCard from './crm/kini/DealListCard';
 import LeadListCard from './crm/kini/LeadListCard';
 import DraftEmailCard from './crm/kini/DraftEmailCard';
 import SummaryCard from './crm/kini/SummaryCard';
+import ReportTableCard from './crm/kini/ReportTableCard';
 import { getStoredProjectKey, DEFAULT_PROJECT } from '../lib/projects';
 
 // KINI's chat + live-ops calls use raw fetch (they need the raw Response for the
@@ -186,9 +187,54 @@ function KiniCardRenderer({ card, onAction }: { card: any; onAction?: (prompt: s
           highlights={d?.highlights || (d?.rationale ? [d.rationale] : [])}
         />
       );
+    case 'report_table':
+      return <ReportTableCard data={d ?? {}} />;
     default:
-      return null;
+      // Any card the server emits that has a { columns, rows } shape renders
+      // as a report table, so a report added on the server needs no client
+      // change to show up.
+      if (Array.isArray(d?.columns) && Array.isArray(d?.rows)) {
+        return <ReportTableCard data={{ title: card.title, ...d }} />;
+      }
+      // Everything else used to return null — which is why the ff_* and
+      // dist_* cards the server has been sending rendered as nothing at all,
+      // indistinguishable from a tool that returned no data. A small labelled
+      // key/value block is a poor card but an honest one, and it keeps a new
+      // server-side card visible until it earns a bespoke renderer.
+      return <GenericCard type={card.type} data={d} />;
   }
+}
+
+/** Last-resort card: shows a flat object's scalar fields as labelled values.
+ *  Deliberately plain — if a card type deserves better, give it a `case`. */
+function GenericCard({ type, data }: { type: string; data: unknown }) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const entries = Object.entries(data as Record<string, unknown>)
+    .filter(([, v]) => v === null || ['string', 'number', 'boolean'].includes(typeof v))
+    .slice(0, 8);
+  if (!entries.length) return null;
+  const label = String(type || 'result').replace(/[_-]+/g, ' ');
+  return (
+    <div style={{
+      background: 'var(--s3)', border: '1px solid var(--border)',
+      borderRadius: 12, padding: 12, marginTop: 8,
+    }}>
+      <div style={{
+        fontSize: 10, letterSpacing: '.06em', textTransform: 'uppercase',
+        fontWeight: 700, color: 'var(--text-dim)', marginBottom: 6,
+      }}>{label}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 10px', fontSize: 12 }}>
+        {entries.map(([k, v]) => (
+          <Fragment key={k}>
+            <span style={{ color: 'var(--text-dim)' }}>{k.replace(/[_-]+/g, ' ')}</span>
+            <span style={{ color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+              {v === null ? '—' : String(v)}
+            </span>
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default function KinematicAI({ token }: { token: string }) {
