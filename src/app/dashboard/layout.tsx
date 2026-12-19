@@ -159,6 +159,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // cached flag; the /auth/me refresh below re-checks for sessions that
     // pre-date the flag (existing users flagged by the backfill).
     if ((u as any).must_change_password) { router.replace('/set-password'); return; }
+    // Org-wide 2FA requirement (CRM Settings → Two-Factor Authentication).
+    // Checked AFTER the password gate: a user on a temporary password should
+    // fix that first, and the backend clears neither flag for the other.
+    if ((u as any).mfa_setup_required) { router.replace('/setup-2fa'); return; }
     setUser(u);
     if (typeof window !== 'undefined') {
       setToken(localStorage.getItem('kinematic_token') || '');
@@ -179,6 +183,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           // their cached profile — catch it here on the fresh /me and force
           // the set-password screen.
           if (next.must_change_password) { router.replace('/set-password'); return; }
+          // Re-checked on the fresh /me so a policy an admin switched on
+          // mid-session takes effect on the next page load, not the next login.
+          if (next.mfa_setup_required) { router.replace('/setup-2fa'); return; }
           setUser(next);
         }
       } catch { /* keep cached user */ }
