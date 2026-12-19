@@ -15,7 +15,7 @@ import { InlineIcon } from '../ui/PageIcon';
 import api, { type DailyReport, type DailyReportOdometer, type DailyReportRemark } from '../../lib/api';
 import { downloadCsv } from '../../lib/exportCsv';
 import {
-  buildTimeline, fmtDay, fmtHours, fmtKm, isYmd, istToday, modeText, readDailyReport, routeEndpoints, routePath, slug, timeRange,
+  buildTimeline, fmtDay, fmtHours, fmtKm, isYmd, istToday, KIND_LABEL, modeText, readDailyReport, routeEndpoints, routePath, slug, timeRange,
   timelineCsvRows, timelinePlaces, TIMELINE_CSV_COLUMNS, type TimelineItem, type TimelineKind,
 } from '../../lib/travelReport';
 import { fmtClock, fmtMinutes } from '../../lib/visitTime';
@@ -47,10 +47,17 @@ function Tile({ id, label, value, sub, small, icon }: { id: string; label: strin
   );
 }
 
-/** The number on a visit / halt row — the same number the map's marker carries. */
+/**
+ * The number on a visit / halt row — the same number the map's marker carries.
+ *
+ * The label says which KIND it numbers ("Halt 2", "Visit 1"), matching the chip
+ * beside it and the travel rows that now point at it. It used to read "Stop 2"
+ * while the chip said "Halt" — a third word for the same thing, in the one place
+ * a screen-reader user had to rely on it.
+ */
 function MarkerNumber({ n, kind }: { n: number; kind: TimelineKind }) {
   return (
-    <span aria-label={`Stop ${n}`} style={{
+    <span aria-label={`${KIND_LABEL[kind]} ${n}`} style={{
       width: 20, height: 20, borderRadius: 999, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       background: kind === 'visit' ? T.info : T.warn, color: '#FFFFFF', fontFamily: T.mono, fontSize: 11, fontWeight: 700,
     }}>{n}</span>
@@ -381,6 +388,13 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
               <Eyebrow style={{ display: 'flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={ListOrdered} size={13} />Timeline</Eyebrow>
               <div style={{ fontSize: 12.5, color: T.dim }}>
                 {items.length} {items.length === 1 ? 'event' : 'events'}, in the order they started. A halt inside a long drive is listed after the leg it happened on.
+              </div>
+              {/* The row labels used to assume the reader knew the vocabulary: a leg read
+                  "Stop → Stop · straight line", which named no row and explained no cost.
+                  Define both terms once, here, where the reader first meets them. */}
+              <div style={{ fontSize: 12, color: T.mute, lineHeight: 1.5 }}>
+                A <strong style={{ fontWeight: 600, color: T.dim }}>halt</strong> is a place the person stayed put for a while — each is numbered, and the number matches its marker on the map above, so “Halt 2” on a travel row is the halt in row 2 of this table.{' '}
+                <strong style={{ fontWeight: 600, color: T.dim }}>Straight-line distance</strong> means no GPS was recorded for that leg, so it is measured point to point; the real distance by road is longer.
               </div>
             </div>
             <div className="tr-scroll" style={{ overflowX: 'auto' }}>
