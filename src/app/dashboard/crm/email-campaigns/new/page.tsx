@@ -366,8 +366,11 @@ export default function NewEmailCampaignPage() {
                   <InlineIcon icon={Link2} />{gStatus?.connected ? 'Reconnect Google' : 'Connect Google'}
                 </button>
               )}
-              {/* Google Contacts → leads import removed (it flooded the CRM
-                  with every auto-collected address). */}
+              {gStatus?.has_contacts_scope && (
+                <button type="button" onClick={importGoogle} disabled={syncing} style={{ background: C.s3, border: `1px solid ${C.border}`, color: C.white, padding: '9px 14px', borderRadius: 9, fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <InlineIcon icon={Upload} />{syncing ? 'Importing…' : 'Import Google contacts'}
+                </button>
+              )}
             </div>
           </div>
           <div style={{ fontSize: 11, color: C.grayd, marginTop: 8, lineHeight: 1.6 }}>
