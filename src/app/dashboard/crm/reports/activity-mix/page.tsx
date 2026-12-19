@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { crmAnalyticsPlus, type ActivityMixRow } from '../../../../../lib/crmAnalyticsExtApi';
 import PlusReport, { BarsChart, ChartCard, ChartGrid, usePlusReportData } from '../../../../../components/crm/analytics/PlusReport';
-import { defaultReportRange, useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { fmtInt, fmtPct, weekLabel, type Column } from '../../../../../lib/crm/plusFormat';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 
@@ -10,7 +10,9 @@ import { usePageTitle } from '../../../../../lib/pageTitle';
 export default function ActivityMixPage() {
   usePageTitle('Activity Mix');
   const cityKey = useReportCityKey();
-  const [range, setRange] = useState(() => defaultReportRange(30));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const { data, loading, error, reload } = usePlusReportData(() => crmAnalyticsPlus.activityMix(range), [range.from, range.to, cityKey]);
 
   const columns: Array<Column<ActivityMixRow>> = useMemo(() => [
@@ -43,7 +45,6 @@ export default function ActivityMixPage() {
       testId="report-activity-mix"
       title="Activity Mix"
       description="What each person logged in the date range, by type, with completion and call connect rate."
-      range={{ value: range, onChange: setRange }}
       kpis={t ? [
         { label: 'Activities logged', value: fmtInt(t.total) },
         { label: 'Completion %', value: fmtPct(t.completion_pct), hint: `${fmtInt(t.completed)} completed` },

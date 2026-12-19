@@ -14,22 +14,12 @@ import { isManagerOrAdmin } from '../../../../../lib/clientFeatures';
 import { useAuth } from '../../../../../hooks/useAuth';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import {
-  ReportRangePicker,
   useReportCityKey,
-  type ReportRange,
+  useReportRange,
+  useSeedReportRangeFromUrl,
 } from '../../../../../components/crm/reports/ReportFilters';
 import { fmtInr, fmtInt, DASH } from '../../../../../lib/crm/plusFormat';
 import { Segmented, Select, EmptyState, Badge, T, useIsCompact } from '../../../../../components/ui';
-
-/** First day of the current month → today, ISO YYYY-MM-DD. Matches the
- *  backend's default window (current IST month) closely enough for the picker
- *  to open on the same range the API would use with no `from`/`to`. */
-function defaultMonthRange(): ReportRange {
-  const now = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const first = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { from: iso(first), to: iso(now) };
-}
 
 const GROUP_BY: Array<{ value: BusinessGroupBy; label: string }> = [
   { value: 'engineer', label: 'Engineer' },
@@ -92,10 +82,12 @@ function BusinessReportInner() {
   const urlFrom = search.get('from');
   const urlTo = search.get('to');
 
-  const [range, setRange] = useState<ReportRange>(() => {
-    const d = defaultMonthRange();
-    return { from: isYmd(urlFrom) ? urlFrom : d.from, to: isYmd(urlTo) ? urlTo : d.to };
-  });
+  // The window is the global CRM date-range picker's, not a second From / To
+  // pair of this report's own. The Management dashboard deep-links in with an
+  // explicit ?from=&to=, so seed the global picker from the link once on mount
+  // and let the picker drive from then on.
+  useSeedReportRangeFromUrl(isYmd(urlFrom) ? urlFrom : null, isYmd(urlTo) ? urlTo : null);
+  const range = useReportRange();
   const [groupBy, setGroupBy] = useState<BusinessGroupBy>(() =>
     GROUP_BY_VALUES.includes(urlGroupBy as BusinessGroupBy) ? (urlGroupBy as BusinessGroupBy) : 'engineer');
   const [scope, setScope] = useState<BusinessScope>(() =>
@@ -151,7 +143,6 @@ function BusinessReportInner() {
 
   const controls = (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-      <ReportRangePicker range={range} onChange={setRange} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={labelCap}>Group by</span>
         <Segmented<BusinessGroupBy> value={groupBy} onChange={setGroupBy} options={GROUP_BY} />

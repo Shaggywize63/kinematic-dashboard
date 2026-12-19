@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { crmAnalytics } from '../../../../../lib/crmApi';
 import type { TeamPerformanceRow } from '../../../../../types/crm';
-import { useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import TileGrid from '../../../../../components/ui/TileGrid';
 import { useTableSort, SortLabel } from '../../../../../lib/tableSort';
 import { downloadCsv } from '../../../../../lib/exportCsv';
@@ -102,17 +102,11 @@ function csvRows(rows: PerfRow[]): Array<Record<string, string | number>> {
  * bottom line before scrolling per-rep detail.
  */
 
-function defaultRange(): { from: string; to: string } {
-  const today = new Date();
-  const past = new Date(today);
-  past.setDate(today.getDate() - 30);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { from: iso(past), to: iso(today) };
-}
-
 export default function TeamPerformancePage() {
   usePageTitle('Team Performance', 'Per-rep KPI roll-up across your hierarchy subtree.');
-  const [range, setRange] = useState(defaultRange);
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [total, setTotal] = useState<PerfRow | null>(null);
   const [rows, setRows] = useState<PerfRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -147,7 +141,7 @@ export default function TeamPerformancePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Header range={range} onChange={setRange} canExport={!loading && rows.length > 0} onExport={() => downloadCsv('team-performance', csvRows(total ? [...sorted, total] : sorted))} />
+      <Header canExport={!loading && rows.length > 0} onExport={() => downloadCsv('team-performance', csvRows(total ? [...sorted, total] : sorted))} />
       <KpiStrip total={total} loading={loading} />
       <TableCard title="Team Wise — Detailed">
         <div style={{ overflowX: 'auto' }}>
@@ -208,28 +202,17 @@ export default function TeamPerformancePage() {
   );
 }
 
-// ── Header + range filter ──────────────────────────────────────────
+// ── Header (CSV export; the window comes from the global picker) ───
 
-function Header({ range, onChange, canExport, onExport }: { range: { from: string; to: string }; onChange: (r: { from: string; to: string }) => void; canExport: boolean; onExport: () => void }) {
+function Header({ canExport, onExport }: { canExport: boolean; onExport: () => void }) {
   return (
     <CrmToolbarRight>
-      <DateInput label="From" value={range.from} onChange={(v) => onChange({ ...range, from: v })} />
-      <DateInput label="To"   value={range.to}   onChange={(v) => onChange({ ...range, to: v })} />
       <button onClick={onExport} disabled={!canExport} aria-label="Download CSV" className="km-rbtn"
         style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 12px', borderRadius: 8, fontSize: 12, cursor: canExport ? 'pointer' : 'not-allowed', fontWeight: 700, height: 36, opacity: canExport ? 1 : 0.55, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Download} size={14} />CSV</button>
     </CrmToolbarRight>
   );
 }
 
-function DateInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>
-      {label}
-      <input type="date" value={value} onChange={(e) => onChange(e.target.value)}
-        style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--text)', padding: '8px 10px', fontSize: 13 }} />
-    </label>
-  );
-}
 
 // ── KPI strip ──────────────────────────────────────────────────────
 

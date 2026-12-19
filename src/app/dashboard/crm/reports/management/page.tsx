@@ -17,9 +17,8 @@ import { isManagerOrAdmin } from '../../../../../lib/clientFeatures';
 import { useAuth } from '../../../../../hooks/useAuth';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import {
-  ReportRangePicker,
   useReportCityKey,
-  type ReportRange,
+  useReportRange,
 } from '../../../../../components/crm/reports/ReportFilters';
 import { fmtInr, fmtInt, fmtPct, DASH } from '../../../../../lib/crm/plusFormat';
 import { toCsv, downloadCsv, type CsvColumn } from '../../../../../components/ffm/reports/reportUtils';
@@ -30,16 +29,6 @@ import { InlineIcon } from '../../../../../components/ui/PageIcon';
 import { CardHead } from '../../../../../components/charts/AuroraCharts';
 import { useNewDesign } from '../../../../../lib/useNewDesign';
 import { metricIconFor } from '../../../../../lib/labelIcons';
-
-/** First day of the current month → today, ISO YYYY-MM-DD. Matches the backend's
- *  default window (current IST month) closely enough for the picker to open on
- *  the same range the two endpoints would use with no `from`/`to`. */
-function defaultMonthRange(): ReportRange {
-  const now = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const first = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { from: iso(first), to: iso(now) };
-}
 
 /** Per-source fetch result: a card can show its own data or its own error
  *  without blanking the whole page. */
@@ -81,7 +70,12 @@ export default function ManagementDashboardPage() {
   const narrow = useIsCompact(760);
   const cityKey = useReportCityKey();
 
-  const [range, setRange] = useState<ReportRange>(() => defaultMonthRange());
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
+  // The store's window is full ISO; the deep link and the CSV name want plain dates.
+  const ymd = (iso: string) => iso.slice(0, 10);
+
   const [loading, setLoading] = useState(true);
   const [notAvailable, setNotAvailable] = useState(false);
   // Each endpoint resolves into its own slot so one failing card doesn't take
@@ -129,7 +123,7 @@ export default function ManagementDashboardPage() {
 
   // Business Report deep-link carrying the current range.
   const businessHref = (params: Record<string, string>) =>
-    `/dashboard/crm/reports/business?${new URLSearchParams({ ...params, from: range.from, to: range.to }).toString()}`;
+    `/dashboard/crm/reports/business?${new URLSearchParams({ ...params, from: ymd(range.from), to: ymd(range.to) }).toString()}`;
 
   const totals = kpi?.ok ? kpi.data.totals : null;
   const costOn = !!(kpi?.ok && kpi.data.cost_available);
@@ -166,12 +160,11 @@ export default function ManagementDashboardPage() {
 
   const exportCsv = () => {
     if (csvRows.length === 0) return;
-    downloadCsv(`management-overview-${range.from}-to-${range.to}.csv`, toCsv(CSV_COLUMNS, csvRows));
+    downloadCsv(`management-overview-${ymd(range.from)}-to-${ymd(range.to)}.csv`, toCsv(CSV_COLUMNS, csvRows));
   };
 
   const headerActions = (
     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-      <ReportRangePicker range={range} onChange={setRange} />
       <Button variant="secondary" className="km-btn km-rbtn" icon={<Download size={15} />} onClick={exportCsv} disabled={csvRows.length === 0}>
         Export CSV
       </Button>

@@ -5,10 +5,8 @@ import { crmAnalytics } from '../../../../../lib/crmApi';
 import SalesCycleChart from '../../../../../components/crm/charts/SalesCycleChart';
 import { downloadCsv } from '../../../../../lib/exportCsv';
 import {
-  ReportRangePicker,
-  defaultReportRange,
   useReportCityKey,
-  type ReportRange,
+  useReportRange,
 } from '../../../../../components/crm/reports/ReportFilters';
 import { PlusDataTable, usePlusTable } from '../../../../../components/crm/analytics/PlusReport';
 import { fmtDays, fmtInt, monthLabel, type Column } from '../../../../../lib/crm/plusFormat';
@@ -24,7 +22,9 @@ type Row = { month?: string; stage?: string; avg_days: number; deals?: number; m
 export default function SalesCyclePage() {
   usePageTitle('Sales Cycle', 'Days from a deal being created to being closed won, by the month it closed.');
   const [data, setData] = useState<Row[]>([]);
-  const [range, setRange] = useState<ReportRange>(() => defaultReportRange(90));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [loading, setLoading] = useState(true);
   const cityKey = useReportCityKey();
 
@@ -65,7 +65,6 @@ export default function SalesCyclePage() {
   return (
     <div style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 18 }}>
       <CrmToolbarRight>
-        <ReportRangePicker range={range} onChange={setRange} />
         <button
           onClick={() => downloadCsv('sales-cycle', tbl.csvRows())}
           disabled={loading || data.length === 0}

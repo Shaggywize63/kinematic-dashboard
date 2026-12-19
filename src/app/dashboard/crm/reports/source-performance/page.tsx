@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { crmAnalyticsPlus, type SourcePerformanceRow } from '../../../../../lib/crmAnalyticsExtApi';
 import PlusReport, { BarsChart, ChartCard, ChartGrid, usePlusReportData } from '../../../../../components/crm/analytics/PlusReport';
-import { defaultReportRange, useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { useLeadFieldGate } from '../../../../../lib/crm/useLeadFieldGate';
 import { fmtDays, fmtInr, fmtInt, fmtPct, type Column } from '../../../../../lib/crm/plusFormat';
 import { usePageTitle } from '../../../../../lib/pageTitle';
@@ -16,7 +16,9 @@ export default function SourcePerformancePage() {
   usePageTitle('Lead Source Performance');
   const gate = useLeadFieldGate();
   const cityKey = useReportCityKey();
-  const [range, setRange] = useState(() => defaultReportRange(90));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const { data, loading, error, reload } = usePlusReportData(() => crmAnalyticsPlus.sourcePerformance(range), [range.from, range.to, cityKey]);
 
   const sourceLabel = gate.labelFor('source_id', 'Source');
@@ -53,7 +55,6 @@ export default function SourcePerformancePage() {
       testId="report-source-performance"
       title="Lead Source Performance"
       description="Leads created in the date range, by source, and how far each source's leads got."
-      range={{ value: range, onChange: setRange }}
       kpis={t ? [
         { label: 'Leads', value: fmtInt(t.leads) },
         { label: 'Converted', value: fmtInt(t.converted), hint: fmtPct(t.conversion_pct) },

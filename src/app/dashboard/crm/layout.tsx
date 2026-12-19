@@ -1,15 +1,23 @@
 'use client';
 import { useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useClient } from '@/context/ClientContext';
 import { useCityScope } from '../../../context/CityScopeContext';
 import CrmScopeBadge from '../../../components/crm/layout/CrmScopeBadge';
 import DateRangePicker from '../../../components/crm/DateRangePicker';
 import CityScopePicker from '../../../components/crm/CityScopePicker';
 import { CrmToolbarSlotsProvider } from '../../../components/crm/layout/CrmPageToolbar';
+import { hidesCrmDatePicker } from '../../../lib/crmDateScope';
 
 export default function CrmLayout({ children }: { children: React.ReactNode }) {
   const { selectedClientId } = useClient();
   const { selectedCity } = useCityScope();
+  // A handful of CRM screens cannot honour a from–to window (they own a
+  // month / day / forward-looking picker, or their figures are a snapshot of
+  // "now"). Showing the global picker there made it look like a filter that
+  // did nothing, which is exactly the bug reported on the reports pages —
+  // so those routes are pinned in lib/crmDateScope and get no picker.
+  const hideDatePicker = hidesCrmDatePicker(usePathname());
   // Slot DOM nodes a page portals its own count badge / action buttons into
   // (via <CrmToolbarLeft>/<CrmToolbarRight>) so they land on THIS row instead
   // of a second one underneath — one line per page, same as every other CRM
@@ -38,7 +46,7 @@ export default function CrmLayout({ children }: { children: React.ReactNode }) {
               CRM list (leads, contacts, reports) to one city via the
               shared ?city= param api.ts auto-attaches. */}
           <CityScopePicker />
-          <DateRangePicker />
+          {!hideDatePicker && <DateRangePicker />}
           <div ref={setRightSlot} style={{ display: 'contents' }} />
         </div>
       </div>

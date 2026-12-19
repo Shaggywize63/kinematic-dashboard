@@ -3,7 +3,7 @@ import {
   OWNER_WORKLOAD, STAGE_VELOCITY,
   pageScrollsSideways, parseCsv, readDownload, serve, settingsWith,
 } from './crm-plus-fixtures';
-import { demoLogin } from './utils';
+import { demoLogin, setCrmDateRange } from './utils';
 
 /**
  * Lead Management reports: the six new report pages (rows / columns / totals / KPIs from a mocked response, filters
@@ -204,16 +204,18 @@ for (const sp of SPECS) {
     });
 
     if (sp.range) {
-      test('changing the date range refetches with that range (and a bad range is not sent)', async ({ page }) => {
+      // The report no longer carries its own From / To pair: it reads the
+      // GLOBAL window CrmLayout's <DateRangePicker /> owns — the same control
+      // Leads and Deals use. Moving that picker is what must refetch.
+      test('moving the global date-range picker refetches with that window', async ({ page }) => {
         const served = await serve(page);
         await page.goto(url);
         await expect(page.getByTestId('plus-row').first()).toBeVisible();
         const before = served.requests.filter((r) => r.includes(`/analytics/${sp.endpoint}`)).length;
-        await root(page).getByLabel('From', { exact: true }).fill('2026-10-01');
+        await setCrmDateRange(page, '2026-10-01', '2026-10-31');
         await expect.poll(() => served.requests.filter((r) => r.includes(`/analytics/${sp.endpoint}`)).length).toBeGreaterThan(before);
         expect(served.requests.at(-1)).toContain('from=2026-10-01');
-        await root(page).getByLabel('To', { exact: true }).fill('2026-10-31');
-        await expect.poll(() => served.requests.at(-1) ?? '').toContain('to=2026-10-31');
+        expect(served.requests.at(-1)).toContain('to=2026-10-31');
       });
     }
 

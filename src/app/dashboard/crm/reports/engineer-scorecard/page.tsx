@@ -8,23 +8,11 @@ import { isManagerOrAdmin } from '../../../../../lib/clientFeatures';
 import { useAuth } from '../../../../../hooks/useAuth';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import {
-  defaultReportRange,
-  ReportRangePicker,
   useReportCityKey,
-  type ReportRange,
+  useReportRange,
 } from '../../../../../components/crm/reports/ReportFilters';
 import { fmtInr, fmtInt } from '../../../../../lib/crm/plusFormat';
 import { Segmented, EmptyState, Badge, T, useIsCompact } from '../../../../../components/ui';
-
-/** First day of the current month → today, ISO YYYY-MM-DD. Matches the
- *  backend's default window (current IST month) closely enough for the
- *  picker to open on the same range the API would use with no `from`/`to`. */
-function defaultMonthRange(): ReportRange {
-  const now = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const first = new Date(now.getFullYear(), now.getMonth(), 1);
-  return { from: iso(first), to: iso(now) };
-}
 
 const GRANULARITIES: Array<{ value: ScorecardGranularity; label: string }> = [
   { value: 'day', label: 'Day' },
@@ -50,7 +38,9 @@ export default function EngineerScorecardPage() {
   const narrow = useIsCompact(760);
   const cityKey = useReportCityKey();
 
-  const [range, setRange] = useState<ReportRange>(() => defaultMonthRange());
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [granularity, setGranularity] = useState<ScorecardGranularity>('month');
   const [data, setData] = useState<EngineerScorecardPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,7 +82,6 @@ export default function EngineerScorecardPage() {
 
   const headerActions = (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-      <ReportRangePicker range={range} onChange={setRange} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={{ fontSize: 11, color: T.dim, textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>Granularity</span>
         <Segmented<ScorecardGranularity> value={granularity} onChange={setGranularity} options={GRANULARITIES} />

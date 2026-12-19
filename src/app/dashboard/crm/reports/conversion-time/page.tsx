@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { crmAnalyticsPlus } from '../../../../../lib/crmAnalyticsExtApi';
 import PlusReport, { BarsChart, ChartCard, ChartGrid, usePlusReportData } from '../../../../../components/crm/analytics/PlusReport';
-import { defaultReportRange, useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { Segmented } from '../../../../../components/ui';
 import { useLeadFieldGate } from '../../../../../lib/crm/useLeadFieldGate';
 import { fmtDays, fmtInt, fmtPct, monthLabel, type Column } from '../../../../../lib/crm/plusFormat';
@@ -20,7 +20,9 @@ export default function ConversionTimePage() {
   usePageTitle('Lead Conversion Time');
   const gate = useLeadFieldGate();
   const cityKey = useReportCityKey();
-  const [range, setRange] = useState(() => defaultReportRange(90));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [view, setView] = useState<View>('distribution');
   const { data, loading, error, reload } = usePlusReportData(() => crmAnalyticsPlus.conversionTime(range), [range.from, range.to, cityKey]);
 
@@ -70,7 +72,6 @@ export default function ConversionTimePage() {
       testId="report-conversion-time"
       title="Lead Conversion Time"
       description="How many days it takes from a lead being created to being converted, for leads converted in the date range."
-      range={{ value: range, onChange: setRange }}
       controls={<div style={{ maxWidth: '100%', overflowX: 'auto' }}><Segmented value={view} onChange={setView} options={options} /></div>}
       kpis={t ? [
         { label: 'Leads converted', value: fmtInt(t.converted) },

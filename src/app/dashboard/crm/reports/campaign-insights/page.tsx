@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { crmAnalytics } from '../../../../../lib/crmApi';
 import type { CampaignBlock, CampaignInsightsPayload } from '../../../../../types/crm';
-import { useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
 
@@ -22,16 +22,11 @@ const CAMPAIGN_ACCENT: Record<string, string> = {
   'After-Sales': '#10B981',
 };
 
-function defaultRange(): { from: string; to: string } {
-  const today = new Date();
-  const first = new Date(today.getFullYear(), today.getMonth(), 1);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { from: iso(first), to: iso(today) };
-}
-
 export default function CampaignInsightsPage() {
   usePageTitle('Campaign Insights', 'DigiGold enrolment, app ratings and after-sales satisfaction per calling campaign.');
-  const [range, setRange] = useState(defaultRange);
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [campaigns, setCampaigns] = useState<CampaignBlock[]>([]);
   const [loading, setLoading] = useState(true);
   const cityKey = useReportCityKey();
@@ -54,11 +49,6 @@ export default function CampaignInsightsPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <CrmToolbarRight>
-        <DateInput label="From" value={range.from} onChange={(v) => setRange({ ...range, from: v })} />
-        <DateInput label="To"   value={range.to}   onChange={(v) => setRange({ ...range, to: v })} />
-      </CrmToolbarRight>
-
       {loading && campaigns.length === 0 && (
         <div className="km-empty" data-state="loading" style={{ color: 'var(--text-dim)', padding: 24, textAlign: 'center' }}>Loading…</div>
       )}

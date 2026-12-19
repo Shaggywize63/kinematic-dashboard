@@ -6,10 +6,8 @@ import type { WinRatePoint } from '../../../../../types/crm';
 import WinRateByRepChart from '../../../../../components/crm/charts/WinRateByRepChart';
 import { downloadCsv } from '../../../../../lib/exportCsv';
 import {
-  ReportRangePicker,
-  defaultReportRange,
   useReportCityKey,
-  type ReportRange,
+  useReportRange,
 } from '../../../../../components/crm/reports/ReportFilters';
 import { useLeadFieldGate } from '../../../../../lib/crm/useLeadFieldGate';
 import { fmtInr, fmtInt, fmtPct, type Column, cellText, columnsToCsvRows } from '../../../../../lib/crm/plusFormat';
@@ -29,7 +27,9 @@ export default function WinLossReportPage() {
   usePageTitle('Win Rate');
   const [data, setData] = useState<Row[]>([]);
   const [by, setBy] = useState<By>('rep');
-  const [range, setRange] = useState<ReportRange>(() => defaultReportRange(90));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [loading, setLoading] = useState(true);
   const cityKey = useReportCityKey();
   // "By source" groups by the built-in lead source field: offer it only while it is visible.
@@ -89,7 +89,6 @@ export default function WinLossReportPage() {
   return (
     <div style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 18 }}>
       <CrmToolbarRight>
-        <ReportRangePicker range={range} onChange={setRange} />
         <select aria-label="Group by" value={by} onChange={(e) => setBy(e.target.value as By)} style={sel}>
           <option value="rep">By Rep</option>
           {!sourceHidden && <option value="source">By Source</option>}

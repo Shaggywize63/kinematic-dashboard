@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { crmAnalyticsPlus, type WorkloadRow } from '../../../../../lib/crmAnalyticsExtApi';
 import PlusReport, { BarsChart, ChartCard, ChartGrid, usePlusReportData } from '../../../../../components/crm/analytics/PlusReport';
-import { defaultReportRange, useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { Select } from '../../../../../components/ui';
 import { useLeadFieldGate } from '../../../../../lib/crm/useLeadFieldGate';
 import { fmtDays, fmtInt, fmtMinutes, fmtPct, type Column } from '../../../../../lib/crm/plusFormat';
@@ -22,7 +22,9 @@ export default function OwnerWorkloadPage() {
   usePageTitle('Owner Workload');
   const gate = useLeadFieldGate();
   const cityKey = useReportCityKey();
-  const [range, setRange] = useState(() => defaultReportRange(30));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const [sla, setSla] = useState(60);
   const { data, loading, error, reload } = usePlusReportData(() => crmAnalyticsPlus.ownerWorkload(range, sla), [range.from, range.to, sla, cityKey]);
 
@@ -54,7 +56,6 @@ export default function OwnerWorkloadPage() {
       testId="report-owner-workload"
       title="Owner Workload and Response Time"
       description="Open leads, idle leads and overdue follow-ups per owner, and how fast new leads got a first touch."
-      range={{ value: range, onChange: setRange }}
       controls={(
         <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5 }}>
           First-touch SLA

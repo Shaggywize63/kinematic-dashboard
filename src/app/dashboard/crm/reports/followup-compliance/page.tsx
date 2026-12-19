@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { crmAnalyticsPlus, type FollowupRow } from '../../../../../lib/crmAnalyticsExtApi';
 import PlusReport, { BarsChart, ChartCard, ChartGrid, LinesChart, usePlusReportData } from '../../../../../components/crm/analytics/PlusReport';
-import { defaultReportRange, useReportCityKey } from '../../../../../components/crm/reports/ReportFilters';
+import { useReportCityKey, useReportRange } from '../../../../../components/crm/reports/ReportFilters';
 import { fmtDays, fmtInt, fmtPct, weekLabel, type Column } from '../../../../../lib/crm/plusFormat';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 
@@ -14,7 +14,9 @@ import { usePageTitle } from '../../../../../lib/pageTitle';
 export default function FollowupCompliancePage() {
   usePageTitle('Follow-up Compliance');
   const cityKey = useReportCityKey();
-  const [range, setRange] = useState(() => defaultReportRange(30));
+  // The window comes from the global CRM date-range picker CrmLayout renders,
+  // not from a second From / To pair of this report's own.
+  const range = useReportRange();
   const { data, loading, error, reload } = usePlusReportData(() => crmAnalyticsPlus.followupCompliance(range), [range.from, range.to, cityKey]);
 
   const columns: Array<Column<FollowupRow>> = useMemo(() => [
@@ -39,7 +41,6 @@ export default function FollowupCompliancePage() {
       testId="report-followup-compliance"
       title="Follow-up Compliance"
       description="Scheduled follow-ups that fell due in the date range, and whether they were done on time."
-      range={{ value: range, onChange: setRange }}
       kpis={t ? [
         { label: 'Follow-ups due', value: fmtInt(t.due) },
         { label: 'On-time %', value: fmtPct(t.compliance_pct), hint: 'on time ÷ (on time + late + overdue)' },
