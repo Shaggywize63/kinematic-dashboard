@@ -239,7 +239,7 @@ export default function ActivityTimeline({ activities, onChange, onEdit, addHref
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {onEdit && (
                     <button onClick={() => onEdit(a)} title="Edit activity" aria-label={`Edit activity: ${a.subject || prettifySlug(a.type)}`} style={btnGhost}>
-                      <InlineIcon icon={Pencil} size={12} />Edit
+                      <InlineIcon icon={Pencil} size={14} />
                     </button>
                   )}
                   {showActions && !isCompleted && canComplete && (

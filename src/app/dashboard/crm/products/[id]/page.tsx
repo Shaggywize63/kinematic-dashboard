@@ -9,6 +9,7 @@ import { isB2bClientActive } from '../../../../../lib/b2bClient';
 import CustomFieldsSection from '../../../../../components/crm/CustomFieldsSection';
 import type { Product, ProductCategory } from '../../../../../types/crm';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -85,7 +86,7 @@ export default function ProductDetailPage() {
     <form onSubmit={save} style={{ background: 'var(--s2)', border: '1px solid var(--border)', borderRadius: 14, padding: 24, maxWidth: 760 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 12, flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0, fontSize: 18, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 12 }}><PageIcon />{product.name}</h2>
-        <button type="button" onClick={remove} style={{ background: 'transparent', border: '1px solid #E01E2C', color: '#E01E2C', padding: '6px 12px', borderRadius: 8, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} size={14} />Delete</button>
+        <IconButton danger label="Delete product" onClick={remove}><InlineIcon icon={Trash2} size={16} /></IconButton>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
         <Field label={b2b ? 'Product reference' : 'SKU'} error={refError}><input value={product.sku} onChange={(e) => { setProduct({ ...product, sku: e.target.value }); setRefError(''); }} required aria-invalid={refError ? true : undefined} style={refError ? { ...input, borderColor: '#E01E2C' } : input} /></Field>

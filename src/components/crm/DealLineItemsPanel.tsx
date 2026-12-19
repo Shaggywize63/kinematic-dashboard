@@ -5,6 +5,8 @@ import { crmDeals, crmLineItems, crmProducts } from '../../lib/crmApi';
 import { formatINR } from '../../lib/formatCurrency';
 import type { DealLineItem, Product } from '../../types/crm';
 import { useConfirm } from '../ConfirmProvider';
+import { Trash2 } from 'lucide-react';
+import { IconButton } from '@/components/ui';
 
 export default function DealLineItemsPanel({ dealId, onChange }: { dealId: string; onChange?: () => void }) {
   const confirm = useConfirm();
@@ -97,7 +99,7 @@ export default function DealLineItemsPanel({ dealId, onChange }: { dealId: strin
                 <td style={td}>{it.discount_pct ?? 0}%</td>
                 <td style={td}>{it.tax_pct ?? 0}%</td>
                 <td style={td}>{formatINR(it.line_total)}</td>
-                <td style={td}><button onClick={() => remove(it.id)} style={{ background: 'transparent', border: 'none', color: '#E01E2C', cursor: 'pointer', fontSize: 11 }}>Remove</button></td>
+                <td style={td}><IconButton danger label="Remove line item" onClick={() => remove(it.id)} style={{ width: 26, height: 26 }}><Trash2 size={14} strokeWidth={1.8} /></IconButton></td>
               </tr>
             ))}
           </tbody>

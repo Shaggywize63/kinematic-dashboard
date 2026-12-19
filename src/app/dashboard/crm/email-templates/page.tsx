@@ -94,9 +94,9 @@ export default function EmailTemplatesPage() {
                   </div>
                   <span style={{
                     fontSize: 11, fontWeight: 700, color: 'var(--primary)', background: 'rgba(62,158,255,0.1)',
-                    padding: '4px 10px', borderRadius: 6, flexShrink: 0,
-                    display: 'inline-flex', alignItems: 'center', gap: 4,
-                  }}><InlineIcon icon={Pencil} size={12} />Edit ↗</span>
+                    padding: 6, borderRadius: 6, flexShrink: 0,
+                    display: 'inline-flex', alignItems: 'center',
+                  }} title="Edit template" aria-label="Edit template"><InlineIcon icon={Pencil} size={14} /></span>
                 </div>
                 <HtmlPreview html={t.body_html || ''} fallback={t.body_text || ''} />
               </div>

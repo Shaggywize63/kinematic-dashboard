@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ClipboardList, Plus, Send, Sparkles } from 'lucide-react';
+import { ClipboardList, Plus, Send, Sparkles, Pencil, Trash2 } from 'lucide-react';
 import { crmLeads, crmAi, type LeadUpdate } from '../../lib/crmApi';
 import type { UpdateSuggestion } from '../../types/crm';
 import { getStoredUser } from '../../lib/auth';
 import OwnerAvatar from './shared/OwnerAvatar';
 import MentionInput, { renderMentions } from '../messaging/MentionInput';
 import InlineVoiceDictation from './InlineVoiceDictation';
+import { IconButton } from '@/components/ui';
 
 // Roles that may delete a teammate's update (mirrors the backend allow-list).
 const ADMIN_ROLES = new Set(['super_admin', 'admin', 'org_admin']);
@@ -359,12 +360,12 @@ function UpdateRow({
           {/* Edit / delete affordances — only for the author (edit) or an
               admin (delete). Pushed to the right of the meta row. */}
           {!editing && (canEdit || canDelete) && (
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 10 }}>
+            <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
               {canEdit && (
-                <button style={linkBtn} onClick={() => { setEditText(u.body); setEditing(true); }}>Edit</button>
+                <IconButton label="Edit update" onClick={() => { setEditText(u.body); setEditing(true); }} style={{ width: 24, height: 24 }}><Pencil size={13} strokeWidth={1.8} /></IconButton>
               )}
               {canDelete && !confirmDel && (
-                <button style={{ ...linkBtn, color: 'var(--danger, #D01E2C)' }} onClick={() => setConfirmDel(true)}>Delete</button>
+                <IconButton danger label="Delete update" onClick={() => setConfirmDel(true)} style={{ width: 24, height: 24 }}><Trash2 size={13} strokeWidth={1.8} /></IconButton>
               )}
               {canDelete && confirmDel && (
                 <>

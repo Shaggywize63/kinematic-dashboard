@@ -5,7 +5,7 @@ import type { Contact } from '../../types/crm';
 import InlineOwnerAssign from './shared/InlineOwnerAssign';
 import OwnerAvatar from './shared/OwnerAvatar';
 import { EmptyRow, LoadingRow, SortTh, subStyle, tdStyle, thStyle, type SortState } from './shared/tableBits';
-import { Card, T } from '../ui';
+import { Card, T, IconButton } from '../ui';
 import { isB2bClientActive } from '../../lib/b2bClient';
 
 interface Props {
@@ -94,14 +94,9 @@ export default function ContactsTable({ contacts, loading, isB2C = false, onAssi
                     {c.title && <div style={subStyle}>{c.title}</div>}
                     {onDelete && (
                       <div>
-                        <button
-                          type="button"
-                          onClick={() => onDelete(c)}
-                          aria-label={`Delete ${name}`}
-                          style={{ background: 'transparent', border: 0, padding: 0, marginTop: 2, fontSize: 11.5, fontWeight: 600, color: '#ef4444', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                        >
-                          <Trash2 aria-hidden size={12} strokeWidth={2} />Delete
-                        </button>
+                        <IconButton danger label={`Delete ${name}`} onClick={() => onDelete(c)} style={{ width: 24, height: 24, marginTop: 2 }}>
+                          <Trash2 aria-hidden size={13} strokeWidth={1.8} />
+                        </IconButton>
                       </div>
                     )}
                   </td>

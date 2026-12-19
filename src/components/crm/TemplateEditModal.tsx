@@ -198,7 +198,7 @@ export default function TemplateEditModal({ open, onClose, draft, onSaved }: Pro
       footer={
         <>
           {!isNew && form.id && (
-            <button type="button" onClick={remove} disabled={deleting} style={btn.danger(deleting)}>{!deleting && <InlineIcon icon={Trash2} />}{deleting ? 'Deleting…' : 'Delete'}</button>
+            <button type="button" onClick={remove} disabled={deleting} title={deleting ? 'Deleting…' : 'Delete template'} aria-label="Delete template" style={{ ...btn.danger(deleting), padding: '8px 10px' }}><InlineIcon icon={Trash2} /></button>
           )}
           <button type="button" onClick={onClose} style={btn.secondary}>Cancel</button>
           <button type="button" onClick={submit} disabled={busy} style={btn.primary(busy)}>{!busy && <InlineIcon icon={Check} />}{busy ? 'Saving…' : 'Save'}</button>

@@ -6,6 +6,7 @@ import type { Stage, Pipeline } from '../../../../../types/crm';
 import { Layers, Plus, Trash2 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 const STAGE_TYPES = [
   { value: 'open', label: 'Open' },
@@ -154,9 +155,9 @@ export default function StagesSettings() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{s.probability ?? (s as any).default_probability ?? 0}%</span>
-                    <button onClick={() => remove(s)} disabled={!!busy[s.id]} style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '3px 9px', borderRadius: 6, fontSize: 11, cursor: 'pointer', opacity: busy[s.id] ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      {!busy[s.id] && <InlineIcon icon={Trash2} size={12} />}{busy[s.id] ? '…' : 'Delete'}
-                    </button>
+                    <IconButton danger label="Delete stage" onClick={() => remove(s)} disabled={!!busy[s.id]} style={{ width: 28, height: 28 }}>
+                      <InlineIcon icon={Trash2} size={14} />
+                    </IconButton>
                   </div>
                 </div>
               ))}

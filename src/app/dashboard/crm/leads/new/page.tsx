@@ -30,12 +30,9 @@ import {
   type LeadFormConfig,
 } from '../../../../../lib/crmLeadForm';
 import { useLeadOwnerAccess } from '../../../../../lib/leadOwnerAccess';
-import { Button, Eyebrow, Field, FormGrid, Input, PageHeader, Section as FormSection, Segmented, Select, T, Textarea, cardStyle, requiredMark, useIsCompact } from '../../../../../components/ui';
+import { Button, Eyebrow, Field, FormGrid, Input, PageHeader, Section as FormSection, Segmented, Select, T, Textarea, cardStyle, requiredMark, useIsCompact, IconButton } from '../../../../../components/ui';
 import { usePageTitle } from '../../../../../lib/pageTitle';
-import {
-  Building2, CalendarClock, Check, CheckCircle2, CheckSquare, Contact as ContactIcon, Info, LocateFixed, MapPin, Package, Plus, ShieldCheck,
-  Target, UserPlus, UserRound, Users, type LucideIcon,
-} from 'lucide-react';
+import { Building2, CalendarClock, Check, CheckCircle2, CheckSquare, Contact as ContactIcon, Info, LocateFixed, MapPin, Package, Plus, ShieldCheck, Target, UserPlus, UserRound, Users, type LucideIcon, Trash2, X } from 'lucide-react';
 import { InlineIcon } from '../../../../../components/ui/PageIcon';
 
 type UserOpt = UserOption;
@@ -1272,7 +1269,7 @@ export default function NewLeadPage() {
               onChange={(e) => setVisitAt(e.target.value)}
               style={{ flex: 1, minWidth: 0 }}
             />
-            {visitAt && <Button type="button" size="sm" onClick={() => setVisitAt('')}>Clear</Button>}
+            {visitAt && <IconButton label="Clear visit time" onClick={() => setVisitAt('')}><X size={15} strokeWidth={1.8} /></IconButton>}
           </div>
         </Field>
       </FormGrid>
@@ -1989,7 +1986,7 @@ function OtherContactRow({ row, onChange, onRemove, narrow }: {
         </Field>
       )}
       <Field label="Role"><Input placeholder="e.g. Procurement" value={row.role} onChange={(e) => onChange({ ...row, role: e.target.value })} /></Field>
-      <button type="button" onClick={onRemove} style={{ background: 'transparent', border: 'none', color: T.dim, cursor: 'pointer', fontSize: 12.5, textDecoration: 'underline', padding: '0 0 10px' }}>Remove</button>
+      <IconButton danger label="Remove" onClick={onRemove} style={{ marginBottom: 4 }}><Trash2 size={15} strokeWidth={1.8} /></IconButton>
     </div>
   );
 }
@@ -2021,9 +2018,7 @@ function ContactRow({ row, index, onChange, onRemove, canRemove, narrow }: {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 700, color: T.dim, textTransform: 'uppercase', letterSpacing: 0.3 }}>Person {index + 1}</span>
         {canRemove && (
-          <button type="button" onClick={onRemove} style={{ background: 'transparent', border: 'none', color: T.dim, cursor: 'pointer', fontSize: 12.5, textDecoration: 'underline', padding: 0 }}>
-            Remove
-          </button>
+          <IconButton danger label="Remove person" onClick={onRemove} style={{ width: 28, height: 28 }}><Trash2 size={14} strokeWidth={1.8} /></IconButton>
         )}
       </div>
 

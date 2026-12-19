@@ -29,7 +29,7 @@ import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../components/crm/layout/CrmPageToolbar';
-import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../components/ui';
+import { TOOLBAR_BTN_MIN_WIDTH, IconButton } from '../../../../components/ui';
 
 // One row from /api/v1/crm/locations — the per-tenant city allow-list
 // managed under Settings → Locations. We only care about the city name
@@ -381,8 +381,8 @@ export default function PeopleDirectoryPage() {
                     {r.address || <span style={{ color: 'var(--text-dim)' }}>—</span>}
                   </td>
                   <td style={{ ...tdStyle, textAlign: 'right' }}>
-                    <button onClick={() => setEditing(r)} style={rowBtn}><InlineIcon icon={Pencil} size={12} />Edit</button>
-                    <button onClick={() => handleDelete(r.id)} style={{ ...rowBtn, color: '#E11D48' }}><InlineIcon icon={Trash2} size={12} />Delete</button>
+                    <IconButton label="Edit" onClick={() => setEditing(r)} style={{ width: 28, height: 28 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                    <IconButton danger label="Delete" onClick={() => handleDelete(r.id)} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                   </td>
                 </tr>
               );
@@ -572,7 +572,6 @@ function TypePicker({
 // CLAUDE.md: "Inline styles (no CSS modules)".
 const thStyle: React.CSSProperties = { padding: '10px 12px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3 };
 const tdStyle: React.CSSProperties = { padding: '10px 12px', color: 'var(--text)' };
-const rowBtn: React.CSSProperties = { background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: 12, fontWeight: 600, cursor: 'pointer', marginLeft: 10, display: 'inline-flex', alignItems: 'center', gap: 4 };
 const btnPrimary: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, background: 'var(--primary)', color: '#fff', fontWeight: 700, fontSize: 13, border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 };
 const btnSecondary: React.CSSProperties = { padding: '8px 14px', borderRadius: 8, background: 'transparent', color: 'var(--text)', fontWeight: 600, fontSize: 13, border: '1px solid var(--border)', cursor: 'pointer', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 };
 const inputStyle: React.CSSProperties = { width: '100%', padding: '8px 10px', borderRadius: 8, background: 'var(--s2)', border: '1px solid var(--border)', color: 'var(--text)', fontSize: 13 };

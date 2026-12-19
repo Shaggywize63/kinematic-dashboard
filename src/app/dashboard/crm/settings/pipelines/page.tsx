@@ -6,6 +6,7 @@ import type { Pipeline } from '../../../../../types/crm';
 import { Ban, GitBranch, Plus, Star, Trash2 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 export default function PipelinesSettings() {
   const confirm = useConfirm();
@@ -115,20 +116,12 @@ export default function PipelinesSettings() {
                     <InlineIcon icon={Star} size={12} />Set default
                   </button>
                 )}
-                <button
-                  onClick={() => handleDeactivate(p)}
-                  disabled={!!busy[p.id + '_deact']}
-                  style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, fontSize: 11, cursor: 'pointer', opacity: busy[p.id + '_deact'] ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                >
-                  {!busy[p.id + '_deact'] && <InlineIcon icon={Ban} size={12} />}{busy[p.id + '_deact'] ? '...' : 'Deactivate'}
-                </button>
-                <button
-                  onClick={() => handleDelete(p)}
-                  disabled={!!busy[p.id + '_del'] || p.is_default}
-                  style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, fontSize: 11, cursor: p.is_default ? 'not-allowed' : 'pointer', opacity: (busy[p.id + '_del'] || p.is_default) ? 0.4 : 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                >
-                  {!busy[p.id + '_del'] && <InlineIcon icon={Trash2} size={12} />}{busy[p.id + '_del'] ? '...' : 'Delete'}
-                </button>
+                <IconButton label="Deactivate" onClick={() => handleDeactivate(p)} disabled={!!busy[p.id + '_deact']} style={{ width: 28, height: 28 }}>
+                  <InlineIcon icon={Ban} size={14} />
+                </IconButton>
+                <IconButton danger label={p.is_default ? 'The default pipeline cannot be deleted' : 'Delete pipeline'} onClick={() => handleDelete(p)} disabled={!!busy[p.id + '_del'] || p.is_default} style={{ width: 28, height: 28 }}>
+                  <InlineIcon icon={Trash2} size={14} />
+                </IconButton>
               </div>
             </div>
           ))}

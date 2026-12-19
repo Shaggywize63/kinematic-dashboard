@@ -162,6 +162,8 @@ button, [role="button"] { font-family: inherit; }
 .km-btn[data-variant="danger"]:not(:disabled):hover { filter: brightness(1.05); }
 .km-btn:focus-visible, .km-iconbtn:focus-visible, .km-chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
 .km-iconbtn:hover { background: var(--s3) !important; color: var(--text) !important; }
+.km-iconbtn-danger:hover { background: var(--red-w) !important; color: var(--red) !important; }
+.km-iconbtn:disabled:hover { background: transparent !important; }
 /* Pin toggle on a sidebar nav row. display:none at rest so it stays OUT of the
    accessibility tree — otherwise ~one button per nav item shows up in every
    getByRole/getByLabel query (breaking read-only button-count assertions and

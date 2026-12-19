@@ -33,7 +33,7 @@ import { usePanelOrder } from '../../../../../lib/crmPanelOrder';
 import { DealSectionsView, useDealSections } from '../../../../../components/crm/spark/DealSections';
 import { DealLinesCard, OrderValueStep } from '../../../../../components/crm/spark/DealLinesCard';
 import { useFieldHelpers } from '../../../../../lib/crm/useFieldHelpers';
-import { Badge } from '../../../../../components/ui';
+import { Badge, IconButton } from '../../../../../components/ui';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import DriveAttachments from '../../../../../components/crm/integrations/DriveAttachments';
 
@@ -594,15 +594,15 @@ export default function DealDetailPage() {
                   <InlineIcon icon={hasPipeline ? ArrowLeftRight : Plus} />
                   {hasPipeline ? 'Move pipeline' : 'Add to pipeline'}
                 </button>
-                <button onClick={() => setEditOpen(true)} style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Pencil} />Edit</button>
+                <button onClick={() => setEditOpen(true)} title="Edit deal" aria-label="Edit" style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 10px', borderRadius: 8, cursor: 'pointer', fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={Pencil} /></button>
                 {deal.status === 'open' && !isBmw && (
                   <button onClick={() => openCloseModal('won')} style={{ background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={CheckCircle2} />Close Deal</button>
                 )}
                 {deal.status !== 'open' && (
                   <button onClick={reopenDeal} disabled={reopening} style={{ background: 'var(--s3)', border: '1px solid var(--primary)', color: 'var(--primary)', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: reopening ? 'not-allowed' : 'pointer', opacity: reopening ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={RotateCcw} />{reopening ? 'Re-opening...' : 'Re-open Deal'}</button>
                 )}
-                <button onClick={handleDelete} disabled={deleting} style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '8px 14px', borderRadius: 8, cursor: deleting ? 'not-allowed' : 'pointer', opacity: deleting ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} />{deleting ? 'Deleting...' : 'Delete'}</button>
-                <button onClick={() => router.back()} style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={ArrowLeft} />Back</button>
+                <button onClick={handleDelete} disabled={deleting} title={deleting ? 'Deleting...' : 'Delete deal'} aria-label="Delete" style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '8px 10px', borderRadius: 8, cursor: deleting ? 'not-allowed' : 'pointer', opacity: deleting ? 0.6 : 1, display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={Trash2} /></button>
+                <button onClick={() => router.back()} title="Back" aria-label="Back" style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 10px', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={ArrowLeft} /></button>
               </div>
             </div>
             {deal.status === 'won' && (
@@ -1481,8 +1481,8 @@ function EditableLineItemsCard({ dealId }: { dealId: string }) {
                         </>
                       ) : (
                         <>
-                          <button onClick={() => startEdit(l)} disabled={busyId === l.id} style={smallBtnGhost}>Edit</button>{' '}
-                          <button onClick={() => remove(l.id)} disabled={busyId === l.id} style={smallBtnDanger}>Delete</button>
+                          <IconButton label="Edit" onClick={() => startEdit(l)} disabled={busyId === l.id} style={{ width: 28, height: 28 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                          <IconButton danger label="Delete" onClick={() => remove(l.id)} disabled={busyId === l.id} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                         </>
                       )}
                     </td>
@@ -1607,7 +1607,6 @@ const inlineInput: React.CSSProperties      = { width: '100%', boxSizing: 'borde
 const inlineInputRight: React.CSSProperties = { ...inlineInput, textAlign: 'right' };
 const smallBtnPrimary: React.CSSProperties  = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '5px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer' };
 const smallBtnGhost: React.CSSProperties    = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '5px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' };
-const smallBtnDanger: React.CSSProperties   = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '5px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600, cursor: 'pointer' };
 
 function Card({ title, children, icon }: { title: string; children: React.ReactNode; icon?: LucideIcon }) {
   return (

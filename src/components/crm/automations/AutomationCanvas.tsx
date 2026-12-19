@@ -544,7 +544,7 @@ export default function AutomationCanvas() {
               </button>
               <span style={{ fontSize: 12, color: 'var(--text-dim)', fontWeight: 600 }}>{cur.active ? 'Active' : 'Paused'}</span>
               <button onClick={saveFlow} disabled={saving} style={{ ...btnPrimary, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{!saving && <InlineIcon icon={Check} />}{saving ? 'Saving…' : 'Save flow'}</button>
-              <button onClick={deleteFlow} disabled={busy} style={{ ...btnDanger, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} />Delete</button>
+              <button onClick={deleteFlow} disabled={busy} title="Delete flow" aria-label="Delete flow" style={{ ...btnDanger, display: 'inline-flex', alignItems: 'center', paddingLeft: 10, paddingRight: 10 }}><InlineIcon icon={Trash2} /></button>
             </>
           ) : <div style={{ fontSize: 13, color: 'var(--text-dim)' }}>Select a flow, or create a new one.</div>}
         </div>
@@ -665,7 +665,7 @@ export default function AutomationCanvas() {
                   </div>
                 </Field>
                 <Note>A wait turns this flow into a <b>timed sequence</b> — the steps run in order and pause here until due (saved to the Sequences engine).</Note>
-                <button onClick={() => removeAction(i)} style={{ ...btnGhostSm, color: '#ef4444', border: 'none', marginTop: 12, padding: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} size={14} />Remove this wait</button>
+                <button onClick={() => removeAction(i)} title="Remove this wait" aria-label="Remove this wait" style={{ ...btnGhostSm, color: '#ef4444', border: 'none', marginTop: 12, padding: 0, display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={Trash2} size={16} /></button>
               </Inspector>
             );
           }
@@ -697,7 +697,7 @@ export default function AutomationCanvas() {
                 <button onClick={() => setConds([...conds, { field: '', op: '=', value: '' }])} style={{ ...btnDashed, width: '100%', marginTop: 4 }}><InlineIcon icon={Plus} />Add condition</button>
                 <div style={{ height: 10 }} />
                 <Note>A branch gate turns this flow into a <b>sequence</b> — on save, a failing condition stops the run here (saved to the Sequences engine).</Note>
-                <button onClick={() => removeAction(i)} style={{ ...btnGhostSm, color: '#ef4444', border: 'none', marginTop: 12, padding: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} size={14} />Remove this branch</button>
+                <button onClick={() => removeAction(i)} title="Remove this branch" aria-label="Remove this branch" style={{ ...btnGhostSm, color: '#ef4444', border: 'none', marginTop: 12, padding: 0, display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={Trash2} size={16} /></button>
               </Inspector>
             );
           }
@@ -712,7 +712,7 @@ export default function AutomationCanvas() {
               <ActionConfig action={a.action_type} cfg={a.action_config}
                 setCfg={(p) => patchAction(i, { action_config: { ...a.action_config, ...p } })}
                 users={users} pipelines={pipelines} emailTemplates={emailTemplates} waTemplates={waTemplates} stagesForPipeline={stagesFor} leadStages={leadStages} />
-              <button onClick={() => removeAction(i)} style={{ ...btnGhostSm, color: '#ef4444', border: 'none', marginTop: 12, padding: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} size={14} />Remove this action</button>
+              <button onClick={() => removeAction(i)} title="Remove this action" aria-label="Remove this action" style={{ ...btnGhostSm, color: '#ef4444', border: 'none', marginTop: 12, padding: 0, display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={Trash2} size={16} /></button>
             </Inspector>
           );
         })()}

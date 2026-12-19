@@ -10,6 +10,7 @@ import type { CustomField } from '../../../../../types/crm';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarLeft, CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
+import { IconButton } from '@/components/ui';
 
 export default function CustomObjectRecordsPage() {
   const confirm = useConfirm();
@@ -121,8 +122,8 @@ export default function CustomObjectRecordsPage() {
                     })}
                   </div>
                 </div>
-                <button onClick={() => { setEditing(rec); setShowForm(false); }} style={{ ...btnSmallGhost, display: 'inline-flex', alignItems: 'center', gap: 4 }}><InlineIcon icon={Pencil} size={12} />Edit</button>
-                <button onClick={() => remove(rec)} style={{ ...btnSmallDanger, display: 'inline-flex', alignItems: 'center', gap: 4 }}><InlineIcon icon={Trash2} size={12} />Delete</button>
+                <IconButton label="Edit" onClick={() => { setEditing(rec); setShowForm(false); }} style={{ width: 28, height: 28 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                <IconButton danger label="Delete" onClick={() => remove(rec)} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
               </div>
             ))}
           </div>
@@ -240,4 +241,3 @@ const fieldLabel: React.CSSProperties = { display: 'block', fontSize: 11, fontWe
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 };
 const btnGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13 };
 const btnSmallGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };
-const btnSmallDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };

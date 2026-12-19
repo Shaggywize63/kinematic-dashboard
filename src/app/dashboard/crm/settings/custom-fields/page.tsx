@@ -19,6 +19,7 @@ import { Check, ListChecks, Lock, Pencil, Plus, RotateCcw, Trash2 } from 'lucide
 import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import FieldTypePicker from '../../../../../components/crm/shared/FieldTypePicker';
+import { IconButton } from '@/components/ui';
 
 // 'product' has NO entry in BUILTIN_FIELDS below on purpose: product forms do not consult the built-in
 // field-override resolver, so offering hide / relabel toggles for Reference, Price, Tax % etc. would show
@@ -1273,13 +1274,14 @@ export default function CustomFieldsPage() {
                           <td style={td}>
                             {f ? (
                               <div style={{ display: 'flex', gap: 6 }}>
-                                <button
+                                <IconButton
+                                  label="Edit"
                                   onClick={() => setEditing({ entity: g.entity, key: f.key, label: effLabel, required: effRequired, hidden: effHidden })}
                                   disabled={saving}
-                                  style={{ ...btnSmall, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                  style={{ width: 28, height: 28 }}
                                 >
-                                  {!saving && <InlineIcon icon={Pencil} size={12} />}{saving ? '…' : 'Edit'}
-                                </button>
+                                  <InlineIcon icon={Pencil} size={14} />
+                                </IconButton>
                                 {overridden && (
                                   <button
                                     onClick={() => resetOverride(g.entity, f.key)}
@@ -1293,8 +1295,8 @@ export default function CustomFieldsPage() {
                               </div>
                             ) : (
                               <>
-                                <button onClick={() => startEditCustom(c!)} disabled={!!busy[c!.id]} style={{ ...btnSmall, marginRight: 6, display: 'inline-flex', alignItems: 'center', gap: 4 }}><InlineIcon icon={Pencil} size={12} />Edit</button>
-                                <button onClick={() => remove(c!)} disabled={!!busy[c!.id]} style={{ ...btnSmallDanger, opacity: busy[c!.id] ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{!busy[c!.id] && <InlineIcon icon={Trash2} size={12} />}{busy[c!.id] ? '...' : 'Delete'}</button>
+                                <IconButton label="Edit" onClick={() => startEditCustom(c!)} disabled={!!busy[c!.id]} style={{ width: 28, height: 28, marginRight: 4 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                                <IconButton danger label="Delete" onClick={() => remove(c!)} disabled={!!busy[c!.id]} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                               </>
                             )}
                           </td>
@@ -1619,9 +1621,7 @@ function GripIcon({ size = 14 }: { size?: number }) {
 const input: React.CSSProperties = { background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 12px', borderRadius: 8, fontSize: 13 };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 };
 const btnFilter: React.CSSProperties = { padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, border: '1px solid var(--border)', cursor: 'pointer' };
-const btnSmall: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };
 const btnSmallGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 8px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };
-const btnSmallDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };
 const th: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', color: 'var(--text-dim)', fontSize: 11, textTransform: 'uppercase', fontWeight: 700, borderBottom: '1px solid var(--border)' };
 const td: React.CSSProperties = { padding: '8px 10px', color: 'var(--text)', borderBottom: '1px solid var(--border)' };
 

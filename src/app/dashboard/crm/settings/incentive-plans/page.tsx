@@ -24,9 +24,8 @@ import { api } from '../../../../../lib/api';
 import { crmProducts } from '../../../../../lib/crmApi';
 import { useClient } from '../../../../../context/ClientContext';
 import { usePageTitle } from '../../../../../lib/pageTitle';
-import {
-  Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, T, useIsCompact,
-} from '../../../../../components/ui';
+import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, T, useIsCompact, IconButton } from '../../../../../components/ui';
+import { Eye, Pencil, Trash2 } from 'lucide-react';
 
 interface Slab { minQty: number; maxQty: number | null; ratePerUnit: number }
 interface Version {
@@ -365,12 +364,12 @@ function VersionRow({ v, compact, onEdit, onRemove, disabled }: {
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-        <Button variant="secondary" size="sm" onClick={onEdit} disabled={disabled}>
-          {v.in_effect ? 'View' : 'Edit'}
-        </Button>
+        <IconButton label={v.in_effect ? 'View' : 'Edit'} onClick={onEdit} disabled={disabled}>
+          {v.in_effect ? <Eye size={15} strokeWidth={1.8} /> : <Pencil size={15} strokeWidth={1.8} />}
+        </IconButton>
         {/* Only a scheduled version can be removed; the server refuses the rest. */}
         {!v.in_effect && (
-          <Button variant="ghost" size="sm" onClick={onRemove} disabled={disabled}>Remove</Button>
+          <IconButton danger label="Remove version" onClick={onRemove} disabled={disabled}><Trash2 size={15} strokeWidth={1.8} /></IconButton>
         )}
       </div>
     </div>
@@ -475,13 +474,14 @@ function Editor({ draft, setDraft, products, problem, needsConfirm, saving, comp
                 onChange={(e) => setSlab(i, { ratePerUnit: Math.max(0, Number(e.target.value) || 0) })}
               />
             </Field>
-            <Button
-              variant="ghost" size="sm"
+            <IconButton
+              danger
+              label="Remove slab"
               onClick={() => set({ slabs: draft.slabs.filter((_, j) => j !== i) })}
               disabled={draft.slabs.length <= 1}
             >
-              Remove
-            </Button>
+              <Trash2 size={15} strokeWidth={1.8} />
+            </IconButton>
           </div>
         ))}
       </div>

@@ -6,7 +6,7 @@ import { crmAccounts, type AccountUpdate } from '../../../lib/crmApi';
 import type { Contact } from '../../../types/crm';
 import { getStoredUser } from '../../../lib/auth';
 import { apiErrorText, personName, rows } from '../../../lib/sparkAccounts';
-import { Button, Select, T, Textarea } from '../../ui';
+import { Button, Select, T, Textarea, IconButton } from '../../ui';
 import OwnerAvatar from '../shared/OwnerAvatar';
 import { fmtIST, relTime } from '../lead-detail/format';
 
@@ -180,9 +180,9 @@ function UpdateRow({ u, contacts, canEdit, canDelete, onEdit, onDelete }: {
           )}
           <span style={{ fontSize: 10, color: T.dim }} title={fmtIST(u.created_at)}>{relTime(u.created_at)}</span>
           {!editing && (canEdit || canDelete) && (
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 10 }}>
-              {canEdit && <button style={{ ...link, display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={() => { setText(u.body); setCid(u.contact_id || ''); setEditing(true); }}><Pencil size={12} strokeWidth={2} aria-hidden />Edit</button>}
-              {canDelete && !confirmDel && <button style={{ ...link, color: T.red, display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={() => setConfirmDel(true)}><Trash2 size={12} strokeWidth={2} aria-hidden />Delete</button>}
+            <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
+              {canEdit && <IconButton label="Edit update" onClick={() => { setText(u.body); setCid(u.contact_id || ''); setEditing(true); }} style={{ width: 24, height: 24 }}><Pencil size={13} strokeWidth={1.8} aria-hidden /></IconButton>}
+              {canDelete && !confirmDel && <IconButton danger label="Delete update" onClick={() => setConfirmDel(true)} style={{ width: 24, height: 24 }}><Trash2 size={13} strokeWidth={1.8} aria-hidden /></IconButton>}
               {canDelete && confirmDel && (
                 <>
                   <span style={{ fontSize: 11, color: T.dim }}>Delete?</span>

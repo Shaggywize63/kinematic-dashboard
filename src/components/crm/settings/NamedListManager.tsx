@@ -1,11 +1,11 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
 import { isB2bClientActive } from '../../../lib/b2bClient';
 import { apiErrorText } from '../../../lib/sparkAccounts';
 import { usePageTitle } from '../../../lib/pageTitle';
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, T } from '../../ui';
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, T, IconButton } from '../../ui';
 import type { NamedListItem } from '../../../types/crm';
 
 // A small master-list manager (name, description, product count, on/off) used by Settings -> Makes and Settings -> Brands
@@ -275,8 +275,8 @@ export default function NamedListManager({ noun, nounPlural, title, description,
                           </span>
                         ) : (
                           <>
-                            <Button size="sm" variant="secondary" onClick={() => startEdit(it)} style={{ marginRight: 6 }} aria-label={`Edit ${it.name}`}>Edit</Button>
-                            <Button size="sm" variant="ghost" onClick={() => { setConfirmId(it.id); setRowErr(it.id, ''); }} aria-label={`Delete ${it.name}`}>Delete</Button>
+                            <IconButton label={`Edit ${it.name}`} onClick={() => startEdit(it)} style={{ width: 28, height: 28, marginRight: 4 }}><Pencil size={14} strokeWidth={1.8} /></IconButton>
+                            <IconButton danger label={`Delete ${it.name}`} onClick={() => { setConfirmId(it.id); setRowErr(it.id, ''); }} style={{ width: 28, height: 28 }}><Trash2 size={14} strokeWidth={1.8} /></IconButton>
                           </>
                         )}
                       </td>

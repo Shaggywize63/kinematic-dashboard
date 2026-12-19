@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowLeftRight, Package, Plus, X } from 'lucide-react';
+import { ArrowLeftRight, Package, Plus, Trash2 } from 'lucide-react';
 import { crmLeads, crmProducts } from '../../lib/crmApi';
 import { useClient } from '../../context/ClientContext';
 import type { Product } from '../../types/crm';
 import { STEEL_DEALER_CLIENT_IDS, BMW_CLIENT_ID } from '../../lib/clientFeatures';
+import { IconButton } from '@/components/ui';
 
 interface Props {
   leadId: string;
@@ -322,13 +323,13 @@ export default function LeadConvertModal({ leadId, defaultDealName, open, onClos
                             ))}
                           </select>
                         </Field>
-                        <button
-                          type="button"
+                        <IconButton
+                          danger
+                          label={lines.length === 1 ? 'At least one line is required' : 'Remove this product'}
                           onClick={() => removeLine(l.rowId)}
                           disabled={lines.length === 1}
-                          title={lines.length === 1 ? 'At least one line is required' : 'Remove this product'}
-                          style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '8px 12px', borderRadius: 8, fontSize: 12, cursor: lines.length === 1 ? 'not-allowed' : 'pointer', opacity: lines.length === 1 ? 0.4 : 1, display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                        ><X aria-hidden size={13} strokeWidth={2} />Remove</button>
+                          style={{ width: 36, height: 36 }}
+                        ><Trash2 aria-hidden size={15} strokeWidth={1.8} /></IconButton>
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${isBmw ? 2 : 3}, 1fr)`, gap: 8 }}>
                         <Field label="Pieces">

@@ -132,14 +132,15 @@ function WebsiteChatsPageInner() {
         <button
           onClick={() => load(search)}
           disabled={loading}
+          title="Refresh"
+          aria-label="Refresh"
           style={{
             border: '1px solid var(--border)', background: 'var(--s2)', color: 'var(--text)',
-            borderRadius: 9, padding: '7px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexShrink: 0,
+            borderRadius: 9, padding: '7px 10px', fontSize: 13, fontWeight: 700, cursor: 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
           }}
         >
           <span style={{ display: 'inline-flex', transform: loading ? 'rotate(360deg)' : 'none', transition: 'transform .6s' }}><InlineIcon icon={RefreshCw} /></span>
-          Refresh
         </button>
       </CrmToolbarRight>
 

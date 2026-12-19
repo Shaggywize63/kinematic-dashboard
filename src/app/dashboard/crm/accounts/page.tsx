@@ -11,7 +11,7 @@ import { useViewPrefs } from '../../../../lib/crmViewPrefs';
 import { useCrmDateRange } from '../../../../stores/crmDateRangeStore';
 import { useFieldHelpers } from '../../../../lib/crm/useFieldHelpers';
 import { isB2bClientActive } from '../../../../lib/b2bClient';
-import { Badge, Button, Input, T } from '../../../../components/ui';
+import { Badge, Button, Input, T, IconButton } from '../../../../components/ui';
 import { usePageTitle } from '../../../../lib/pageTitle';
 import { CrmToolbarLeft, CrmToolbarRight } from '../../../../components/crm/layout/CrmPageToolbar';
 
@@ -128,7 +128,7 @@ export default function AccountsListPage() {
             style={{ paddingLeft: 34 }}
           />
         </div>
-        {q && <Button size="sm" variant="ghost" onClick={clearSearch} icon={<X size={14} strokeWidth={1.8} />}>Clear</Button>}
+        {q && <IconButton label="Clear search" onClick={clearSearch}><X size={15} strokeWidth={1.8} /></IconButton>}
         {debouncedQ && pagination && (
           <span style={{ fontSize: 12.5, color: T.dim }} aria-live="polite">{total.toLocaleString('en-IN')} {total === 1 ? 'match' : 'matches'}</span>
         )}

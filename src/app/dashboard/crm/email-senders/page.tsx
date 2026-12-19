@@ -9,6 +9,7 @@ import { CheckCircle2, Hourglass, MailCheck, MailPlus, RotateCcw, Send, Star, Tr
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../lib/pageTitle';
+import { IconButton } from '@/components/ui';
 
 /**
  * Verified sender addresses for outbound email.
@@ -219,7 +220,7 @@ export default function EmailSendersPage() {
                     {r.verified_at && !r.is_default && (
                       <button onClick={() => setDefault(r.id)} style={btnGhost}><InlineIcon icon={Star} size={12} />Set default</button>
                     )}
-                    <button onClick={() => remove(r.id, r.email)} style={{ ...btnGhost, color: 'var(--primary)', marginLeft: 4 }}><InlineIcon icon={Trash2} size={12} />Remove</button>
+                    <IconButton danger label={`Remove ${r.email}`} onClick={() => remove(r.id, r.email)} style={{ width: 28, height: 28, marginLeft: 4, verticalAlign: 'middle' }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                   </Td>
                 </tr>
               ))}

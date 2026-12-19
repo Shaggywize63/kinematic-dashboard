@@ -304,13 +304,13 @@ export default function LeadAnalyticsSection() {
                     aria-label="Remove widget"
                     style={{
                       position: 'absolute', top: 2, right: 4, zIndex: 11,
-                      height: 20, padding: '0 8px', borderRadius: 4,
+                      height: 20, width: 20, padding: 0, borderRadius: 4,
                       background: '#ef4444', color: '#fff', border: 'none',
                       fontSize: 10, fontWeight: 700, letterSpacing: 0.4, cursor: 'pointer',
-                      display: 'inline-flex', alignItems: 'center', gap: 4,
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     }}
                   >
-                    <X aria-hidden size={11} strokeWidth={2.5} />REMOVE
+                    <X aria-hidden size={13} strokeWidth={2.5} />
                   </button>
                 </>
               )}

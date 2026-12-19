@@ -617,7 +617,7 @@ function ActivitiesPageInner() {
               onClick={() => { setView('all'); setStatusFilter(''); }}
               style={{
                 background: 'transparent', border: '1px dashed var(--border)',
-                color: 'var(--text-dim)', padding: '4px 10px',
+                color: 'var(--text-dim)', padding: '4px 6px',
                 borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: 'pointer',
                 display: 'inline-flex', alignItems: 'center', gap: 4,
                 visibility: (view !== 'all' || !!statusFilter) ? 'visible' : 'hidden',
@@ -625,8 +625,9 @@ function ActivitiesPageInner() {
               tabIndex={(view !== 'all' || !!statusFilter) ? 0 : -1}
               aria-hidden={!(view !== 'all' || !!statusFilter)}
               title="Clear the tile filter — show all activities again"
+              aria-label="Clear filter"
             >
-              <InlineIcon icon={X} size={12} />Clear filter
+              <InlineIcon icon={X} size={14} />
             </button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
@@ -772,9 +773,10 @@ function ActivitiesPageInner() {
               {filtersActive && (
                 <button
                   onClick={() => { setPage(1); setFeFilter(''); setAccountFilterId(''); setAccountFilterLabel(''); }}
-                  style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '6px 12px', borderRadius: 6, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                  style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '5px 7px', borderRadius: 6, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                   title={spark ? 'Clear the user and account filters' : 'Clear FE filter (state/city is in the header filter)'}
-                ><InlineIcon icon={FilterX} size={12} />{spark ? 'Clear filters' : 'Clear FE'}</button>
+                  aria-label={spark ? 'Clear filters' : 'Clear FE filter'}
+                ><InlineIcon icon={FilterX} size={14} /></button>
               )}
             </>
           )}
@@ -1072,8 +1074,8 @@ function ActivitiesPageInner() {
                   {/* Edit is available regardless of status — reps need to fix
                       typos, update notes, push out the due_at, etc., on both
                       planned and completed/reopened rows. */}
-                  <button onClick={() => setEditing(a)} disabled={busyId === a.id} style={btnGhost}>
-                    <InlineIcon icon={Pencil} size={12} />Edit
+                  <button onClick={() => setEditing(a)} disabled={busyId === a.id} style={btnGhost} title="Edit activity" aria-label="Edit activity">
+                    <InlineIcon icon={Pencil} size={14} />
                   </button>
                   {(a as any).status !== 'cancelled' && !a.completed_at && (
                     <button onClick={() => updateStatus(a, 'cancelled')} disabled={busyId === a.id} style={btnGray}>
