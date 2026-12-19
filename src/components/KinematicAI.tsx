@@ -925,6 +925,23 @@ Be elite, professional, and data-driven. Use **bold** for key metrics. Proactive
             <div ref={endRef} />
           </div>
 
+          {/* Why the mic stopped. useSpeechRecognition already maps every
+              SpeechRecognitionErrorEvent to a line a rep can act on, but
+              nothing rendered it — a blocked mic or a dropped voice-service
+              connection just flipped `listening` back to false in silence,
+              which is the single most common "voice doesn't work" report. */}
+          {speech.error && (
+            <div style={{
+              padding: isMobile ? '8px 12px' : '8px 16px',
+              background: C.s2, borderTop: `1px solid ${C.border}`,
+              display: 'flex', gap: 7, alignItems: 'flex-start',
+              flexShrink: 0, fontSize: 12, lineHeight: 1.45, color: C.grayd,
+            }} role="status">
+              <span aria-hidden style={{ color: C.red, flexShrink: 0, fontWeight: 700 }}>!</span>
+              <span>{speech.error}</span>
+            </div>
+          )}
+
           <div style={{
             padding: isMobile ? '10px 12px' : '14px 16px',
             background: C.s2, borderTop: `1px solid ${C.border}`,
@@ -953,29 +970,36 @@ Be elite, professional, and data-driven. Use **bold** for key metrics. Proactive
               }
             />
 
-            {speech.supported && (
-              <button
-                onClick={() => speech.listening ? speech.stop() : speech.start()}
-                disabled={busy || capped}
-                title={speech.listening ? 'Stop listening' : 'Speak'}
-                aria-label="Voice input"
-                style={{
-                  background: speech.listening ? C.red : C.s3,
-                  border: `1px solid ${speech.listening ? C.red : C.border}`,
-                  borderRadius: 14,
-                  width: isMobile ? 40 : 44, height: isMobile ? 40 : 44,
-                  color: speech.listening ? '#fff' : C.white,
-                  cursor: (busy || capped) ? 'not-allowed' : 'pointer',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  flexShrink: 0,
-                  opacity: capped ? 0.4 : 1,
-                  animation: speech.listening ? 'km-mic-pulse 1.2s infinite' : 'none',
-                  transition: 'all 0.2s',
-                }}
-              >
-                <Icon d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v1a7 7 0 0 1-14 0v-1 M12 18v4 M8 22h8" size={18} />
-              </button>
-            )}
+            {/* The mic is ALWAYS rendered. It used to be hidden behind
+                `speech.supported`, so on a browser without the Web Speech API
+                (Firefox, and any Chromium build with it compiled out) the
+                control simply vanished — indistinguishable from "voice is
+                broken" and impossible to report usefully. A disabled button
+                that says why is the smaller sin, and it keeps the composer's
+                layout identical across browsers. */}
+            <button
+              onClick={() => speech.listening ? speech.stop() : speech.start()}
+              disabled={busy || capped || !speech.supported}
+              title={!speech.supported
+                ? 'Voice input needs Chrome, Edge or Safari — this browser doesn’t support speech recognition.'
+                : speech.listening ? 'Stop listening' : 'Speak'}
+              aria-label="Voice input"
+              style={{
+                background: speech.listening ? C.red : C.s3,
+                border: `1px solid ${speech.listening ? C.red : C.border}`,
+                borderRadius: 14,
+                width: isMobile ? 40 : 44, height: isMobile ? 40 : 44,
+                color: speech.listening ? '#fff' : C.white,
+                cursor: (busy || capped || !speech.supported) ? 'not-allowed' : 'pointer',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                flexShrink: 0,
+                opacity: (capped || !speech.supported) ? 0.4 : 1,
+                animation: speech.listening ? 'km-mic-pulse 1.2s infinite' : 'none',
+                transition: 'all 0.2s',
+              }}
+            >
+              <Icon d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M19 10v1a7 7 0 0 1-14 0v-1 M12 18v4 M8 22h8" size={18} />
+            </button>
 
             <button
               onClick={() => void send()}
