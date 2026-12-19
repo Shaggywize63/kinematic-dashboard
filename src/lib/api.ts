@@ -733,6 +733,60 @@ export interface FormSubmissionExport {
   signed_url_ttl_seconds: number;
 }
 
+// ── DPDP compliance: per-client retention config + rep self-service DSR ────
+// Mirrors services/crm/retentionConfig.service.ts and
+// services/crm/dsrSelfService.service.ts in the Kinematic backend exactly —
+// both routes answer with the bare object (no {success,data} envelope).
+export type RetentionPreset = '90d' | '1yr' | '3yr' | 'custom' | 'contract_end';
+export interface RetentionCategoryConfig {
+  preset: RetentionPreset;
+  /** Only meaningful when preset === 'custom'. Days, 1-3650. */
+  custom_days?: number | null;
+}
+export type RetentionCategory = 'leads' | 'gps' | 'selfie' | 'voice';
+export interface RetentionConfig {
+  /** When true, the purge engine skips every category for this client entirely. */
+  legal_hold: boolean;
+  leads: RetentionCategoryConfig;
+  gps: RetentionCategoryConfig;
+  selfie: RetentionCategoryConfig;
+  voice: RetentionCategoryConfig;
+  updated_at?: string;
+  updated_by?: string | null;
+}
+export interface RetentionConfigResponse { config: RetentionConfig; isDefault: boolean }
+/** What a 409 carries when a shortening edit would make rows immediately purge-eligible. */
+export interface RetentionConfirmNeeded { error: string; newlyEligible: Partial<Record<RetentionCategory, number>> }
+
+export type DsrRequestType = 'correction' | 'erasure';
+export type DsrRequestStatus = 'open' | 'in_progress' | 'resolved' | 'rejected';
+export interface DsrRequest {
+  id: string;
+  org_id: string;
+  client_id: string | null;
+  requested_by: string;
+  request_type: DsrRequestType;
+  details: string;
+  status: DsrRequestStatus;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  resolution_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+/** Live export of a rep's own data — GET /crm/dsr/export. Row shapes are whatever
+ *  the backend selected (display-only here, so left loose rather than duplicated). */
+export interface DsrExportBundle {
+  generated_at: string;
+  leads_owned: Array<Record<string, unknown>>;
+  contacts_owned: Array<Record<string, unknown>>;
+  location_trail: Array<Record<string, unknown>>;
+  visits: Array<Record<string, unknown>>;
+  attendance: Array<Record<string, unknown>>;
+  call_recordings: Array<Record<string, unknown>>;
+  consents: Array<Record<string, unknown>>;
+}
+
 class ApiClient {
   private baseUrl: string;
 
@@ -1441,6 +1495,44 @@ class ApiClient {
     const qs = allowRetroactive ? '?allow_retroactive=true' : '';
     return this.delete<any>(`/api/v1/incentives/plans/${id}${qs}`);
   }
+
+  // ── DPDP: per-client data-retention config (admin-only) ──────────────────
+  // Scoped by the already-global X-Client-Id header; with no client selected
+  // the backend 400s "Select a client…" — callers should catch that status
+  // and ask the admin to pick one rather than showing a generic error.
+  getRetentionConfig() {
+    return this.get<RetentionConfigResponse>('/api/v1/crm/retention-config', { noCache: true } as RequestInit);
+  }
+  /**
+   * A shortening edit (a window moved down, making already-stored rows
+   * immediately purge-eligible) is refused with a 409 carrying
+   * `{ error, newlyEligible }` (see RetentionConfirmNeeded) unless the body
+   * also carries `confirm: true`.
+   */
+  updateRetentionConfig(body: Partial<Pick<RetentionConfig, 'legal_hold' | 'leads' | 'gps' | 'selfie' | 'voice'>> & { confirm?: boolean }) {
+    return this.patch<{ config: RetentionConfig }>('/api/v1/crm/retention-config', body);
+  }
+
+  // ── DPDP: rep self-service Data Subject Rights ────────────────────────────
+  // The caller's OWN data — no admin approval needed for the export; a
+  // correction/erasure ask becomes a dsr_requests row for the client's admins.
+  getMyDataExport() {
+    return this.get<DsrExportBundle>('/api/v1/crm/dsr/export', { noCache: true } as RequestInit);
+  }
+  createDsrRequest(body: { request_type: DsrRequestType; details: string }) {
+    return this.post<DsrRequest>('/api/v1/crm/dsr/requests', body);
+  }
+  getMyDsrRequests() {
+    return this.get<DsrRequest[]>('/api/v1/crm/dsr/requests', { noCache: true } as RequestInit);
+  }
+  // Admin triage — every request for the org/client, optionally filtered to one status.
+  getDsrRequestsAdmin(status?: DsrRequestStatus) {
+    return this.get<DsrRequest[]>(`/api/v1/crm/dsr/requests/admin${this.sanitizeParams(status ? { status } : undefined)}`, { noCache: true } as RequestInit);
+  }
+  updateDsrRequestStatus(id: string, body: { status: DsrRequestStatus; note?: string }) {
+    return this.patch<DsrRequest>(`/api/v1/crm/dsr/requests/${id}`, body);
+  }
+
   getActivityFeed() {
     return this.get('/api/v1/analytics/activity-feed');
   }
