@@ -347,14 +347,17 @@ test.describe('Daily Travel Report — Employee day', () => {
     await expect(r.nth(5)).toContainText('Dealer Visit');
     await expect(r.nth(5)).toContainText('20m');
     await expect(r.nth(6)).toContainText('8 km');
-    await expect(r.nth(6)).toContainText('straight line'); // a leg with no GPS trail says so
+    // A leg with no GPS trail says so AND says what it costs: the distance is point-to-point, not by road.
+    await expect(r.nth(6)).toContainText('straight-line distance, not by road (no GPS)');
     await expect(r.nth(7)).toContainText(/06:05\s*pm/i);
 
-    // Visits and halts carry the number their map marker has (one count, in time order).
-    await expect(r.nth(2).getByLabel(/^Stop \d/)).toHaveAttribute('aria-label', 'Stop 1');
-    await expect(r.nth(4).getByLabel(/^Stop \d/)).toHaveAttribute('aria-label', 'Stop 2');
-    await expect(r.nth(5).getByLabel(/^Stop \d/)).toHaveAttribute('aria-label', 'Stop 3');
-    await expect(r.nth(0).getByLabel(/^Stop \d/)).toHaveCount(0);
+    // Visits and halts carry the number their map marker has (one count, in time order),
+    // and the label names the kind it numbers so it matches the chip on the same row.
+    const marker = /^(Halt|Visit) \d/;
+    await expect(r.nth(2).getByLabel(marker)).toHaveAttribute('aria-label', 'Visit 1');
+    await expect(r.nth(4).getByLabel(marker)).toHaveAttribute('aria-label', 'Halt 2');
+    await expect(r.nth(5).getByLabel(marker)).toHaveAttribute('aria-label', 'Visit 3');
+    await expect(r.nth(0).getByLabel(marker)).toHaveCount(0);
   });
 
   test('the same ordering holds in the pure timeline builder (any order in, time order out)', async () => {
@@ -363,6 +366,47 @@ test.describe('Daily Travel Report — Employee day', () => {
     expect(items.map((i) => i.kind)).toEqual(EXPECTED_KINDS);
     expect(items.map((i) => i.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(items.map((i) => i.marker)).toEqual([null, null, 1, null, 2, 3, null, null]);
+  });
+
+  // Every leg in DAY has a labelled endpoint, which is why the unlabelled path went
+  // uncovered: it used to render the bare word "Stop", so a row read "Stop → Stop",
+  // naming nothing the reader could look up.
+  test('a leg between halts names them by the number the halt row and the map marker carry', async () => {
+    const H1 = { lat: 13.07, lng: 80.23 };
+    const H2 = { lat: 13.09, lng: 80.25 };
+    const day = {
+      ...DAY,
+      travel: { total_km: 12, method: 'mixed', legs: [
+        leg(0, 3, 'gps_trail',    { kind: 'checkin', at: at('09:12'), ...P.home, label: 'Check-in' }, { at: at('09:40'), ...H1 }),
+        leg(1, 5, 'straight_line', { at: at('10:00'), ...H1 },                                        { at: at('10:40'), ...H2 }),
+        leg(2, 4, 'gps_trail',    { at: at('11:00'), ...H2 }, { kind: 'checkout', at: at('18:05'), ...P.home, label: 'Check-out' }),
+      ] },
+      visits: [],
+      halts: [
+        { index: 0, start_at: at('09:40'), end_at: at('10:00'), minutes: 20, ...H1, points: 4 },
+        { index: 1, start_at: at('10:40'), end_at: at('11:00'), minutes: 20, ...H2, points: 3 },
+      ],
+    };
+    const items = buildTimeline(readDailyReport({ success: true, data: day })!);
+    expect(items.filter((i) => i.kind === 'travel').map((i) => i.detail)).toEqual([
+      'Check-in → Halt 1',
+      'Halt 1 → Halt 2 · straight-line distance, not by road (no GPS)',
+      'Halt 2 → Check-out',
+    ]);
+    // The numbers the legs point at are the ones the halt rows actually carry.
+    expect(items.filter((i) => i.kind === 'halt').map((i) => i.marker)).toEqual([1, 2]);
+  });
+
+  test('a leg ending where no halt stands stays vague instead of inventing a number', async () => {
+    const day = {
+      ...DAY,
+      travel: { total_km: 5, method: 'none', legs: [
+        leg(0, 5, 'none', { kind: 'checkin', at: at('09:12'), ...P.home, label: 'Check-in' }, { at: at('10:00'), lat: 11.1, lng: 75.5 }),
+      ] },
+      visits: [], halts: [],
+    };
+    const items = buildTimeline(readDailyReport({ success: true, data: day })!);
+    expect(items.find((i) => i.kind === 'travel')!.detail).toBe('Check-in → a halt · distance unknown (no GPS recorded)');
   });
 
   test('routeEndpoints resolves start/end from the check-in leg, the GPS trail, or the leg ends — so S/E always show when the day moved', async () => {
@@ -493,7 +537,7 @@ test.describe('Daily Travel Report — Employee day', () => {
     expect(body[1][C.place]).toBe(`${PUNCH_IN} → ${NAME}`);
     expect(body[2].slice(C.event, C.lng + 1)).toEqual(['Visit', `${DATE} 10:05`, `${DATE} 10:23`, '18m', '18', '', '', 'Customer Visit', NAME, '13.05', '80.2']);
     expect(body[4].slice(C.event, C.lng + 1)).toEqual(['Halt', `${DATE} 12:30`, `${DATE} 12:52`, '22m', '22', '', '', '6 GPS pings', NAME, '13.07', '80.23']);
-    expect(body[6].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 14:30`, `${DATE} 18:05`, '', '', '8', '', 'Dealer Visit → Check-out · straight line']);
+    expect(body[6].slice(C.event, C.details + 1)).toEqual(['Travel', `${DATE} 14:30`, `${DATE} 18:05`, '', '', '8', '', 'Dealer Visit → Check-out · straight-line distance, not by road (no GPS)']);
   });
 
   test('a server name keeps its whole address but loses the plus-code prefix', async ({ page }) => {

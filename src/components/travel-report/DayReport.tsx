@@ -15,7 +15,7 @@ import { InlineIcon } from '../ui/PageIcon';
 import api, { type DailyReport, type DailyReportOdometer, type DailyReportRemark } from '../../lib/api';
 import { downloadCsv } from '../../lib/exportCsv';
 import {
-  buildTimeline, fmtDay, fmtHours, fmtKm, isYmd, istToday, modeText, readDailyReport, routeEndpoints, routePath, slug, timeRange,
+  buildTimeline, fmtDay, fmtHours, fmtKm, isYmd, istToday, KIND_LABEL, modeText, readDailyReport, routeEndpoints, routePath, slug, timeRange,
   timelineCsvRows, timelinePlaces, TIMELINE_CSV_COLUMNS, type TimelineItem, type TimelineKind,
 } from '../../lib/travelReport';
 import { fmtClock, fmtMinutes } from '../../lib/visitTime';
@@ -47,10 +47,17 @@ function Tile({ id, label, value, sub, small, icon }: { id: string; label: strin
   );
 }
 
-/** The number on a visit / halt row — the same number the map's marker carries. */
+/**
+ * The number on a visit / halt row — the same number the map's marker carries.
+ *
+ * The label says which KIND it numbers ("Halt 2", "Visit 1"), matching the chip
+ * beside it and the travel rows that now point at it. It used to read "Stop 2"
+ * while the chip said "Halt" — a third word for the same thing, in the one place
+ * a screen-reader user had to rely on it.
+ */
 function MarkerNumber({ n, kind }: { n: number; kind: TimelineKind }) {
   return (
-    <span aria-label={`Stop ${n}`} style={{
+    <span aria-label={`${KIND_LABEL[kind]} ${n}`} style={{
       width: 20, height: 20, borderRadius: 999, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       background: kind === 'visit' ? T.info : T.warn, color: '#FFFFFF', fontFamily: T.mono, fontSize: 11, fontWeight: 700,
     }}>{n}</span>
