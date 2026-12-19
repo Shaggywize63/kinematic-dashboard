@@ -142,7 +142,17 @@ const prevMonth = (month: string) => {
 const THIS_MONTH = monthOf(TODAY);
 const LAST_MONTH = prevMonth(THIS_MONTH);
 
-const names = async (page: Page) => (await page.getByTestId('summary-row').locator('td:first-child').allTextContents()).map((t) => t.trim());
+/**
+ * Assert the employee column, in order. This has to be an auto-retrying
+ * assertion, not a one-shot `allTextContents()` read: the first call runs
+ * right after the tab click, while GET /attendance/summary is still in
+ * flight, so a snapshot read sees an empty table and fails with [] on a
+ * slow runner. The later calls follow a sort click, which re-renders
+ * asynchronously too. `toHaveText` with an array polls until the row list
+ * matches and trims each cell, which is what the old helper did by hand.
+ */
+const expectNames = (page: Page, expected: string[]) =>
+  expect(page.getByTestId('summary-row').locator('td:first-child')).toHaveText(expected);
 
 /** A column header of the summary table (the sort control is the button inside it). */
 const header = (page: Page, name: string) => page.locator('thead th').filter({ hasText: new RegExp(`^${name}`) });
@@ -189,15 +199,15 @@ test.describe('Attendance — monthly summary', () => {
     await setup(page, { team: [], summary });
     await openSummary(page);
 
-    expect(await names(page)).toEqual(['Meera Iyer', 'Asha Menon', 'Ravi Kumar']); // absent desc: 6, 4, 2
+    await expectNames(page, ['Meera Iyer', 'Asha Menon', 'Ravi Kumar']); // absent desc: 6, 4, 2
     await header(page, 'Late').getByRole('button').click();
-    expect(await names(page)).toEqual(['Ravi Kumar', 'Asha Menon', 'Meera Iyer']); // late desc: 6, 3, 0
+    await expectNames(page, ['Ravi Kumar', 'Asha Menon', 'Meera Iyer']); // late desc: 6, 3, 0
     await header(page, 'Late').getByRole('button').click();
-    expect(await names(page)).toEqual(['Meera Iyer', 'Asha Menon', 'Ravi Kumar']); // late asc: 0, 3, 6
+    await expectNames(page, ['Meera Iyer', 'Asha Menon', 'Ravi Kumar']); // late asc: 0, 3, 6
     await header(page, 'Absent').getByRole('button').click();
-    expect(await names(page)).toEqual(['Meera Iyer', 'Asha Menon', 'Ravi Kumar']); // absent desc again
+    await expectNames(page, ['Meera Iyer', 'Asha Menon', 'Ravi Kumar']); // absent desc again
     await header(page, 'Employee').getByRole('button').click();
-    expect(await names(page)).toEqual(['Asha Menon', 'Meera Iyer', 'Ravi Kumar']); // A to Z
+    await expectNames(page, ['Asha Menon', 'Meera Iyer', 'Ravi Kumar']); // A to Z
     // The totals row never moves into the sorted rows.
     await expect(page.getByTestId('summary-total')).toHaveCount(1);
   });
