@@ -648,11 +648,30 @@ test.describe('existing report: Lead Source ROI', () => {
 
 // ── client-side reports (they read the deal / lead / user lists) ─────────────────────────────────────────────────────
 const USERS = [{ id: 'u1', name: 'Asha' }, { id: 'u2', name: 'Ravi' }];
-function lists(opts: { deals?: unknown[]; leads?: unknown[]; stages?: unknown[]; pipelines?: unknown[] }) {
+function lists(opts: {
+  deals?: unknown[]; leads?: unknown[]; stages?: unknown[]; pipelines?: unknown[];
+  /** Override the /users payload (e.g. to give a rep assigned_city_names). */
+  users?: unknown[];
+  /** Every GET /crm/deals query string, in order — for asserting on filters. */
+  dealRequests?: string[];
+}) {
   return async (route: import('@playwright/test').Route, u: URL, method: string) => {
     if (method !== 'GET') return false;
-    if (u.pathname === '/api/v1/users') { await ok(route, USERS); return true; }
-    if (u.pathname === '/api/v1/crm/deals') { await ok(route, opts.deals ?? [], { pagination: { total: (opts.deals ?? []).length, page: 1, limit: 1000 } }); return true; }
+    if (u.pathname === '/api/v1/users') { await ok(route, opts.users ?? USERS); return true; }
+    if (u.pathname === '/api/v1/crm/deals') {
+      opts.dealRequests?.push(u.search);
+      // Mirror the real endpoint: listDealsWithCount clamps `limit` to 200 a
+      // page and answers with totalPages, which is what the Rep Leaderboard
+      // pages over. A mock that ignored both hid the bug where the page asked
+      // for 1,000 and silently aggregated 200.
+      const all = opts.deals ?? [];
+      const limit = Math.min(Number(u.searchParams.get('limit') ?? 50), 200);
+      const pageNo = Math.max(Number(u.searchParams.get('page') ?? 1), 1);
+      await ok(route, all.slice((pageNo - 1) * limit, pageNo * limit), {
+        pagination: { total: all.length, page: pageNo, limit, totalPages: Math.max(1, Math.ceil(all.length / limit)) },
+      });
+      return true;
+    }
     if (u.pathname === '/api/v1/crm/leads') { await ok(route, opts.leads ?? [], { pagination: { total: (opts.leads ?? []).length, page: 1, limit: 1000 } }); return true; }
     if (u.pathname === '/api/v1/crm/pipelines') { await ok(route, opts.pipelines ?? []); return true; }
     if (u.pathname === '/api/v1/crm/stages') { await ok(route, opts.stages ?? []); return true; }
@@ -692,11 +711,45 @@ test.describe('existing report: Rep Leaderboard', () => {
     for (const h of ['lost_value', 'open_value', 'largest_won', 'win_rate_by_value', 'avg_open_age_days', 'past_close_date']) expect(csv[0]).toContain(h);
     expect(csvRow(csv, 'u1')).toMatchObject({ lost_value: '30000', open_value: '90000', largest_won: '100000', past_close_date: '1' });
   });
-  test('says so when only the first 1,000 deals are loaded', async ({ page }) => {
-    const many = Array.from({ length: 1000 }, (_, i) => ({ id: `x${i}`, owner_id: 'u1', status: 'open', amount: 1, created_at: daysAgo(1) }));
+  test('says so when the window holds more deals than it can aggregate', async ({ page }) => {
+    // 5,200 deals: the page pulls 25 pages of 200 and stops at its 5,000 cap.
+    // The old banner claimed 1,000, a number the server's own 200-a-page clamp
+    // meant the page could never reach — so it never showed.
+    const many = Array.from({ length: 5200 }, (_, i) => ({ id: `x${i}`, owner_id: 'u1', status: 'open', amount: 1, created_at: daysAgo(1) }));
     await serve(page, { extra: lists({ deals: many }) });
     await page.goto(`${REPORTS}/rep-leaderboard`);
-    await expect(page.getByText(/Showing the first 1,000 deals only/)).toBeVisible();
+    await expect(page.getByText(/Showing the first 5,000 deals in this window/)).toBeVisible();
+  });
+  test('sends the global date-range window and refetches when the picker moves', async ({ page }) => {
+    // The regression this guards: CrmLayout renders the date-range picker on
+    // every CRM page, this report never read it, and moving it did nothing.
+    const dealRequests: string[] = [];
+    await serve(page, { extra: lists({ deals, dealRequests }) });
+    await page.goto(`${REPORTS}/rep-leaderboard`);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    const first = new URLSearchParams(dealRequests[0]);
+    expect(first.get('from')).toBeTruthy();
+    expect(first.get('to')).toBeTruthy();
+    const before = dealRequests.length;
+    await page.getByRole('button', { name: /Last 30 days/ }).click();
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    await expect.poll(() => dealRequests.length).toBeGreaterThan(before);
+    const after = new URLSearchParams(dealRequests[dealRequests.length - 1]);
+    expect(after.get('from')).not.toBe(first.get('from'));
+  });
+  test('the picked city narrows the board to the reps assigned to it', async ({ page }) => {
+    // `crm_deals` has no city column and the deals list has no city filter, so
+    // the ?city= api.ts attaches is a no-op — this report scopes by the rep's
+    // own assigned city instead, which is the only city it can honour.
+    await page.addInitScript(() => { try { window.localStorage.setItem('kinematic_selected_city', 'Pune'); } catch { /* ignore */ } });
+    await serve(page, { extra: lists({ deals, users: [
+      { id: 'u1', name: 'Asha', assigned_city_names: ['Pune'] },
+      { id: 'u2', name: 'Ravi', assigned_city_names: ['Mumbai'] },
+    ] }) });
+    await page.goto(`${REPORTS}/rep-leaderboard`);
+    await expect(page.getByText(/Showing reps assigned to Pune/)).toBeVisible();
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    expect((await cells(page.locator('tbody tr').first()))[1]).toBe('Asha');
   });
 });
 
