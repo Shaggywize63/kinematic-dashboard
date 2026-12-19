@@ -11,7 +11,7 @@
  * fields from widget.config (built via CustomChartBuilder). The
  * supported chart types are unrestricted for custom widgets.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Component, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, AreaChart, Area,
   PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, CartesianGrid,
@@ -209,7 +209,14 @@ export default function AnalyticsWidget({ widget, onRemove, onPinToOverview, onP
         {!loading && !waitingForGate && !error && surfaceBlocked && (
           <EmptyState label={`Hidden: an admin turned off the ${blocked.map((k) => gate.labelFor(k, FIELD_NAMES[k] ?? k)).join(' / ')} field in Settings`} />
         )}
-        {!loading && !waitingForGate && !error && !surfaceBlocked && <WidgetBody widget={widget} data={data} accent={accent} />}
+        {!loading && !waitingForGate && !error && !surfaceBlocked && (
+          // Keyed on the widget + its chart so a boundary that tripped on one
+          // payload resets when the user switches chart type or the data
+          // reloads, instead of staying stuck on the error card.
+          <WidgetErrorBoundary key={`${widget.id}:${widget.chart_type}`}>
+            <WidgetBody widget={widget} data={data} accent={accent} />
+          </WidgetErrorBoundary>
+        )}
       </div>
     </div>
   );
@@ -276,6 +283,38 @@ async function fetchCustomDataset(id: string): Promise<unknown> {
   }
 }
 
+/**
+ * One widget's blast radius.
+ *
+ * Every case in WidgetBody casts the endpoint payload to the shape it expects
+ * and reads straight through it. When a payload came back a shape short — an
+ * object where a list was expected, a null for a tenant with nothing, a row
+ * missing a nested array — the throw escaped to the route and Next replaced
+ * the WHOLE page with "Application error: a client-side exception has
+ * occurred". Eighteen working widgets went dark because one had nothing to
+ * draw, and the saved layout meant it happened again on every reload.
+ *
+ * The guards below handle the shapes we know about. This handles the ones we
+ * don't: a widget that throws now fails inside its own card.
+ */
+class WidgetErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error) {
+    // Keep the detail in the console — the card stays calm for the user.
+    console.error('[AnalyticsWidget] widget failed to render:', error);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div style={{ ...empty, color: 'var(--text-dim)', flexDirection: 'column', gap: 6 }}>
+        <AlertTriangle aria-hidden size={15} strokeWidth={2} style={{ color: '#f59e0b' }} />
+        <span>This widget could not be drawn from the data it got back.</span>
+      </div>
+    );
+  }
+}
+
 function WidgetBody({ widget, data, accent }: { widget: WidgetInstance; data: unknown; accent: string }) {
   const chart = widget.chart_type as ChartType;
 
@@ -327,14 +366,18 @@ function WidgetBody({ widget, data, accent }: { widget: WidgetInstance; data: un
         : <LineSeries data={series} keys={['qualified', 'growth']} accent={accent} />;
     }
     case 'time_to_first_touch': {
-      const d = data as { avg_minutes: number; sla_breach_pct: number; total: number; distribution: Array<{ bucket: string; count: number }> };
+      const d = data as { avg_minutes: number; sla_breach_pct: number; total: number; distribution?: Array<{ bucket: string; count: number }> } | null;
+      if (!d) return <EmptyState label="No first-touch data" />;
       if (chart === 'number') return <NumberTile main={formatMinutesAsHM(d.avg_minutes)} sub={`SLA breach ${d.sla_breach_pct}% (${d.total} leads)`} accent={accent} />;
+      const dist = Array.isArray(d.distribution) ? d.distribution : [];
+      if (!dist.length) return <EmptyState label="No first-touch data" />;
       return chart === 'horizontal-bar'
-        ? <HBarSeries data={d.distribution.map(b => ({ name: b.bucket, value: b.count }))} accent={accent} />
-        : <BarSeries data={d.distribution.map(b => ({ name: b.bucket, count: b.count }))} keys={['count']} accent={accent} />;
+        ? <HBarSeries data={dist.map(b => ({ name: b.bucket, value: b.count }))} accent={accent} />
+        : <BarSeries data={dist.map(b => ({ name: b.bucket, count: b.count }))} keys={['count']} accent={accent} />;
     }
     case 'stuck_leads': {
-      const d = data as { count_7d: number; count_14d: number; count_30d: number };
+      const d = data as { count_7d: number; count_14d: number; count_30d: number } | null;
+      if (!d) return <EmptyState label="No stuck leads" />;
       if (chart === 'bar') return <BarSeries data={[{ name: '7d', count: d.count_7d }, { name: '14d', count: d.count_14d }, { name: '30d', count: d.count_30d }]} keys={['count']} accent={accent} />;
       return <NumberTile main={String(d.count_14d)} sub={`stuck 14d+ (${d.count_30d} stuck 30d+)`} accent={accent} />;
     }
@@ -367,7 +410,11 @@ function WidgetBody({ widget, data, accent }: { widget: WidgetInstance; data: un
     case 'cohort_conversion': {
       const rows = (data as Array<{ cohort_month: string; total: number; cells: Array<{ age_months: number; rate: number }> }>) ?? [];
       if (!rows.length) return <EmptyState label="No cohort data" />;
-      const maxAge = Math.max(...rows.map(r => r.cells.length));
+      // A row without its `cells` array is enough to blank the page, so the
+      // grid is read defensively and a row with nothing just renders short.
+      const cellsOf = (r: { cells?: Array<{ age_months: number; rate: number }> }) => (Array.isArray(r.cells) ? r.cells : []);
+      const maxAge = Math.max(0, ...rows.map(r => cellsOf(r).length));
+      if (!maxAge) return <EmptyState label="No cohort data" />;
       return (
         <div style={{ overflowX: 'auto', flex: 1 }}>
           <table style={tableStyle}>
@@ -383,7 +430,7 @@ function WidgetBody({ widget, data, accent }: { widget: WidgetInstance; data: un
                 <tr key={r.cohort_month}>
                   <td style={tdStyle}>{r.cohort_month}</td>
                   <td style={tdStyle}>{r.total}</td>
-                  {r.cells.map(c => (
+                  {cellsOf(r).map(c => (
                     <td key={c.age_months} style={{ ...tdStyle, background: heatColor(c.rate), color: c.rate > 30 ? '#fff' : 'var(--text)', textAlign: 'center', fontWeight: c.rate > 0 ? 600 : 400 }}>{c.rate}%</td>
                   ))}
                 </tr>
@@ -394,7 +441,8 @@ function WidgetBody({ widget, data, accent }: { widget: WidgetInstance; data: un
       );
     }
     case 'engagement_comparison': {
-      const d = data as { won: { avg: number; count: number }; lost: { avg: number; count: number } };
+      const d = data as { won?: { avg: number; count: number }; lost?: { avg: number; count: number } } | null;
+      if (!d?.won || !d?.lost) return <EmptyState label="No won or lost leads to compare" />;
       if (chart === 'number') return <NumberTile main={`${d.won.avg} vs ${d.lost.avg}`} sub={`Avg touches: won vs lost (${d.won.count} won, ${d.lost.count} lost)`} accent={accent} />;
       return <BarSeries data={[{ name: 'Won', avg_touches: d.won.avg }, { name: 'Lost', avg_touches: d.lost.avg }]} keys={['avg_touches']} accent={accent} />;
     }
