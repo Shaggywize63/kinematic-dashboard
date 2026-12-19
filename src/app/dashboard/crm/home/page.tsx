@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { crmHome, type HomePayload, type HomeNextAction } from '../../../../lib/crmApi';
 import { getStoredUser } from '../../../../lib/auth';
-import { Badge, Button, Card, EmptyState, Eyebrow, PageHeader, T, useIsCompact, type Tone } from '../../../../components/ui';
+import { Badge, Card, EmptyState, Eyebrow, PageHeader, T, useIsCompact, type Tone, IconButton } from '../../../../components/ui';
 import { usePageTitle } from '../../../../lib/pageTitle';
 import MyTargetsCard from '../../../../components/crm/MyTargetsCard';
 import PinnedOverviewSection from '../../../../components/crm/analytics/PinnedOverviewSection';
@@ -130,9 +130,9 @@ export default function CrmHomePage() {
       title={`${hello}, ${first}`}
       description={loading ? 'Loading your day…' : (t?.headline || 'Here’s your day — target, next moves and the leads closest to closing.')}
       actions={
-        <Button onClick={() => load(true)} disabled={refreshing || loading} icon={<RefreshCw size={16} strokeWidth={1.6} style={{ transform: refreshing ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.4s' }} />}>
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </Button>
+        <IconButton label={refreshing ? 'Refreshing…' : 'Refresh'} onClick={() => load(true)} disabled={refreshing || loading} style={{ width: 36, height: 36, border: '1px solid var(--border)' }}>
+          <RefreshCw size={16} strokeWidth={1.6} style={{ transform: refreshing ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.4s' }} />
+        </IconButton>
       }
       compact={narrow}
     />

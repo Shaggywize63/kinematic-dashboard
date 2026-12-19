@@ -298,12 +298,14 @@ export default function ProductLinesSection({ values, onChange }: Props) {
             <button
               type="button"
               onClick={() => removeLine(idx)}
+              title="Remove product"
+              aria-label="Remove product"
               style={{
-                background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)',
-                padding: '6px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12, marginTop: 4,
-                display: 'inline-flex', alignItems: 'center', gap: 5,
+                background: 'transparent', border: '1px solid var(--border)', color: '#ef4444',
+                padding: '6px 8px', borderRadius: 8, cursor: 'pointer', fontSize: 12, marginTop: 4,
+                display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-start',
               }}
-            ><Trash2 aria-hidden size={13} strokeWidth={2} />Remove product</button>
+            ><Trash2 aria-hidden size={15} strokeWidth={1.8} /></button>
           )}
         </div>
       ))}

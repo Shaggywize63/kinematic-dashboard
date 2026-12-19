@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
-import { ChevronLeft, ChevronRight, Download, Loader2, Plus, RefreshCw, Search, Sparkles, SlidersHorizontal, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Loader2, Plus, RefreshCw, Search, Sparkles, SlidersHorizontal, Upload, X } from 'lucide-react';
 import { crmLeads, crmLeadSources, crmSettings, type Pagination } from '../../../../lib/crmApi';
 import api, { EXPORT_TIMEOUT_MS, getRequestClientId } from '../../../../lib/api';
 import { downloadBlob } from '../../../../lib/financeFormat';
@@ -928,8 +928,10 @@ export default function LeadsListPage() {
           ))}
           <button
             onClick={() => { clearSmartFilter(); setDebouncedQ(''); setFilters((f) => ({ ...f, q: undefined })); }}
-            style={{ marginLeft: 'auto', background: 'transparent', border: '1px solid var(--border)', color: 'var(--textSec)', padding: '3px 11px', borderRadius: 6, fontSize: 11, cursor: 'pointer' }}
-          >Clear</button>
+            title="Clear smart filter"
+            aria-label="Clear smart filter"
+            style={{ marginLeft: 'auto', background: 'transparent', border: '1px solid var(--border)', color: 'var(--textSec)', padding: '3px 6px', borderRadius: 6, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+          ><X aria-hidden size={13} strokeWidth={1.8} /></button>
         </div>
       )}
 

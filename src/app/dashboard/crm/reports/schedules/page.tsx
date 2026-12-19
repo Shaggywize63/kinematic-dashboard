@@ -18,6 +18,7 @@ import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
+import { IconButton } from '@/components/ui';
 
 const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -254,11 +255,11 @@ export default function ReportSchedulesPage() {
                   {s.next_run_at && <> · next {new Date(s.next_run_at).toLocaleString()}</>}
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button style={btnSmallGhost} disabled={busy[s.id]} onClick={() => runNow(s)}><InlineIcon icon={Send} size={12} />Send now</button>
-                <button style={btnSmallGhost} disabled={busy[s.id]} onClick={() => toggleActive(s)}><InlineIcon icon={s.is_active ? Pause : Play} size={12} />{s.is_active ? 'Pause' : 'Resume'}</button>
-                <button style={btnSmallGhost} onClick={() => startEdit(s)}><InlineIcon icon={Pencil} size={12} />Edit</button>
-                <button style={btnSmallDanger} disabled={busy[s.id]} onClick={() => remove(s)}><InlineIcon icon={Trash2} size={12} />Delete</button>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                <IconButton label="Send now" disabled={busy[s.id]} onClick={() => runNow(s)}><InlineIcon icon={Send} size={15} /></IconButton>
+                <IconButton label={s.is_active ? 'Pause' : 'Resume'} disabled={busy[s.id]} onClick={() => toggleActive(s)}><InlineIcon icon={s.is_active ? Pause : Play} size={15} /></IconButton>
+                <IconButton label="Edit" onClick={() => startEdit(s)}><InlineIcon icon={Pencil} size={15} /></IconButton>
+                <IconButton danger label="Delete" disabled={busy[s.id]} onClick={() => remove(s)}><InlineIcon icon={Trash2} size={15} /></IconButton>
               </div>
             </div>
           ))}
@@ -281,5 +282,3 @@ const card: React.CSSProperties = { background: 'var(--s2)', border: '1px solid 
 const input: React.CSSProperties = { background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 12px', borderRadius: 8, fontSize: 13, fontFamily: 'inherit' };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 };
 const btnGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13 };
-const btnSmallGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 };
-const btnSmallDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 };

@@ -1,9 +1,10 @@
 'use client';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Camera, Paperclip, X } from 'lucide-react';
+import { Camera, Paperclip, Trash2 } from 'lucide-react';
 import api from '../../../lib/api';
 import SignedImage, { openSignedUrl } from '../../shared/SignedImage';
+import { IconButton } from '@/components/ui';
 
 const btn: React.CSSProperties = {
   background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)',
@@ -58,7 +59,7 @@ export default function ActivityPhotoField({
             <SignedImage src={value} alt="Activity photo" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, display: 'block' }} />
           </a>
           <div style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)' }}>Photo attached.</div>
-          <button type="button" onClick={() => onChange('')} style={{ ...btn, background: 'transparent', color: 'var(--text-dim)', padding: '6px 12px', fontSize: 12, fontWeight: 400, display: 'inline-flex', alignItems: 'center', gap: 4 }}><X aria-hidden size={13} strokeWidth={2} />Remove</button>
+          <IconButton danger label="Remove photo" onClick={() => onChange('')}><Trash2 aria-hidden size={15} strokeWidth={1.8} /></IconButton>
         </div>
       ) : (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

@@ -9,7 +9,7 @@ import { formatINR } from '../../lib/formatCurrency';
 import { useAuth } from '../../hooks/useAuth';
 import { isTataTiscanActive } from '../../lib/clientFeatures';
 import type { FieldHelpers } from '../../lib/crmFieldOverrides';
-import { Badge, Button, EmptyState, T, cardStyle, type Tone } from '../ui';
+import { Badge, Button, EmptyState, T, cardStyle, type Tone, IconButton } from '../ui';
 
 interface Props {
   deals: Deal[];
@@ -282,10 +282,10 @@ export default function DealsTable({
                       {/* Inline edit — opens the edit modal in place so a rep
                           can fix one deal without leaving the list. */}
                       {onEdit && (
-                        <Button size="sm" variant="ghost" onClick={() => onEdit(d)} title="Edit this deal" aria-label={`Edit ${d.name}`} icon={<Pencil size={14} strokeWidth={1.8} />}>Edit</Button>
+                        <IconButton label="Edit this deal" aria-label={`Edit ${d.name}`} onClick={() => onEdit(d)} style={{ width: 28, height: 28 }}><Pencil size={14} strokeWidth={1.8} /></IconButton>
                       )}
                       {onDelete && (
-                        <Button size="sm" variant="ghost" onClick={() => onDelete(d.id)} title="Delete this deal" aria-label={`Delete ${d.name}`} icon={<Trash2 size={14} strokeWidth={1.8} />} style={{ color: T.red }}>Delete</Button>
+                        <IconButton danger label="Delete this deal" aria-label={`Delete ${d.name}`} onClick={() => onDelete(d.id)} style={{ width: 28, height: 28 }}><Trash2 size={14} strokeWidth={1.8} /></IconButton>
                       )}
                     </div>
                   </td>

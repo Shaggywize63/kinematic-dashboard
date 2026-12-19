@@ -12,7 +12,7 @@ import { InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
-import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../../components/ui';
+import { TOOLBAR_BTN_MIN_WIDTH, IconButton } from '../../../../../components/ui';
 
 // CRM-scoped user management. Module permissions live on the role hierarchy
 // (org_roles.permissions / .permissions_write) — not redefined per-user — so
@@ -960,12 +960,12 @@ export default function CrmUsersPage() {
                     </span>
                   </td>
                   <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <button onClick={() => startEdit(u)} style={btnSmall}><InlineIcon icon={Pencil} size={12} />Edit</button>{' '}
-                    <button onClick={() => sendReset(u)} style={btnSmall} title="Email this user a password reset link"><InlineIcon icon={KeyRound} size={12} />Reset email</button>{' '}
-                    <button onClick={() => toggleActive(u)} style={btnSmall}><InlineIcon icon={u.is_active === false ? Play : Ban} size={12} />{u.is_active === false ? 'Reactivate' : 'Deactivate'}</button>
-                    {canDelete && <>{' '}
-                      <button onClick={() => deleteUser(u)} style={{ ...btnSmall, color: '#e5484d', borderColor: '#e5484d' }} title="Remove this user from the directory"><InlineIcon icon={Trash2} size={12} />Delete</button>
-                    </>}
+                    <IconButton label="Edit user" onClick={() => startEdit(u)} style={{ width: 28, height: 28 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                    <IconButton label="Email this user a password reset link" onClick={() => sendReset(u)} style={{ width: 28, height: 28 }}><InlineIcon icon={KeyRound} size={14} /></IconButton>
+                    <IconButton label={u.is_active === false ? 'Reactivate' : 'Deactivate'} onClick={() => toggleActive(u)} style={{ width: 28, height: 28 }}><InlineIcon icon={u.is_active === false ? Play : Ban} size={14} /></IconButton>
+                    {canDelete && (
+                      <IconButton danger label="Remove this user from the directory" onClick={() => deleteUser(u)} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
+                    )}
                   </td>
                 </tr>
               );
@@ -992,5 +992,4 @@ const td: React.CSSProperties = { padding: '12px 14px', fontSize: 13, color: 'va
 const th: React.CSSProperties = { padding: '10px 14px', fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', textAlign: 'left', borderBottom: '1px solid var(--border)', background: 'var(--s2)', fontWeight: 700 };
 const btnGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 14px', borderRadius: 8, fontSize: 13, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 18px', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 };
-const btnSmall: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '4px 10px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, verticalAlign: 'middle' };
 const btnTiny: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '3px 8px', borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 };

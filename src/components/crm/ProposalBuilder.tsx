@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import proposalsApi, { ProposalItemInput, ProposalDetail } from '../../lib/proposalsApi';
 import { crmProducts } from '../../lib/crmApi';
+import { Trash2 } from 'lucide-react';
+import { IconButton } from '@/components/ui';
 
 // "Generate Proposal" — pick the products a lead is interested in, generate an
 // AI-tailored, branded PDF on the backend, then share by WhatsApp / email or
@@ -166,7 +168,7 @@ export default function ProposalBuilder(props: {
                         <td style={{ ...td, textAlign: 'right' }}><input type="number" min={0} value={r.unit_price} onChange={(e) => update(r.key, { unit_price: Number(e.target.value) })} style={num} /></td>
                         <td style={{ ...td, textAlign: 'right' }}><input type="number" min={0} max={100} value={r.discount_pct ?? 0} onChange={(e) => update(r.key, { discount_pct: Number(e.target.value) })} style={{ ...num, width: 56 }} /></td>
                         <td style={{ ...td, textAlign: 'right', fontWeight: 600 }}>{fmt(net)}</td>
-                        <td style={td}><button onClick={() => remove(r.key)} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer' }}>Remove</button></td>
+                        <td style={td}><IconButton danger label="Remove line" onClick={() => remove(r.key)} style={{ width: 26, height: 26 }}><Trash2 size={14} strokeWidth={1.8} /></IconButton></td>
                       </tr>
                     );
                   })}

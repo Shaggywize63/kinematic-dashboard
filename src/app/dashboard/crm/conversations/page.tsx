@@ -19,10 +19,7 @@ import {
 import ConversationAnalyticsView from '../../../../components/crm/conversations/ConversationAnalyticsView';
 import { useTableSort, SortLabel } from '../../../../lib/tableSort';
 import type { LucideIcon } from 'lucide-react';
-import {
-  AlertTriangle, ArrowRightCircle, BarChart3, Eye, EyeOff, FileText, Flag, GraduationCap, Handshake, Languages, ListChecks, Mic,
-  PenLine, RefreshCw, ScrollText, ShieldAlert, Smile, Swords, ThumbsUp, Timer,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRightCircle, BarChart3, Eye, EyeOff, FileText, Flag, GraduationCap, Handshake, Languages, ListChecks, Mic, PenLine, RefreshCw, ScrollText, ShieldAlert, Smile, Swords, ThumbsUp, Timer, X } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
 import { usePageTitle } from '../../../../lib/pageTitle';
 
@@ -195,11 +192,14 @@ export default function ConversationAnalysisPage() {
         {(search || championId || selectedCity) && (
           <button
             onClick={() => { setSearch(''); setChampionId(''); }}
+            title="Clear filters"
+            aria-label="Clear filters"
             style={{
               background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)',
-              padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13, height: 36,
+              padding: '0 9px', borderRadius: 8, cursor: 'pointer', fontSize: 13, height: 36,
+              display: 'inline-flex', alignItems: 'center',
             }}
-          >Clear</button>
+          ><InlineIcon icon={X} size={16} /></button>
         )}
       </div>
 
@@ -219,10 +219,12 @@ export default function ConversationAnalysisPage() {
             disabled={loading}
             style={{
               background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)',
-              padding: '4px 12px', borderRadius: 8, cursor: loading ? 'default' : 'pointer', fontSize: 12,
-              opacity: loading ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: 6,
+              padding: '5px 7px', borderRadius: 8, cursor: loading ? 'default' : 'pointer', fontSize: 12,
+              opacity: loading ? 0.5 : 1, display: 'inline-flex', alignItems: 'center',
             }}
-          >{!loading && <InlineIcon icon={RefreshCw} size={14} />}{loading ? 'Loading…' : 'Refresh'}</button>
+            title={loading ? 'Loading…' : 'Refresh'}
+            aria-label="Refresh"
+          ><InlineIcon icon={RefreshCw} size={14} /></button>
         </div>
 
         {error ? (

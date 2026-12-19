@@ -8,7 +8,7 @@ import type { Pipeline, Deal } from '../../../../types/crm';
 import PipelineCreateModal from '../../../../components/crm/PipelineCreateModal';
 import { formatINR } from '../../../../lib/formatCurrency';
 import { getStoredUser, userHasModule } from '../../../../lib/auth';
-import { Badge, Button, Card, EmptyState, Eyebrow, T, type Tone } from '../../../../components/ui';
+import { Badge, Button, Card, EmptyState, Eyebrow, T, type Tone, IconButton } from '../../../../components/ui';
 import { usePageTitle } from '../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../components/crm/layout/CrmPageToolbar';
 import { useConfirm } from '../../../../components/ConfirmProvider';
@@ -168,7 +168,7 @@ export default function PipelinePage() {
                     {canEditStages && (
                       <Button size="sm" variant="ghost" href={`/dashboard/crm/settings/stages?pipeline_id=${p.id}`} icon={<SlidersHorizontal size={14} strokeWidth={1.6} />}>Edit stages</Button>
                     )}
-                    <Button size="sm" variant="ghost" onClick={() => deletePipeline(p)} icon={<Trash2 size={14} strokeWidth={1.6} />} style={{ color: T.red }}>Delete</Button>
+                    <IconButton danger label="Delete pipeline" onClick={() => deletePipeline(p)}><Trash2 size={15} strokeWidth={1.6} /></IconButton>
                   </div>
                 </div>
                 {isOpen && (

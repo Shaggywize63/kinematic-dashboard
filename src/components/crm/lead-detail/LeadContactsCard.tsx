@@ -7,7 +7,7 @@ import type { Contact } from '../../../types/crm';
 import type { FieldHelpers } from '../../../lib/crmFieldOverrides';
 import { crmContacts } from '../../../lib/crmApi';
 import { isB2bClientActive } from '../../../lib/b2bClient';
-import { T } from '../../ui';
+import { T, IconButton } from '../../ui';
 import SectionCard from './SectionCard';
 
 const rowStyle: CSSProperties = {
@@ -81,10 +81,9 @@ export default function LeadContactsCard(
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                   <Link href={`/dashboard/crm/contacts/${c.id}`} style={{ color: T.text, fontWeight: 600, fontSize: 13.5, overflowWrap: 'anywhere', textDecoration: 'none' }}>{name}</Link>
                   {editable && !isEditing && (
-                    <button type="button" onClick={() => startEdit(c)} title={`Edit ${reqLabel.toLowerCase()}`}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'transparent', border: 'none', color: 'var(--accent)', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
-                      <Pencil size={12} strokeWidth={2} />Edit
-                    </button>
+                    <IconButton label={`Edit ${reqLabel.toLowerCase()}`} onClick={() => startEdit(c)} style={{ width: 22, height: 22, alignSelf: 'center' }}>
+                      <Pencil size={12} strokeWidth={1.8} />
+                    </IconButton>
                   )}
                 </div>
                 {sub && <div style={{ fontSize: 11.5, color: T.mute, marginTop: 1 }}>{sub}</div>}

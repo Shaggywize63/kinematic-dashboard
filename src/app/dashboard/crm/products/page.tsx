@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { FolderTree, Package, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../components/ui/PageIcon';
-import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../components/ui';
+import { TOOLBAR_BTN_MIN_WIDTH, IconButton } from '../../../../components/ui';
 import { CrmToolbarRight } from '../../../../components/crm/layout/CrmPageToolbar';
 import { crmCustomFields, crmProducts, crmProductCategories } from '../../../../lib/crmApi';
 import { formatINR } from '../../../../lib/formatCurrency';
@@ -188,8 +188,8 @@ export default function ProductsListPage() {
                 <td style={td}>{p.is_active ? 'Yes' : <span style={{ color: 'var(--text-dim)' }}>No</span>}</td>
                 {customCols.map((f) => <td key={f.id} style={td}>{showCustom(f, (p.custom_fields ?? {})[f.field_key])}</td>)}
                 <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  <Link href={`/dashboard/crm/products/${p.id}`} style={{ color: 'var(--primary)', fontWeight: 600, fontSize: 12, marginRight: 12, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, verticalAlign: 'middle' }}><InlineIcon icon={Pencil} size={13} />Edit</Link>
-                  <button type="button" onClick={() => handleDelete(p)} style={{ background: 'transparent', border: '1px solid #E01E2C', color: '#E01E2C', padding: '4px 10px', borderRadius: 6, fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, verticalAlign: 'middle' }}><InlineIcon icon={Trash2} size={13} />Delete</button>
+                  <Link href={`/dashboard/crm/products/${p.id}`} title="Edit product" aria-label={`Edit ${p.name}`} className="km-iconbtn" style={{ color: 'var(--text-dim)', width: 28, height: 28, borderRadius: 6, marginRight: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', verticalAlign: 'middle' }}><InlineIcon icon={Pencil} size={14} /></Link>
+                  <IconButton danger label={`Delete ${p.name}`} onClick={() => handleDelete(p)} style={{ width: 28, height: 28, verticalAlign: 'middle' }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                 </td>
               </tr>
               );

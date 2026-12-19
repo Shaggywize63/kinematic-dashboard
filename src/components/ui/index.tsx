@@ -165,18 +165,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   );
 });
 
-/** 32px square icon-only button used in the header and row actions. */
-export function IconButton({ label, style, children, active, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
+/** 32px square icon-only button used in the header and row actions.
+ *  `danger` keeps it red (delete / remove) instead of greying on hover. */
+export function IconButton({ label, style, children, active, danger, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean; danger?: boolean }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
-      className="km-iconbtn"
+      className={danger ? 'km-iconbtn km-iconbtn-danger' : 'km-iconbtn'}
       style={{
         width: 32, height: 32, padding: 0, borderRadius: T.radius.sm, flexShrink: 0,
         background: active ? 'var(--s3)' : 'transparent', border: '1px solid transparent',
-        color: active ? T.text : T.dim, cursor: 'pointer',
+        color: danger ? T.red : active ? T.text : T.dim,
+        cursor: rest.disabled ? 'not-allowed' : 'pointer', opacity: rest.disabled ? 0.5 : 1,
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center', position: 'relative',
         transition: 'background .12s ease, color .12s ease',
         ...style,

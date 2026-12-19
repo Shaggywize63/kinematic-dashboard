@@ -4,7 +4,7 @@ import { Send, Mail, CheckSquare, Pencil } from 'lucide-react';
 import { crmAi } from '../../../lib/crmApi';
 import type { ApiError } from '../../../lib/api';
 import type { OutreachSequence, OutreachStep } from '../../../types/crm';
-import { Badge, Button, T, type Tone } from '../../ui';
+import { Badge, Button, T, type Tone, IconButton } from '../../ui';
 import SectionCard from './SectionCard';
 import { fmtIST, relTime } from './format';
 
@@ -187,10 +187,9 @@ export default function OutreachSequenceCard({ leadId }: { leadId: string }) {
                       )}
                       {step.failure_reason && <span style={{ fontSize: 11, color: T.red }}>{step.failure_reason}</span>}
                       {canEdit && !isEditing && (
-                        <button type="button" onClick={() => startEditStep(step)} title="Edit this step"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'transparent', border: 'none', color: 'var(--accent)', fontSize: 11, fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
-                          <Pencil size={11} strokeWidth={2} />Edit
-                        </button>
+                        <IconButton label="Edit this step" onClick={() => startEditStep(step)} style={{ width: 22, height: 22 }}>
+                          <Pencil size={12} strokeWidth={1.8} />
+                        </IconButton>
                       )}
                     </div>
 

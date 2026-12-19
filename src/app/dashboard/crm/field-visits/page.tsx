@@ -128,14 +128,15 @@ export default function FieldVisitsPage() {
         <button
           onClick={() => void load()}
           disabled={loading}
-          title="Refresh"
+          title={loading ? 'Loading…' : 'Refresh'}
+          aria-label="Refresh"
           style={{
-            padding: '7px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, marginLeft: 'auto',
+            padding: '7px 9px', borderRadius: 8, fontSize: 12, fontWeight: 700, marginLeft: 'auto',
             border: '1px solid var(--border)', cursor: loading ? 'default' : 'pointer',
             background: 'var(--s3)', color: 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 6,
           }}
         >
-          <RefreshCw size={13} /> {loading ? 'Loading…' : 'Refresh'}
+          <RefreshCw size={14} />
         </button>
       </div>
 

@@ -19,9 +19,8 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../../../lib/api';
 import { useClient } from '../../../../context/ClientContext';
 import { usePageTitle } from '../../../../lib/pageTitle';
-import {
-  Button, Card, EmptyState, Input, PageHeader, T, Badge, useIsCompact,
-} from '../../../../components/ui';
+import { Card, EmptyState, Input, PageHeader, T, Badge, useIsCompact, IconButton } from '../../../../components/ui';
+import { RefreshCw } from 'lucide-react';
 
 interface Slab { minQty: number; maxQty: number | null; ratePerUnit: number }
 interface Plan {
@@ -172,9 +171,9 @@ export default function IncentivesPage() {
               style={{ width: 160 }}
               aria-label="Day"
             />
-            <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
-              {loading ? 'Loading…' : 'Refresh'}
-            </Button>
+            <IconButton label={loading ? 'Loading…' : 'Refresh'} onClick={() => void load()} disabled={loading} style={{ border: '1px solid var(--border)' }}>
+              <RefreshCw size={15} strokeWidth={1.8} />
+            </IconButton>
           </div>
         }
       />

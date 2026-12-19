@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 import { Bell, CheckSquare, ChevronDown, ChevronRight, LayoutTemplate, ListOrdered, Mail, MessageCircle, Pause, PartyPopper, Play, Plus, Repeat, Settings2, Sprout, Timer, Trash2, Workflow } from 'lucide-react';
 import { IconTile, InlineIcon } from '../ui/PageIcon';
 import { useConfirm } from '../ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 // The engine executes steps in `position` order and falls through by position
 // when edges are null — so a linear cadence is just ordered steps with no edges.
@@ -93,7 +94,6 @@ const card: React.CSSProperties = { background: 'var(--s2)', border: '1px solid 
 const input: React.CSSProperties = { background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 12px', borderRadius: 8, fontSize: 13, width: '100%' };
 const label: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4, display: 'block' };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 };
-const btnGhost: React.CSSProperties = { background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13 };
 
 export default function CadencesManager() {
   const confirm = useConfirm();
@@ -255,8 +255,8 @@ export default function CadencesManager() {
                   background: f.is_active ? 'rgba(34,197,94,0.14)' : 'var(--s3)', color: f.is_active ? '#22c55e' : 'var(--text-dim)' }}>
                   {f.is_active ? 'Active' : 'Draft'}
                 </span>
-                <button style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => toggleActive(f)}><InlineIcon icon={f.is_active ? Pause : Play} />{f.is_active ? 'Deactivate' : 'Activate'}</button>
-                <button style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6, color: '#ef4444', borderColor: '#ef4444' }} onClick={() => removeFlow(f)}><InlineIcon icon={Trash2} />Delete</button>
+                <IconButton label={f.is_active ? 'Deactivate' : 'Activate'} onClick={() => toggleActive(f)}><InlineIcon icon={f.is_active ? Pause : Play} /></IconButton>
+                <IconButton danger label="Delete cadence" onClick={() => removeFlow(f)}><InlineIcon icon={Trash2} /></IconButton>
               </div>
               {expandedId === f.id && <StepEditor flowId={f.id} />}
             </div>
@@ -390,7 +390,7 @@ function StepEditor({ flowId }: { flowId: string }) {
                     </div>
                     {detail && <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{detail}</div>}
                   </div>
-                  <button onClick={() => removeStep(s)} style={{ background: 'transparent', border: '1px solid var(--border)', color: '#ef4444', padding: '2px 10px', borderRadius: 6, fontSize: 11, cursor: 'pointer', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}><InlineIcon icon={Trash2} size={12} />Remove</button>
+                  <IconButton danger label="Remove step" onClick={() => removeStep(s)} style={{ width: 26, height: 26 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                 </div>
               </div>
             );

@@ -9,7 +9,7 @@ import type { ProductCategory } from '../../../../../types/crm';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarRight } from '../../../../../components/crm/layout/CrmPageToolbar';
-import { TOOLBAR_BTN_MIN_WIDTH } from '../../../../../components/ui';
+import { TOOLBAR_BTN_MIN_WIDTH, IconButton } from '../../../../../components/ui';
 
 // Product category management. Backend already exposes /api/v1/crm/product-categories
 // via the attach() pattern (clientScoped, with sort_order ordering). This page
@@ -184,8 +184,8 @@ export default function ProductCategoriesPage() {
                 <td style={td}><span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{c.color ?? '—'}</span></td>
                 <td style={td}>{c.description || <span style={{ color: 'var(--text-dim)' }}>—</span>}</td>
                 <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  <button onClick={() => startEdit(c)} style={{ ...btnGhost, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Pencil} size={13} />Edit</button>{' '}
-                  <button onClick={() => remove(c)} disabled={busyId === c.id} style={{ ...btnDanger, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} size={13} />Delete</button>
+                  <IconButton label="Edit" onClick={() => startEdit(c)} style={{ width: 28, height: 28 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                  <IconButton danger label="Delete" onClick={() => remove(c)} disabled={busyId === c.id} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                 </td>
               </tr>
             ))}
@@ -210,4 +210,3 @@ const td: React.CSSProperties = { padding: '12px 14px', fontSize: 13, color: 'va
 const th: React.CSSProperties = { padding: '10px 14px', fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', textAlign: 'left', borderBottom: '1px solid var(--border)', background: 'var(--s2)', fontWeight: 700 };
 const btnGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', padding: '6px 12px', borderRadius: 8, fontSize: 12, cursor: 'pointer' };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' };
-const btnDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #E01E2C', color: '#E01E2C', padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer' };

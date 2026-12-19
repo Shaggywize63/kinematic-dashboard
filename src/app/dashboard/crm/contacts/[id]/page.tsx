@@ -100,7 +100,7 @@ export default function ContactDetailPage() {
               {spark && (
                 <button onClick={() => setAccountOpen(true)} style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Building2} />{c.account_id ? 'Change company' : 'Add to a company'}</button>
               )}
-              <button onClick={() => setEditOpen(true)} style={{ background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Pencil} />Edit</button>
+              <button onClick={() => setEditOpen(true)} title="Edit contact" aria-label="Edit" style={{ background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 10px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={Pencil} /></button>
               <button
                 onClick={async () => {
                   if (!(await confirm({
@@ -123,12 +123,12 @@ export default function ContactDetailPage() {
                 }}
                 disabled={deleting}
                 aria-label={`Delete ${fullName}`}
-                style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: deleting ? 'wait' : 'pointer', opacity: deleting ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                title={deleting ? 'Deleting…' : 'Delete contact'}
+                style={{ background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '8px 10px', borderRadius: 8, fontWeight: 700, cursor: deleting ? 'wait' : 'pointer', opacity: deleting ? 0.6 : 1, display: 'inline-flex', alignItems: 'center' }}
               >
                 <InlineIcon icon={Trash2} />
-                {deleting ? 'Deleting…' : 'Delete'}
               </button>
-              <button onClick={() => router.back()} style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={ArrowLeft} />Back</button>
+              <button onClick={() => router.back()} title="Back" aria-label="Back" style={{ background: 'var(--s3)', border: '1px solid var(--border)', color: 'var(--text)', padding: '8px 10px', borderRadius: 8, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><InlineIcon icon={ArrowLeft} /></button>
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14, fontSize: 13 }}>

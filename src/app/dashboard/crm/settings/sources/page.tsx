@@ -6,6 +6,7 @@ import type { LeadSource } from '../../../../../types/crm';
 import { Check, Pause, Pencil, Play, Plus, Target, Trash2 } from 'lucide-react';
 import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 export default function SourcesSettings() {
   const confirm = useConfirm();
@@ -117,9 +118,9 @@ export default function SourcesSettings() {
                         {!s.is_active && <span style={{ marginLeft: 8, fontSize: 10, background: 'var(--s2)', color: 'var(--text-dim)', padding: '2px 7px', borderRadius: 4, fontWeight: 700 }}>INACTIVE</span>}
                         {s.description && <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>{s.description}</div>}
                       </div>
-                      <button onClick={() => { setEditingId(s.id); setEditName(s.name); }} style={btnSmallGhost}><InlineIcon icon={Pencil} size={12} />Edit</button>
-                      <button onClick={() => toggleActive(s)} disabled={!!busy[s.id + '_t']} style={btnSmallGhost}><InlineIcon icon={s.is_active ? Pause : Play} size={12} />{s.is_active ? 'Deactivate' : 'Activate'}</button>
-                      <button onClick={() => remove(s)} disabled={!!busy[s.id + '_d']} style={{ ...btnSmallDanger, opacity: busy[s.id + '_d'] ? 0.5 : 1 }}>{!busy[s.id + '_d'] && <InlineIcon icon={Trash2} size={12} />}{busy[s.id + '_d'] ? '...' : 'Delete'}</button>
+                      <IconButton label="Edit" onClick={() => { setEditingId(s.id); setEditName(s.name); }} style={{ width: 28, height: 28 }}><InlineIcon icon={Pencil} size={14} /></IconButton>
+                      <IconButton label={s.is_active ? 'Deactivate' : 'Activate'} onClick={() => toggleActive(s)} disabled={!!busy[s.id + '_t']} style={{ width: 28, height: 28 }}><InlineIcon icon={s.is_active ? Pause : Play} size={14} /></IconButton>
+                      <IconButton danger label="Delete" onClick={() => remove(s)} disabled={!!busy[s.id + '_d']} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                     </>
                   )}
                 </div>
@@ -136,4 +137,3 @@ const input: React.CSSProperties = { background: 'var(--s3)', border: '1px solid
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 };
 const btnSmallPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '4px 10px', borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 };
 const btnSmallGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 };
-const btnSmallDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 };

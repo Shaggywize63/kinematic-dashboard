@@ -53,7 +53,8 @@ Spacing 4 · 8 · 12 · 16 · 20 · 24 · 32. Controls: inputs 36px, buttons 34p
   for the focus ring; pass `invalid` for the red border.
 - `Button` — `primary` (red, one per view), `secondary` (default),
   `ghost`, `danger`; `size="sm"`; `icon`; `href` renders a Link.
-  `IconButton` — 32px ghost square for toolbars.
+  `IconButton` — 32px ghost square for toolbars and row actions (edit /
+  delete / remove / copy are icon-only; pass `danger` for delete).
 - `Badge` — status pills (`tone`: neutral / info / ok / warn / red);
   `Chip` — outlined scope chip; `Segmented` — B2B/B2C-style switch.
 - `EmptyState`, `Avatar`, `Eyebrow`, `useIsCompact(bp)` for the `narrow`

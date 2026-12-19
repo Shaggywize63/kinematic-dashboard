@@ -230,15 +230,14 @@ export default function EditActivityModal({ activity, onClose, onSaved }: { acti
               the primary Save action so a slip-of-the-thumb doesn't
               nuke the row. The double-confirm in remove() catches the
               rest. */}
-          <button onClick={remove} disabled={deleting || saving} style={{
-            padding: '9px 14px', borderRadius: 8, fontSize: 13, fontWeight: 700,
+          <button onClick={remove} disabled={deleting || saving} title={deleting ? 'Deleting…' : 'Delete activity'} aria-label="Delete" style={{
+            padding: '9px 11px', borderRadius: 8, fontSize: 13, fontWeight: 700,
             background: 'transparent', border: '1px solid rgba(224,30,44,0.4)',
             color: 'var(--primary)', cursor: deleting ? 'not-allowed' : 'pointer',
             opacity: deleting ? 0.5 : 1,
-            display: 'inline-flex', alignItems: 'center', gap: 6,
+            display: 'inline-flex', alignItems: 'center',
           }}>
-            <Trash2 aria-hidden size={14} strokeWidth={2} />
-            {deleting ? 'Deleting…' : 'Delete'}
+            <Trash2 aria-hidden size={15} strokeWidth={2} />
           </button>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={onClose} disabled={deleting || saving} style={{ padding: '9px 16px', borderRadius: 8, fontSize: 13, fontWeight: 700, background: 'transparent', border: '1px solid var(--border)', color: 'var(--text)', cursor: 'pointer' }}>Cancel</button>

@@ -374,8 +374,9 @@ export default function HierarchyPage() {
                   onClick={() => deleteLevel(lvl.id)}
                   style={{ ...btnGhost, color: '#ef4444', borderColor: 'rgba(239,68,68,0.3)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
                   title="Delete"
+                  aria-label="Delete"
                 >
-                  <InlineIcon icon={Trash2} size={12} />Delete
+                  <InlineIcon icon={Trash2} size={14} />
                 </button>
               </div>
             ))}

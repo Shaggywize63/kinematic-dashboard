@@ -8,6 +8,7 @@ import { Boxes, CheckCircle2, ListChecks, Pause, Play, Plus, Table2, Trash2 } fr
 import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
+import { IconButton } from '@/components/ui';
 
 // Field types offered in the object field editor. A subset of the full
 // crm_custom_field_defs types — the ones that make sense for a record form
@@ -240,8 +241,8 @@ export default function CustomObjectsSettings() {
                   </div>
                   <button onClick={() => setExpanded(expanded === o.key ? null : o.key)} style={btnSmallGhost}><InlineIcon icon={ListChecks} size={12} />{expanded === o.key ? 'Hide fields' : 'Fields'}</button>
                   <Link href={`/dashboard/crm/objects/${o.key}`} style={{ ...btnSmallGhost, textDecoration: 'none' }}><InlineIcon icon={Table2} size={12} />Records →</Link>
-                  <button onClick={() => toggleActive(o)} disabled={!!busy[o.id + '_t']} style={btnSmallGhost}><InlineIcon icon={o.is_active ? Pause : Play} size={12} />{o.is_active ? 'Deactivate' : 'Activate'}</button>
-                  <button onClick={() => remove(o)} disabled={!!busy[o.id + '_d']} style={btnSmallDanger}>{!busy[o.id + '_d'] && <InlineIcon icon={Trash2} size={12} />}{busy[o.id + '_d'] ? '…' : 'Delete'}</button>
+                  <IconButton label={o.is_active ? 'Deactivate' : 'Activate'} onClick={() => toggleActive(o)} disabled={!!busy[o.id + '_t']} style={{ width: 28, height: 28 }}><InlineIcon icon={o.is_active ? Pause : Play} size={14} /></IconButton>
+                  <IconButton danger label="Delete object" onClick={() => remove(o)} disabled={!!busy[o.id + '_d']} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
                 </div>
                 {expanded === o.key && <FieldEditor objectKey={o.key} />}
               </div>
@@ -325,7 +326,7 @@ function FieldEditor({ objectKey }: { objectKey: string }) {
               <span style={pill}>{f.field_type}</span>
               {f.required && <span style={{ ...pill, color: '#ef4444', borderColor: '#ef4444' }}>required</span>}
               <span style={{ flex: 1 }} />
-              <button onClick={() => remove(f)} style={btnSmallDanger}><InlineIcon icon={Trash2} size={12} />Remove</button>
+              <IconButton danger label="Remove field" onClick={() => remove(f)} style={{ width: 28, height: 28 }}><InlineIcon icon={Trash2} size={14} /></IconButton>
             </div>
           ))}
         </div>
@@ -354,6 +355,5 @@ const input: React.CSSProperties = { background: 'var(--s3)', border: '1px solid
 const inputSm: React.CSSProperties = { background: 'var(--s2)', border: '1px solid var(--border)', color: 'var(--text)', padding: '6px 10px', borderRadius: 6, fontSize: 12 };
 const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 'none', color: '#fff', padding: '8px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 };
 const btnSmallGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 };
-const btnSmallDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 6 };
 const badge: React.CSSProperties = { marginLeft: 8, fontSize: 10, background: 'var(--s2)', color: 'var(--text-dim)', padding: '2px 7px', borderRadius: 4, fontWeight: 700 };
 const pill: React.CSSProperties = { fontSize: 10, border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '1px 6px', borderRadius: 10, fontFamily: 'monospace' };

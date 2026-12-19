@@ -23,6 +23,7 @@ import api from '../../../lib/api';
 import type { AssignmentRule, LeadRoutingCandidate, Pipeline } from '../../../types/crm';
 import UserSearchSelect, { type UserOption } from '../shared/UserSearchSelect';
 import { useConfirm } from '../../ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 const CRITERIA_FIELDS = [
   { value: 'source', label: 'Lead source' },
@@ -270,9 +271,9 @@ export default function AssignmentRulebook() {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-                    <button onClick={() => setDraft(fromRule(r))} style={{ ...btnSmallGhost, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Pencil aria-hidden size={12} strokeWidth={2} />Edit</button>
-                    <button onClick={() => toggleActive(r)} disabled={!!busy[r.id + 't']} style={{ ...btnSmallGhost, display: 'inline-flex', alignItems: 'center', gap: 4 }}>{r.is_active ? <Pause aria-hidden size={12} strokeWidth={2} /> : <Play aria-hidden size={12} strokeWidth={2} />}{r.is_active ? 'Pause' : 'Activate'}</button>
-                    <button onClick={() => remove(r)} disabled={!!busy[r.id + 'd']} style={{ ...btnSmallDanger, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Trash2 aria-hidden size={12} strokeWidth={2} />{busy[r.id + 'd'] ? '…' : 'Delete'}</button>
+                    <IconButton label="Edit rule" onClick={() => setDraft(fromRule(r))} style={{ width: 28, height: 28 }}><Pencil aria-hidden size={14} strokeWidth={1.8} /></IconButton>
+                    <IconButton label={r.is_active ? 'Pause' : 'Activate'} onClick={() => toggleActive(r)} disabled={!!busy[r.id + 't']} style={{ width: 28, height: 28 }}>{r.is_active ? <Pause aria-hidden size={14} strokeWidth={1.8} /> : <Play aria-hidden size={14} strokeWidth={1.8} />}</IconButton>
+                    <IconButton danger label="Delete rule" onClick={() => remove(r)} disabled={!!busy[r.id + 'd']} style={{ width: 28, height: 28 }}><Trash2 aria-hidden size={14} strokeWidth={1.8} /></IconButton>
                   </div>
                 </div>
               );
@@ -398,7 +399,6 @@ const btnPrimary: React.CSSProperties = { background: 'var(--primary)', border: 
 const btnGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '9px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 13 };
 const btnDashed: React.CSSProperties = { background: 'transparent', border: '1.5px dashed var(--border)', color: 'var(--text-dim)', padding: '7px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 650 };
 const btnSmallGhost: React.CSSProperties = { background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };
-const btnSmallDanger: React.CSSProperties = { background: 'transparent', border: '1px solid #ef4444', color: '#ef4444', padding: '4px 10px', borderRadius: 6, cursor: 'pointer', fontSize: 11 };
 const pausedPill: React.CSSProperties = { fontSize: 10, background: 'var(--s3)', color: 'var(--text-dim)', padding: '2px 7px', borderRadius: 4, fontWeight: 700, flex: '0 0 auto' };
 const chip: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, background: 'var(--s3)', border: '1px solid var(--border)', borderRadius: 999, padding: '3px 10px', fontSize: 12, color: 'var(--text)' };
 const chipX: React.CSSProperties = { background: 'transparent', border: 'none', color: 'var(--text-dim)', cursor: 'pointer', fontSize: 11, padding: 0 };

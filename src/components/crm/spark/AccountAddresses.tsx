@@ -10,6 +10,7 @@ import {
 import Modal from '../shared/Modal';
 import GoogleAddressAutocomplete, { type PlaceResult } from '../GoogleAddressAutocomplete';
 import { useConfirm } from '../../ConfirmProvider';
+import { IconButton } from '@/components/ui';
 
 /**
  * Spark & Ray "Addresses" card on an account: every address (site) of the company with its label, full address and a
@@ -99,8 +100,8 @@ export default function AccountAddresses({ accountId, openNewSignal = 0 }: {
                   {s.notes && <div style={{ color: 'var(--text-dim)', fontSize: 12, marginTop: 2, whiteSpace: 'pre-wrap' }}>{s.notes}</div>}
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                  <button type="button" onClick={() => setEditing(s)} aria-label={`Edit address ${s.name}`} disabled={busyId === s.id} style={{ ...ghostBtn, display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Pencil} size={14} />Edit</button>
-                  <button type="button" onClick={() => remove(s)} aria-label={`Delete address ${s.name}`} disabled={busyId === s.id} style={{ ...ghostBtn, color: '#ef4444', borderColor: 'rgba(239,68,68,0.5)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><InlineIcon icon={Trash2} size={14} />Delete</button>
+                  <IconButton label={`Edit address ${s.name}`} onClick={() => setEditing(s)} disabled={busyId === s.id}><InlineIcon icon={Pencil} size={15} /></IconButton>
+                  <IconButton danger label={`Delete address ${s.name}`} onClick={() => remove(s)} disabled={busyId === s.id}><InlineIcon icon={Trash2} size={15} /></IconButton>
                 </div>
               </div>
             );

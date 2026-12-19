@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { crmStatesApi } from '../../lib/crmApi';
 import type { CrmState, CrmCity } from '../../types/crm';
 import { useCrmLocationFilter } from '../../stores/crmLocationFilterStore';
+import { X } from 'lucide-react';
 
 export default function LocationFilter() {
   const { state, city, setState, setCity, clear } = useCrmLocationFilter();
@@ -46,7 +47,7 @@ export default function LocationFilter() {
         {cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
       </select>
       {active && (
-        <button type="button" onClick={clear} style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '6px 10px', borderRadius: 6, fontSize: 11, cursor: 'pointer' }}>Clear</button>
+        <button type="button" onClick={clear} title="Clear location filter" aria-label="Clear location filter" style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '5px 7px', borderRadius: 6, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X aria-hidden size={14} strokeWidth={1.8} /></button>
       )}
     </div>
   );

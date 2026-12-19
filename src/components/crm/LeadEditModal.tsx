@@ -23,12 +23,9 @@ import { isKinematicTenant, STEEL_DEALER_CLIENT_IDS } from '../../lib/clientFeat
 import { useAuth } from '../../hooks/useAuth';
 import { useLeadOwnerAccess } from '../../lib/leadOwnerAccess';
 import { LEAD_TYPE_DEFAULT_LABEL, LEAD_TYPE_OPTIONS, leadTypeForApi } from '../../lib/leadType';
-import {
-  Building2, CalendarClock, CheckCircle2, CheckSquare, Contact as ContactIcon, LocateFixed, MapPin, Package, Pencil, Plus, ShieldCheck,
-  SlidersHorizontal, StickyNote, UserPlus, UserRound, type LucideIcon,
-} from 'lucide-react';
+import { Building2, CalendarClock, CheckCircle2, CheckSquare, Contact as ContactIcon, LocateFixed, MapPin, Package, Pencil, Plus, ShieldCheck, SlidersHorizontal, StickyNote, UserPlus, UserRound, type LucideIcon, X } from 'lucide-react';
 import { InlineIcon } from '../ui/PageIcon';
-import { Button, Field, Input, Segmented, Select, Textarea, eyebrowStyle, labelStyle, requiredMark } from '../ui';
+import { Button, Field, Input, Segmented, Select, Textarea, eyebrowStyle, labelStyle, requiredMark, IconButton } from '../ui';
 
 interface Props { lead: Lead; open: boolean; onClose: () => void; onSaved: (updated: Lead) => void; }
 
@@ -1002,7 +999,7 @@ export default function LeadEditModal({ lead, open, onClose, onSaved }: Props) {
             <Button type="button" size="sm" onClick={captureLocation} disabled={geoBusy} icon={<LocateFixed size={14} strokeWidth={2} />}>{geoBusy ? 'Locating…' : 'Use current location'}</Button>
           )}
           {(form.latitude || form.longitude) && (
-            <Button type="button" size="sm" variant="ghost" onClick={() => setForm({ ...form, latitude: '', longitude: '' })}>Clear</Button>
+            <IconButton label="Clear location" onClick={() => setForm({ ...form, latitude: '', longitude: '' })}><X size={15} strokeWidth={1.8} /></IconButton>
           )}
         </div>
         <Grid>

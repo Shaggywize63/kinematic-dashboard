@@ -7,6 +7,7 @@ import { IconTile, InlineIcon } from '../../../../../components/ui/PageIcon';
 import { useConfirm } from '../../../../../components/ConfirmProvider';
 import { usePageTitle } from '../../../../../lib/pageTitle';
 import { CrmToolbarLeft } from '../../../../../components/crm/layout/CrmPageToolbar';
+import { IconButton } from '@/components/ui';
 
 // Settings → Activity Subjects — admins curate the dropdown reps see
 // on /crm/activities/new (above the free-text subject input). Backend
@@ -219,13 +220,13 @@ export default function ActivitySubjectsSettingsPage() {
                       </>
                     ) : (
                       <>
-                        <button style={btnSec} onClick={() => setEditing((p) => ({ ...p, [row.id]: row.name }))}><InlineIcon icon={Pencil} size={14} />Rename</button>
+                        <IconButton label="Rename" onClick={() => setEditing((p) => ({ ...p, [row.id]: row.name }))}><InlineIcon icon={Pencil} size={15} /></IconButton>
                         <button style={btnSec} onClick={() => move(row, 'up')} disabled={idx === 0}>↑</button>
                         <button style={btnSec} onClick={() => move(row, 'down')} disabled={idx === sorted.length - 1}>↓</button>
-                        <button style={btnSec} onClick={() => toggleActive(row)}>
-                          <InlineIcon icon={row.is_active === false ? Eye : EyeOff} size={14} />{row.is_active === false ? 'Show' : 'Hide'}
-                        </button>
-                        <button style={{ ...btnSec, color: '#ef4444', borderColor: '#ef4444' }} onClick={() => remove(row)}><InlineIcon icon={Trash2} size={14} />Delete</button>
+                        <IconButton label={row.is_active === false ? 'Show' : 'Hide'} onClick={() => toggleActive(row)}>
+                          <InlineIcon icon={row.is_active === false ? Eye : EyeOff} size={15} />
+                        </IconButton>
+                        <IconButton danger label="Delete" onClick={() => remove(row)}><InlineIcon icon={Trash2} size={15} /></IconButton>
                       </>
                     )}
                   </td>

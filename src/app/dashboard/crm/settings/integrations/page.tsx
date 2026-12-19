@@ -1111,7 +1111,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
               <input value={integration.inbound_email_alias} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
-              <button onClick={() => copy(integration.inbound_email_alias!, 'Inbound email address')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+              <button onClick={() => copy(integration.inbound_email_alias!, 'Inbound email address')} title="Copy Inbound email address" aria-label="Copy Inbound email address" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
             </div>
           </div>
         )}
@@ -1133,7 +1133,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
                 <div style={{ fontSize: 11, color: 'var(--text-dim)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: 0.5, marginBottom: 4 }}>Share link</div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input value={hostedFormUrl} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
-                  <button onClick={() => copy(hostedFormUrl, 'Form link')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+                  <button onClick={() => copy(hostedFormUrl, 'Form link')} title="Copy Form link" aria-label="Copy Form link" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
                 </div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                   <a
@@ -1177,7 +1177,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
           <label style={fieldLabel}>Webhook URL</label>
           <div style={{ display: 'flex', gap: 6 }}>
             <input value={url} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
-            <button onClick={() => copy(url, 'Webhook URL')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+            <button onClick={() => copy(url, 'Webhook URL')} title="Copy Webhook URL" aria-label="Copy Webhook URL" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
             Paste this URL into the provider&rsquo;s webhook field, or POST JSON to it from your site.
@@ -1190,7 +1190,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
             <label style={fieldLabel}>Verify Token</label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input value={verifyToken} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
-              <button onClick={() => copy(verifyToken, 'Verify Token')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+              <button onClick={() => copy(verifyToken, 'Verify Token')} title="Copy Verify Token" aria-label="Copy Verify Token" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
               Meta echoes this back during the subscription handshake — we verify the match
@@ -1207,7 +1207,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
             <label style={fieldLabel}>Webhook Key</label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input value={webhookKey} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
-              <button onClick={() => copy(webhookKey, 'Webhook Key')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+              <button onClick={() => copy(webhookKey, 'Webhook Key')} title="Copy Webhook Key" aria-label="Copy Webhook Key" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
               Paste this into the <strong>Key</strong> field of Google Ads&rsquo; webhook integration.
@@ -1221,7 +1221,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
             <label style={fieldLabel}>Push Listener URL (paste this into IndiaMART)</label>
             <div style={{ display: 'flex', gap: 6 }}>
               <input value={indiamartPushUrl} readOnly style={{ ...input, fontFamily: 'monospace', fontSize: 11 }} />
-              <button onClick={() => copy(indiamartPushUrl, 'Push Listener URL')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+              <button onClick={() => copy(indiamartPushUrl, 'Push Listener URL')} title="Copy Push Listener URL" aria-label="Copy Push Listener URL" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
               Prefer this one for IndiaMART&rsquo;s <strong>Webhook Listener URL</strong> field — it carries the
@@ -1344,7 +1344,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
               <label style={{ ...fieldLabel, marginBottom: 0, color: 'rgb(34, 197, 94)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <InlineIcon icon={Code2} size={14} />Have a website — one-line embed
               </label>
-              <button onClick={() => copy(embedSnippet, 'Embed snippet')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+              <button onClick={() => copy(embedSnippet, 'Embed snippet')} title="Copy Embed snippet" aria-label="Copy Embed snippet" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
             </div>
             <textarea
               value={embedSnippet}
@@ -1380,7 +1380,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
                 <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                   Use this if you can&rsquo;t load a remote script (CSP, air-gapped, etc.). You lose the auto-validation, branded styling, and dynamic success state.
                 </div>
-                <button onClick={() => copy(jsSnippet, 'HTML snippet')} style={ghostBtn}><InlineIcon icon={Copy} />Copy</button>
+                <button onClick={() => copy(jsSnippet, 'HTML snippet')} title="Copy HTML snippet" aria-label="Copy HTML snippet" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
               </div>
             </div>
           </details>
@@ -1450,7 +1450,7 @@ function SuccessModal({ integration, onClose }: { integration: Integration; onCl
               style={{ ...input, fontFamily: 'monospace', fontSize: 11 }}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
-              <button onClick={() => copy(curlSnippet, 'curl command')} style={ghostBtn}><InlineIcon icon={Copy} />Copy curl</button>
+              <button onClick={() => copy(curlSnippet, 'curl command')} title="Copy curl command" aria-label="Copy curl command" style={{ ...ghostBtn, padding: '9px 11px' }}><InlineIcon icon={Copy} /></button>
             </div>
           </div>
         )}

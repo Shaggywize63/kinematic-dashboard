@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { normalizeIndianMobileInput } from '../../lib/phone';
 import SignedImage from '@/components/shared/SignedImage';
 import { toast } from 'sonner';
-import { Camera, ExternalLink, Image as ImageIcon, Loader2, Paperclip } from 'lucide-react';
+import { Camera, ExternalLink, Image as ImageIcon, Loader2, Paperclip, X } from 'lucide-react';
 import { crmCustomFields, crmLookup, crmProducts, crmSettings, type LookupHit } from '../../lib/crmApi';
 import GoogleAddressAutocomplete from './GoogleAddressAutocomplete';
 import { customOrder, extractFieldOverrides, hasFormOrder } from '../../lib/crmFieldOverrides';
@@ -606,9 +606,11 @@ function FileUploader({ field, value, onChange }: { field: CustomField; value: u
             <button
               type="button"
               onClick={() => onChange(undefined)}
-              style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 10px', borderRadius: 6, fontSize: 11, cursor: 'pointer' }}
+              title="Clear"
+              aria-label="Clear"
+              style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-dim)', padding: '4px 6px', borderRadius: 6, fontSize: 11, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
             >
-              Clear
+              <X aria-hidden size={14} strokeWidth={1.8} />
             </button>
           </>
         )}
