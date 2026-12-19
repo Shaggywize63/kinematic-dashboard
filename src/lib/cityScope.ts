@@ -19,6 +19,13 @@ export const CITY_AWARE_CRM_PREFIXES = [
   '/api/v1/crm/leads',
   '/api/v1/crm/contacts',
   '/api/v1/crm/accounts',
+  // NOTE: the deals list accepts `?city=` but does NOT apply it — `crm_deals`
+  // has no city column and listDealsWithCount's filter allowlist has no
+  // `city` key, so the pick is a silent no-op on every deals-backed surface.
+  // It stays on this list so the pick is still part of the response-cache key
+  // (and so deals follow automatically if the column ever lands). A report
+  // that must honour the pick has to resolve the city itself — Rep Leaderboard
+  // scopes by the rep's assigned city.
   '/api/v1/crm/deals',
   '/api/v1/crm/activities',
   '/api/v1/crm/tasks',
