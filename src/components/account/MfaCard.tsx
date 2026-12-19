@@ -15,10 +15,15 @@ import { Button, Card, Field, Input, T } from '../ui';
  * The QR is rendered client-side from the otpauth:// URI the backend
  * returns — the secret never touches a third-party image service.
  */
-export default function MfaCard() {
+export default function MfaCard({ onEnabled }: { onEnabled?: () => void } = {}) {
   const [loading, setLoading] = useState(true);
   const [enabled, setEnabled] = useState(false);
   const [enabledAt, setEnabledAt] = useState<string | null>(null);
+  // The ORG requires 2FA of this user. Their own switch stays visible but
+  // "Turn off" does not — the backend refuses it with 403
+  // MFA_REQUIRED_BY_POLICY, so offering the button would only produce an
+  // error the user cannot act on.
+  const [required, setRequired] = useState(false);
 
   // Enrollment flow
   const [enrolling, setEnrolling] = useState(false);
@@ -43,6 +48,7 @@ export default function MfaCard() {
       const d = (r as any)?.data ?? r;
       setEnabled(!!d.enabled);
       setEnabledAt(d.enabled_at ?? null);
+      setRequired(!!d.required);
     } catch { /* leave at default (off) — the card still renders */ }
     finally { setLoading(false); }
   }, []);
@@ -73,6 +79,7 @@ export default function MfaCard() {
       setRecoveryCodes(d.recovery_codes || []);
       setEnabled(true);
       setEnabledAt(new Date().toISOString());
+      onEnabled?.();
     } catch (e) {
       setError((e as ApiError)?.message || 'That code doesn’t match. Check the time on your phone and try again.');
     } finally {
@@ -125,7 +132,10 @@ export default function MfaCard() {
         <div>
           <div style={{ fontSize: 16, fontWeight: 700, color: T.text }}>Two-factor authentication</div>
           <div style={{ fontSize: 12.5, color: T.dim }}>
-            {loading ? 'Checking…' : enabled ? 'On — an authenticator app code is required at every sign-in.' : 'Off — add a second step to sign-in with an authenticator app.'}
+            {loading ? 'Checking…'
+              : enabled ? 'On — an authenticator app code is required at every sign-in.'
+              : required ? 'Required by your organisation — set it up to keep using Kinematic.'
+              : 'Off — add a second step to sign-in with an authenticator app.'}
           </div>
         </div>
       </div>
@@ -217,7 +227,13 @@ export default function MfaCard() {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {enabled ? (
             <>
-              <Button variant="secondary" onClick={() => setDisabling(true)} icon={<ShieldOff size={15} strokeWidth={1.8} />}>Turn off</Button>
+              {required ? (
+                <span style={{ fontSize: 12.5, color: T.dim }}>
+                  Your organisation requires two-factor authentication, so it cannot be turned off.
+                </span>
+              ) : (
+                <Button variant="secondary" onClick={() => setDisabling(true)} icon={<ShieldOff size={15} strokeWidth={1.8} />}>Turn off</Button>
+              )}
               {enabledAt && (
                 <span style={{ fontSize: 11.5, color: T.mute }}>
                   Turned on {new Date(enabledAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}

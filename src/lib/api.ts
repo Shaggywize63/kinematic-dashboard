@@ -1410,7 +1410,10 @@ class ApiClient {
   // DPDP: TOTP multi-factor authentication. Mirrors services/crm/* response
   // shapes — bare objects for GET/status, {config}-style wrappers otherwise.
   getMfaStatus() {
-    return this.get<{ enabled: boolean; enabled_at: string | null }>('/api/v1/auth/mfa/status', { noCache: true } as RequestInit);
+    // `required` is the ORG's policy, not this user's choice — when true the
+    // card hides "Turn off" and says who is requiring it, because the backend
+    // refuses the disable anyway (403 MFA_REQUIRED_BY_POLICY).
+    return this.get<{ enabled: boolean; enabled_at: string | null; required?: boolean }>('/api/v1/auth/mfa/status', { noCache: true } as RequestInit);
   }
   enrollMfa() {
     return this.post<{ secret: string; otpauth_url: string }>('/api/v1/auth/mfa/enroll', {});
@@ -1420,6 +1423,20 @@ class ApiClient {
   }
   disableMfa(currentPassword: string) {
     return this.post<{ enabled: boolean }>('/api/v1/auth/mfa/disable', { current_password: currentPassword });
+  }
+
+  // Org-wide requirement (admin-only). `impact` is what each scope WOULD cover
+  // vs. still need to enrol, so the switch can be shown with its blast radius
+  // instead of being thrown blind.
+  getMfaPolicy() {
+    return this.get<{
+      require: 'off' | 'admins' | 'all';
+      updated_at: string | null;
+      impact: { admins: { covered: number; pending: number }; all: { covered: number; pending: number } };
+    }>('/api/v1/auth/mfa-policy', { noCache: true } as RequestInit);
+  }
+  setMfaPolicy(require: 'off' | 'admins' | 'all') {
+    return this.patch<{ require: 'off' | 'admins' | 'all'; updated_at: string | null }>('/api/v1/auth/mfa-policy', { require });
   }
   // NOTE: verifying the MFA challenge at login is deliberately NOT a method
   // here — there's no session yet, and this.request()'s 401 handling tries

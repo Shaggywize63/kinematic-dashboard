@@ -23,7 +23,7 @@ import { CrmToolbarRight } from '../../../../components/crm/layout/CrmPageToolba
 const ICON_PROPS = { size: 18, strokeWidth: 1.6 } as const;
 
 const SECTIONS = [
-  { href: '/dashboard/profile', title: 'My Account', desc: 'Your profile picture and password.', icon: <UserCircle {...ICON_PROPS} /> },
+  { href: '/dashboard/profile', title: 'My Account', desc: 'Your profile picture, password and two-factor authentication.', icon: <UserCircle {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/users', title: 'Team Members', desc: 'Create CRM users scoped to the active client. Synced with global Settings → Users.', icon: <Users {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/locations', title: 'States, Cities & Blocks', desc: 'Master list of states, cities, districts + the per-district block catalogue that powers the lead form picker.', icon: <MapPinned {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/pipelines', title: 'Pipelines', desc: 'Configure deal pipelines.', icon: <GitBranch {...ICON_PROPS} /> },
@@ -37,6 +37,7 @@ const SECTIONS = [
   { href: '/dashboard/crm/settings/territories', title: 'Territories', desc: 'Sales territory hierarchy.', icon: <Network {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/targets', title: 'Targets', desc: 'Set daily lead targets per field executive — or the same for everyone.', icon: <Target {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/incentive-plans', title: 'Incentive Plans', desc: 'Daily per-unit rates, and the referral rates a manager earns on their team. A rate change is dated, so past days keep what they were paid at.', icon: <IndianRupee {...ICON_PROPS} /> },
+  { href: '/dashboard/crm/settings/two-factor', title: 'Two-Factor Authentication', desc: 'Require a sign-in code from admins, or from everyone. Per-person setup stays in My Account.', icon: <ShieldCheck {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/data-retention', title: 'Data Retention', desc: 'How long leads, GPS trails, selfies and call recordings are kept before they purge, per client. DPDP compliance.', icon: <ShieldCheck {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/dsr-requests', title: 'DSR Requests', desc: "Correction and erasure requests reps have raised about their own data, with status triage.", icon: <Inbox {...ICON_PROPS} /> },
   { href: '/dashboard/crm/settings/scoring', title: 'Scoring Model', desc: 'Tune the AI lead scoring weights.', icon: <Sparkles {...ICON_PROPS} /> },
