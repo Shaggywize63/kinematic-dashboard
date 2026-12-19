@@ -181,8 +181,8 @@ function UpdateRow({ u, contacts, canEdit, canDelete, onEdit, onDelete }: {
           <span style={{ fontSize: 10, color: T.dim }} title={fmtIST(u.created_at)}>{relTime(u.created_at)}</span>
           {!editing && (canEdit || canDelete) && (
             <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
-              {canEdit && <IconButton label="Edit update" onClick={() => { setText(u.body); setCid(u.contact_id || ''); setEditing(true); }} style={{ width: 24, height: 24 }}><Pencil size={13} strokeWidth={1.8} aria-hidden /></IconButton>}
-              {canDelete && !confirmDel && <IconButton danger label="Delete update" onClick={() => setConfirmDel(true)} style={{ width: 24, height: 24 }}><Trash2 size={13} strokeWidth={1.8} aria-hidden /></IconButton>}
+              {canEdit && <IconButton label="Edit update" aria-label="Edit" onClick={() => { setText(u.body); setCid(u.contact_id || ''); setEditing(true); }} style={{ width: 24, height: 24 }}><Pencil size={13} strokeWidth={1.8} aria-hidden /></IconButton>}
+              {canDelete && !confirmDel && <IconButton danger label="Delete update" aria-label="Delete" onClick={() => setConfirmDel(true)} style={{ width: 24, height: 24 }}><Trash2 size={13} strokeWidth={1.8} aria-hidden /></IconButton>}
               {canDelete && confirmDel && (
                 <>
                   <span style={{ fontSize: 11, color: T.dim }}>Delete?</span>

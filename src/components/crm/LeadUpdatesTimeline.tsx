@@ -362,10 +362,10 @@ function UpdateRow({
           {!editing && (canEdit || canDelete) && (
             <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
               {canEdit && (
-                <IconButton label="Edit update" onClick={() => { setEditText(u.body); setEditing(true); }} style={{ width: 24, height: 24 }}><Pencil size={13} strokeWidth={1.8} /></IconButton>
+                <IconButton label="Edit update" aria-label="Edit" onClick={() => { setEditText(u.body); setEditing(true); }} style={{ width: 24, height: 24 }}><Pencil size={13} strokeWidth={1.8} /></IconButton>
               )}
               {canDelete && !confirmDel && (
-                <IconButton danger label="Delete update" onClick={() => setConfirmDel(true)} style={{ width: 24, height: 24 }}><Trash2 size={13} strokeWidth={1.8} /></IconButton>
+                <IconButton danger label="Delete update" aria-label="Delete" onClick={() => setConfirmDel(true)} style={{ width: 24, height: 24 }}><Trash2 size={13} strokeWidth={1.8} /></IconButton>
               )}
               {canDelete && confirmDel && (
                 <>

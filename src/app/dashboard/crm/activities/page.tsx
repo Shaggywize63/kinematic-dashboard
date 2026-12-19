@@ -1074,7 +1074,7 @@ function ActivitiesPageInner() {
                   {/* Edit is available regardless of status — reps need to fix
                       typos, update notes, push out the due_at, etc., on both
                       planned and completed/reopened rows. */}
-                  <button onClick={() => setEditing(a)} disabled={busyId === a.id} style={btnGhost} title="Edit activity" aria-label="Edit activity">
+                  <button onClick={() => setEditing(a)} disabled={busyId === a.id} style={btnGhost} title="Edit activity" aria-label="Edit">
                     <InlineIcon icon={Pencil} size={14} />
                   </button>
                   {(a as any).status !== 'cancelled' && !a.completed_at && (
