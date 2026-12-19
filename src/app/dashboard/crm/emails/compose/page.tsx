@@ -41,6 +41,9 @@ interface FormState {
   body_html: string;
 }
 
+// From-picker value meaning "my own Gmail account".
+const GMAIL = 'gmail';
+
 const TOKEN_RE = /\{\{\s*([\w.]+)\s*\}\}/g;
 
 export default function ComposeEmailPage() {
@@ -58,6 +61,9 @@ export default function ComposeEmailPage() {
     preheader: '',
     body_html: '',
   });
+  const [gmailEmail, setGmailEmail] = useState('');
+  // Hidden behind ?gmail=1 until Google has verified the send permission.
+  const [offerGmail, setOfferGmail] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
 
@@ -73,6 +79,17 @@ export default function ComposeEmailPage() {
         setSenders(list);
         const def = list.find((s) => s.is_default) || list[0];
         if (def) setForm((f) => ({ ...f, from_email: def.email }));
+      })
+      .catch(() => { /* non-fatal */ });
+    crmEmails.gmailStatus()
+      .then((r) => {
+        if (cancelled) return;
+        if (r.can_send && r.email) {
+          setGmailEmail(r.email);
+          setForm((f) => (f.from_email ? f : { ...f, from_email: GMAIL }));
+        } else {
+          setOfferGmail(new URLSearchParams(window.location.search).get('gmail') === '1');
+        }
       })
       .catch(() => { /* non-fatal */ });
     return () => { cancelled = true; };
@@ -136,6 +153,24 @@ export default function ComposeEmailPage() {
     return { ok: true, to, cc, bcc };
   };
 
+  const connectGmail = async () => {
+    try {
+      window.location.href = (await crmEmails.gmailAuthorize()).url;
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to start the Gmail connection');
+    }
+  };
+
+  const sendOne = async (to: string, subject: string) => {
+    const template_id = selectedTemplate || undefined;
+    if (form.from_email !== GMAIL) {
+      return crmEmails.create({ to_email: to, from_email: form.from_email || undefined, subject, body_html: mergedBody, template_id });
+    }
+    const { data: r } = await crmEmails.sendViaGmail({ to, subject, body_html: mergedBody, template_id });
+    if (r.suppressed) throw new Error(`${to} has ${r.suppressed === 'bounced' ? 'bounced before' : 'unsubscribed'}, so it was not sent`);
+    if (r.status === 'failed') throw new Error(r.error || `Gmail could not send to ${to}`);
+  };
+
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
     const v = validate(true);
@@ -146,13 +181,7 @@ export default function ComposeEmailPage() {
       // multiple recipients we fan-out client-side so each lands as its
       // own email log row (consistent with reporting on opens/clicks).
       const targets = [...v.to, ...v.cc, ...v.bcc];
-      await Promise.all(targets.map((to_email) => crmEmails.create({
-        to_email,
-        from_email: form.from_email || undefined,
-        subject: mergedSubject,
-        body_html: mergedBody,
-        template_id: selectedTemplate || undefined,
-      })));
+      await Promise.all(targets.map((to) => sendOne(to, mergedSubject)));
       toast.success(targets.length > 1 ? `Queued ${targets.length} emails` : 'Email queued');
       router.push('/dashboard/crm/emails');
     } catch (err: any) {
@@ -165,16 +194,11 @@ export default function ComposeEmailPage() {
     const v = validate(false);
     if (!v.ok) return toast.error(v.error);
     if (!form.from_email) return toast.error('No verified sender — cannot send a test.');
+    const self = form.from_email === GMAIL ? gmailEmail : form.from_email;
     setTestBusy(true);
     try {
-      await crmEmails.create({
-        to_email: form.from_email,
-        from_email: form.from_email,
-        subject: `[TEST] ${mergedSubject}`,
-        body_html: mergedBody,
-        template_id: selectedTemplate || undefined,
-      });
-      toast.success(`Test sent to ${form.from_email}`);
+      await sendOne(self, `[TEST] ${mergedSubject}`);
+      toast.success(`Test sent to ${self}`);
     } catch (err: any) {
       toast.error(err.message || 'Test send failed');
     } finally {
@@ -203,13 +227,17 @@ export default function ComposeEmailPage() {
         <Row>
           <Field label="From (verified sender)">
             <select value={form.from_email} onChange={(e) => setForm({ ...form, from_email: e.target.value })} style={input}>
-              {senders.length === 0 && <option value="">No verified sender — add one in CRM › Email Senders</option>}
+              {gmailEmail && <option value={GMAIL}>My Gmail &lt;{gmailEmail}&gt;</option>}
+              {senders.length === 0 && !gmailEmail && <option value="">No verified sender — add one in CRM › Email Senders</option>}
               {senders.map((s) => (
                 <option key={s.id} value={s.email}>
                   {s.display_name ? `${s.display_name} <${s.email}>` : s.email}{s.is_default ? ' • default' : ''}
                 </option>
               ))}
             </select>
+            {offerGmail && (
+              <button type="button" onClick={connectGmail} style={{ ...btnGhost, alignSelf: 'flex-start' }}>Connect Gmail to send from your own address</button>
+            )}
           </Field>
           <Field label="Template">
             <select value={selectedTemplate} onChange={(e) => applyTemplate(e.target.value)} style={input}>

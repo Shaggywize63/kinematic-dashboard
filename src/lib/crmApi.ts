@@ -726,7 +726,15 @@ export const crmTasks = {
     })}`),
 };
 export const crmEmailTemplates = crud<EmailTemplate>(`${BASE}/email-templates`);
-export const crmEmails = crud<EmailLog>(`${BASE}/emails`);
+export const crmEmails = {
+  ...crud<EmailLog>(`${BASE}/emails`),
+  // Send one email from the signed-in user's own connected Gmail account.
+  sendViaGmail: (body: { to: string; subject: string; body_html: string; template_id?: string }) =>
+    api.post<Wrapped<{ status?: string; suppressed?: string; error?: string | null }>>(`${BASE}/emails/send`, { ...body, via_gmail: true }),
+  gmailStatus: () => api.get<{ connected: boolean; email?: string; can_send?: boolean }>('/api/v1/integrations/gmail/status'),
+  gmailAuthorize: () =>
+    api.get<{ url: string }>(`/api/v1/integrations/gmail/authorize?send=1&return=${encodeURIComponent('/dashboard/crm/emails/compose')}`),
+};
 export const crmLeadSources = crud<LeadSource>(`${BASE}/lead-sources`);
 export const crmAssignmentRules = crud<AssignmentRule>(`${BASE}/assignment-rules`);
 export const crmTerritories = crud<Territory>(`${BASE}/territories`);
