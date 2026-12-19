@@ -166,6 +166,20 @@ const isSupervisorLoc = (l: FELoc, includesManagers: boolean): boolean => {
   return t === 'supervisor' || (t === 'office' && includesManagers);
 };
 
+/**
+ * Which selections are a PERSON, and so have a Live Trailing breadcrumb to draw.
+ *
+ * Live Trailing used to be gated on `selectedType === 'fe'` alone, so selecting a
+ * supervisor or manager pin CLEARED the trail instead of fetching it — the card
+ * opened (selFE already resolves both lists) but the map stayed bare, which read
+ * as "manager trailing does not work". Nothing server-side was withholding it:
+ * `/users/:id/location-trail` filters on org_id + user_id only, with no tier
+ * restriction, and admits sub_admin — the preset every hierarchy-RBAC seat is on.
+ *
+ * Outlets and warehouses are places, not people, so they stay excluded.
+ */
+const isPersonType = (t: string | null): boolean => t === 'fe' || t === 'supervisor';
+
 const STATUS_COLOR: Record<string, string> = {
   active:      C.green,
   on_break:    C.yellow,
@@ -1279,7 +1293,7 @@ export default function LiveTrackingPage() {
   }, [fetchAll]);
 
   useEffect(() => {
-    if (selectedType !== 'fe' || !selectedId) {
+    if (!isPersonType(selectedType) || !selectedId) {
       setSelectedTrail([]);
       setTrailMeta(null);
       return;
@@ -1718,9 +1732,9 @@ export default function LiveTrackingPage() {
                 selectedId={selectedId}
                 onSelect={(id, type) => { setSelectedId(id); setSelectedType(type); }}
                 mapLoaded={mapLoaded}
-                trail={selectedType === 'fe' ? selectedTrail : undefined}
+                trail={isPersonType(selectedType) ? selectedTrail : undefined}
                 trailColor={'#E01E2C'}
-                fitBottomInset={!isNarrow && selectedType === 'fe' && selectedId && !cardMin ? 230 : 0}
+                fitBottomInset={!isNarrow && isPersonType(selectedType) && selectedId && !cardMin ? 230 : 0}
                 basemap={basemap}
               />
 
@@ -1738,7 +1752,7 @@ export default function LiveTrackingPage() {
                     {listOpen ? 'Hide list' : 'Show list'}
                   </button>
 
-                  {selectedType === 'fe' && selectedTrail.length > 1 && (
+                  {isPersonType(selectedType) && selectedTrail.length > 1 && (
                     <button className="lt-btn"
                       onClick={() => downloadTrailCsv(selFE as FELoc | null, selectedTrail, trailDate)}
                       title="Download this day's trail as CSV (opens in Excel)"
@@ -1756,7 +1770,7 @@ export default function LiveTrackingPage() {
 
                   {/* An empty trail used to render as a blank map with no explanation, so "no trail"
                       and "the phone is sending useless coordinates" looked identical. Say which. */}
-                  {selectedType === 'fe' && selectedId && selectedTrail.length === 0 && (() => {
+                  {isPersonType(selectedType) && selectedId && selectedTrail.length === 0 && (() => {
                     const issue = trailIssue(trailMeta);
                     if (!issue) return null;
                     return (
@@ -1777,7 +1791,7 @@ export default function LiveTrackingPage() {
                 </div>
 
                 <div style={{ display:'flex', gap:8, flexWrap:'wrap', justifyContent:'flex-end', pointerEvents:'auto' }}>
-                  {selectedType === 'fe' && selectedId && (
+                  {isPersonType(selectedType) && selectedId && (
                     <div style={{ ...overlay, padding:'5px 8px', display:'flex', alignItems:'center', gap:6 }}>
                       {[{ l:'Today', v:todayISO }, { l:'Yesterday', v:yesterdayISO }].map(d => {
                         const on = trailDate === d.v;
