@@ -1386,10 +1386,14 @@ class ApiClient {
     return this.post<{
       success: boolean;
       data: {
-        user: object;
-        access_token: string;
+        // Either a full session (no MFA, or MFA already passed)...
+        user?: object;
+        access_token?: string;
         refresh_token?: string;
         expires_at?: number;
+        // ...or a DPDP MFA challenge — see POST /auth/mfa/verify.
+        mfa_required?: boolean;
+        mfa_pending_id?: string;
       };
     }>(
       '/api/v1/auth/login',
@@ -1402,6 +1406,26 @@ class ApiClient {
       { email, password, platform: 'web' }
     );
   }
+
+  // DPDP: TOTP multi-factor authentication. Mirrors services/crm/* response
+  // shapes — bare objects for GET/status, {config}-style wrappers otherwise.
+  getMfaStatus() {
+    return this.get<{ enabled: boolean; enabled_at: string | null }>('/api/v1/auth/mfa/status', { noCache: true } as RequestInit);
+  }
+  enrollMfa() {
+    return this.post<{ secret: string; otpauth_url: string }>('/api/v1/auth/mfa/enroll', {});
+  }
+  confirmMfaEnroll(code: string) {
+    return this.post<{ enabled: boolean; recovery_codes: string[] }>('/api/v1/auth/mfa/enroll/confirm', { code });
+  }
+  disableMfa(currentPassword: string) {
+    return this.post<{ enabled: boolean }>('/api/v1/auth/mfa/disable', { current_password: currentPassword });
+  }
+  // NOTE: verifying the MFA challenge at login is deliberately NOT a method
+  // here — there's no session yet, and this.request()'s 401 handling tries
+  // a token refresh / dead-session redirect, which would fight an "incorrect
+  // code" response. The mfa-challenge page calls the endpoint with a raw
+  // fetch instead, exactly like /login/sso-callback does for the same reason.
 
   /**
    * Public — always resolves with {ok:true} regardless of whether the

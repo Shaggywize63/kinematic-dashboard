@@ -126,13 +126,25 @@ export default function LoginPage() {
         const res = await api.login(email, password) as {
           success: boolean;
           data: {
-            user: { id: string; name: string; email: string; role: string; org_id: string; client_id?: string | null; permissions: string[] };
-            access_token: string;
+            user?: { id: string; name: string; email: string; role: string; org_id: string; client_id?: string | null; permissions: string[] };
+            access_token?: string;
             refresh_token?: string;
-            expires_at: number;
+            expires_at?: number;
+            mfa_required?: boolean;
+            mfa_pending_id?: string;
           };
         };
-        if (res.success && res.data) {
+        if (res.success && res.data?.mfa_required && res.data.mfa_pending_id) {
+          // DPDP MFA: no session yet — the backend held the real tokens back.
+          // Hand the opaque pending id to the challenge page via the URL (it
+          // is useless without the still-unknown TOTP/recovery code, so this
+          // is no more sensitive than any other short-lived auth redirect).
+          setStoredProjectKey(project);
+          router.push(`/login/mfa-challenge?pending=${encodeURIComponent(res.data.mfa_pending_id)}`);
+          setLoading(false);
+          return;
+        }
+        if (res.success && res.data?.user && res.data.access_token) {
           const user = res.data.user as Parameters<typeof saveSession>[0]['user'];
           saveSession({
             user,
