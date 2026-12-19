@@ -382,6 +382,13 @@ export default function DayReport({ date, userId, onDateChange, onBack, clientId
               <div style={{ fontSize: 12.5, color: T.dim }}>
                 {items.length} {items.length === 1 ? 'event' : 'events'}, in the order they started. A halt inside a long drive is listed after the leg it happened on.
               </div>
+              {/* The row labels used to assume the reader knew the vocabulary: a leg read
+                  "Stop → Stop · straight line", which named no row and explained no cost.
+                  Define both terms once, here, where the reader first meets them. */}
+              <div style={{ fontSize: 12, color: T.mute, lineHeight: 1.5 }}>
+                A <strong style={{ fontWeight: 600, color: T.dim }}>halt</strong> is a place the person stayed put for a while — each is numbered, and the number matches its marker on the map above, so “Halt 2” on a travel row is the halt in row 2 of this table.{' '}
+                <strong style={{ fontWeight: 600, color: T.dim }}>Straight-line distance</strong> means no GPS was recorded for that leg, so it is measured point to point; the real distance by road is longer.
+              </div>
             </div>
             <div className="tr-scroll" style={{ overflowX: 'auto' }}>
               <table data-testid="timeline" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>

@@ -264,7 +264,42 @@ const RANK: Record<TimelineKind, number> = { checkin: 0, travel: 1, halt: 2, vis
 const POINT_FALLBACK: Record<string, string> = {
   checkin: 'Check-in', form_checkout: 'Visit', form_checkin: 'Visit', checkout: 'Check-out', now: 'Now',
 };
-const pointLabel = (p: { kind?: string; label?: string } | undefined) => (p?.label && p.label.trim()) || POINT_FALLBACK[p?.kind || ''] || 'Stop';
+type LegPoint = { kind?: string; label?: string; lat?: number | null; lng?: number | null } | undefined;
+
+/** Key a coordinate so a leg endpoint can be matched to the numbered halt standing at the same spot. */
+const ptKey = (lat?: number | null, lng?: number | null): string | null =>
+  typeof lat === 'number' && typeof lng === 'number' ? `${lat.toFixed(5)},${lng.toFixed(5)}` : null;
+
+/**
+ * What to call one end of a travel leg.
+ *
+ * The old fallback was the bare word "Stop", which produced rows reading
+ * "Stop → Stop" — naming nothing the reader could look up, and leaving "what
+ * IS a stop?" unanswered. Every such endpoint is in fact a halt, and halts are
+ * already numbered 1..n in this very table and on the map markers, so say which
+ * one: "Halt 2". `numbered` maps a coordinate to that number; when a leg ends
+ * somewhere no halt row matches, it degrades to a plain "halt" rather than
+ * inventing a number.
+ */
+const pointLabel = (p: LegPoint, numbered?: Map<string, string>): string => {
+  const own = p?.label && p.label.trim();
+  if (own) return own;
+  const preset = POINT_FALLBACK[p?.kind || ''];
+  if (preset) return preset;
+  const k = ptKey(p?.lat, p?.lng);
+  return (k && numbered?.get(k)) || 'a halt';
+};
+
+/**
+ * The note after a leg's endpoints, saying how its distance was measured.
+ *
+ * "straight line" alone did not say what it cost the reader: with no GPS for the
+ * leg, the distance is point-to-point, so the real road distance is longer.
+ */
+const methodNote = (method: string | undefined): string =>
+  method === 'straight_line' ? ' · straight-line distance, not by road (no GPS)'
+    : method === 'none' ? ' · distance unknown (no GPS recorded)'
+    : '';
 
 /**
  * Every event of the day in time order: the check-in, each travel leg, each visit, each halt and the check-out.
@@ -278,6 +313,9 @@ export function buildTimeline(report: DailyReport): TimelineItem[] {
   const firstLeg = legs[0];
   const lastLeg = legs[legs.length - 1];
   const items: Omit<TimelineItem, 'seq' | 'marker'>[] = [];
+  // A leg's endpoints keyed by its row, so the detail can be rebuilt below once
+  // the halts have their numbers (which only exist after everything is ordered).
+  const legEnds = new Map<string, { from: LegPoint; to: LegPoint; method?: string }>();
 
   if (report.shift.checkin_at) {
     items.push({
@@ -296,10 +334,11 @@ export function buildTimeline(report: DailyReport): TimelineItem[] {
   }
   legs.forEach((l, i) => {
     const open = l.to?.kind === 'now';
-    const suffix = l.method === 'straight_line' ? ' · straight line' : l.method === 'none' ? ' · no location' : '';
+    const key = `leg-${l.index ?? i}`;
+    legEnds.set(key, { from: l.from, to: l.to, method: l.method });
     items.push({
-      key: `leg-${l.index ?? i}`, kind: 'travel', start: str(l.from?.at), end: open ? null : str(l.to?.at), openEnd: open,
-      minutes: null, km: num(l.km), title: KIND_LABEL.travel, detail: `${pointLabel(l.from)} → ${pointLabel(l.to)}${suffix}`, customerName: null,
+      key, kind: 'travel', start: str(l.from?.at), end: open ? null : str(l.to?.at), openEnd: open,
+      minutes: null, km: num(l.km), title: KIND_LABEL.travel, detail: `${pointLabel(l.from)} → ${pointLabel(l.to)}${methodNote(l.method)}`, customerName: null,
       at: point(l.from?.lat, l.from?.lng), to: point(l.to?.lat, l.to?.lng),
       place: l.from?.place ?? null, placeTo: l.to?.place ?? null,
     });
@@ -345,9 +384,25 @@ export function buildTimeline(report: DailyReport): TimelineItem[] {
     .map((x) => x.it);
 
   let marker = 0;
-  return ordered.map((it, i) => ({
+  const numbered = ordered.map((it, i) => ({
     ...it, seq: i + 1, marker: it.kind === 'visit' || it.kind === 'halt' ? ++marker : null,
   }));
+
+  // Now that each halt / visit has the number its row and its map marker show,
+  // rewrite the travel rows so they name it — "Halt 1 → Halt 2" instead of the
+  // old "Stop → Stop". A leg whose endpoint matches no numbered row keeps the
+  // plain wording, so a miss reads vaguely rather than wrongly.
+  const labelAt = new Map<string, string>();
+  for (const it of numbered) {
+    const k = it.marker && it.at ? ptKey(it.at.lat, it.at.lng) : null;
+    if (k && !labelAt.has(k)) labelAt.set(k, `${KIND_LABEL[it.kind]} ${it.marker}`);
+  }
+  if (!labelAt.size) return numbered;
+  return numbered.map((it) => {
+    const ends = it.kind === 'travel' ? legEnds.get(it.key) : undefined;
+    if (!ends) return it;
+    return { ...it, detail: `${pointLabel(ends.from, labelAt)} → ${pointLabel(ends.to, labelAt)}${methodNote(ends.method)}` };
+  });
 }
 
 /**
